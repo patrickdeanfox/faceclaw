@@ -30,6 +30,7 @@ import { GrayImage } from "../../graphics/image";
 import { grayImageToWhiteIconSource } from "../../native/gray-image-preview";
 import {
   readEvenHubPackageManifest,
+  getInstalledEvenHubApp,
   installedEvenHubAppId,
   installedEvenHubPackagePath,
   type InstalledEvenHubApp,
@@ -149,7 +150,12 @@ async function startApp(
 
   try {
     await ctx.launchInProcessApp(windowId, `window:${windowId}`, (options) =>
-      createEvenHubWindow(windowId, appId, session, options, () => showOnPhone(windowId), () => ctx.requestShellRender()),
+      createEvenHubWindow(windowId, appId, session, options, () => showOnPhone(windowId), () => ctx.requestShellRender(),
+        (packageId) => {
+          if (!getInstalledEvenHubApp(packageId)) return false;
+          void ctx.launchApp(installedEvenHubAppId(packageId));
+          return true;
+        }),
     );
   } catch (error) { session.close(); throw error; }
 }

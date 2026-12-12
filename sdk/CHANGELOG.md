@@ -1,0 +1,21 @@
+# Faceclaw app SDK changes
+
+The page-facing API (`window.faceclawSdk`). Within a major version, calls are added and never removed or changed in meaning. The frozen list is `tests/fixtures/sdk-v1-surface.json`.
+
+## Version 1
+
+Not yet released; the list below is what version 1 holds so far.
+
+- Canvas: `start`, `run`, `setInterval`, `onEvent`, `onResize`, `begin`, `present`, `canvas`, and the drawing calls `line`, `fillRect`, `strokeRect`, `fillRoundRect`, `strokeRoundRect`, `fillCircle`, `strokeCircle`, `fillTriangle`, `text`, `bitmap4`, `bitmap1`.
+- `wrapText`.
+- Constants `EVENT`, `FONTS`, `ALIGN`, `LIMITS`.
+- Phone services: `store`, `mic`, `voice.dictate`, `ai.ask`, `tools`, `compass`, `buzz`, `keepScreenOn`, `quit`.
+- Errors and logs: uncaught errors show on the glasses; `console` output goes to the app's log.
+- Ready-made screens: `ui.list`, `ui.reader`, `ui.confirm`, `ui.progress`, `ui.close`, `ui.closeAll`, `ui.active`, `ui.onIdle`, `ui.redraw`.
+- Contract: `apiVersion`, `features`, `supports`.
+- Lifecycle and device: `onLifecycle`, `device`, `onDevice`.
+- Beyond the app: `notify`, `attention`, `openApp`, and a `card` in the manifest.
+- More input: `EVENT.LEFT`, `EVENT.RIGHT`, `input.directional`, `input.onKey`, `input.onText`.
+- Motion: `motion.start`, `motion.stop`, `motion.onSample`, `motion.onGesture`.
+- Location: `location.get`, `location.watch`.
+- Photo: `photo.pick`, `photo.fromRgba`.

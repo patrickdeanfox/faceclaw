@@ -1,0 +1,93 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Notes", "sdk": 1 }</script>
+  <title>Notes</title>
+</head>
+<body>
+  <main>
+    <h1>Notes</h1>
+    <p id="notes-status">Open the app on your glasses.</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var STORE_KEY = "notes.items";
+    var NEW_NOTE_LABEL = "+ New note";
+    var TITLE_LENGTH = 28;
+    var MAX_NOTES = 50;
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var notes = [];
+    var notesList = null;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function setStatus(text) { document.getElementById("notes-status").textContent = text; }
+    function rows() {
+      return [NEW_NOTE_LABEL].concat(notes.map(function (note) {
+        return note.length > TITLE_LENGTH ? note.slice(0, TITLE_LENGTH - 3) + "..." : note;
+      }));
+    }
+    function save() {
+      setStatus(notes.length + " note(s)");
+      return sdk.store.set(STORE_KEY, JSON.stringify(notes));
+    }
+    function refresh(selected) { notesList.setItems(rows(), selected); }
+
+    // ---- actions ----
+    function addNote() {
+      sdk.voice.dictate().then(function (spoken) {
+        var text = spoken.trim();
+        if (!text) return;
+        notes.unshift(text);
+        if (notes.length > MAX_NOTES) notes.length = MAX_NOTES;
+        refresh(1);
+        return save();
+      }).catch(function (error) { log(error); });
+    }
+    function openNote(index) {
+      sdk.ui.reader({
+        title: "Note " + (index + 1),
+        text: notes[index] + "\n\nDouble tap to go back, then choose Keep or Delete.",
+        onBack: function () {
+          sdk.ui.close();
+          sdk.ui.confirm({
+            title: "Delete this note?",
+            message: notes[index],
+            yes: "Delete",
+            no: "Keep",
+            onYes: function () { notes.splice(index, 1); refresh(0); save(); }
+          });
+        }
+      });
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) { setStatus("This page needs the Faceclaw app SDK."); return; }
+      sdk.run({
+        init: function () {
+          sdk.setInterval(0);
+          notesList = sdk.ui.list({
+            title: "Notes",
+            items: rows(),
+            onSelect: function (index) { if (index === 0) addNote(); else openNote(index - 1); },
+            onBack: function () { sdk.quit(); }
+          });
+          sdk.store.get(STORE_KEY).then(function (saved) {
+            if (!saved) return;
+            notes = JSON.parse(saved);
+            refresh(0);
+            setStatus(notes.length + " note(s)");
+          }).catch(function (error) { log(error); });
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

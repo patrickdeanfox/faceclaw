@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Hello", "sdk": 1 }</script>
+  <title>Hello</title>
+</head>
+<body>
+  <main>
+    <h1>Hello</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var CLOCK_INTERVAL_MS = 1000;
+    var CARD = { margin: 24, radius: 20, gray: 3, border: 9 };
+    var DOT = { radius: 10, gap: 36, lit: 15, dim: 4, max: 8 };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var count = 0;
+    var lastClock = "";
+    var dirty = true;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function clockText() {
+      var now = new Date();
+      var minutes = now.getMinutes();
+      return now.getHours() + ":" + (minutes < 10 ? "0" : "") + minutes;
+    }
+
+    // ---- drawing ----
+    function draw(canvas) {
+      var width = canvas.width - 2 * CARD.margin;
+      var height = canvas.height - 2 * CARD.margin;
+      sdk.begin();
+      sdk.fillRoundRect(CARD.margin, CARD.margin, width, height, CARD.radius, CARD.gray);
+      sdk.strokeRoundRect(CARD.margin, CARD.margin, width, height, CARD.radius, 2, CARD.border);
+      sdk.text(CARD.margin, 60, width, 48, 15, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Hello");
+      sdk.text(CARD.margin, 130, width, 40, 12, sdk.FONTS.LARGE, sdk.ALIGN.CENTER, 0, "Taps: " + count);
+      var shown = Math.min(count, DOT.max);
+      var left = canvas.width / 2 - ((DOT.max - 1) * DOT.gap) / 2;
+      for (var i = 0; i < DOT.max; i++) {
+        sdk.fillCircle(left + i * DOT.gap, 220, DOT.radius, i < shown ? DOT.lit : DOT.dim);
+      }
+      sdk.text(CARD.margin, 280, width, 30, 10, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, lastClock);
+      sdk.text(CARD.margin, 340, width, 24, 7, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, "tap to count, swipe to change, double tap to reset");
+      sdk.present();
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      sdk.run({
+        init: function (canvas) {
+          document.getElementById("status").textContent = "Running on a " + canvas.width + " x " + canvas.height + " canvas.";
+          sdk.setInterval(CLOCK_INTERVAL_MS);
+          sdk.onResize(function () { dirty = true; });
+          lastClock = clockText();
+          draw(canvas);
+        },
+        render: function () {
+          var clock = clockText();
+          if (clock !== lastClock) { lastClock = clock; dirty = true; }
+          if (!dirty) return;
+          dirty = false;
+          draw(sdk.canvas);
+        },
+        event: function (event, source) {
+          log("event", event, source);
+          if (event === sdk.EVENT.TAP || event === sdk.EVENT.NEXT) count++;
+          else if (event === sdk.EVENT.PREVIOUS) count = Math.max(0, count - 1);
+          else if (event === sdk.EVENT.DOUBLE_TAP) count = 0;
+          else return;
+          draw(sdk.canvas);
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

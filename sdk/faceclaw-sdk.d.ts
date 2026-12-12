@@ -1,0 +1,272 @@
+/**
+ * Types for `window.faceclawSdk`, the Faceclaw app SDK (version 1).
+ * For editor help only: an app is still one plain HTML file. Reference in a
+ * script with `/// <reference path="faceclaw-sdk.d.ts" />` or copy the file
+ * beside your app. The behaviour is described in sdk/README.md; the source
+ * of truth is app/apps/evenhub/sdk/shim.ts, and a test keeps this file's
+ * member list in step with it.
+ */
+
+/** A gray level: 0 is off, 15 is brightest. */
+type FaceclawGray = number;
+
+interface FaceclawCanvas {
+  readonly width: number;
+  readonly height: number;
+}
+
+type FaceclawInputSource = "ring" | "left-arm" | "right-arm" | "watch" | "assistant" | "keyboard" | null;
+
+/** One key going down or up on a keyboard paired with the glasses. */
+/** A picture ready for bitmap4(x, y, width, height, pixels). */
+interface FaceclawPhoto {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
+/** A position from the phone. A value the phone did not report is null: speed and heading when standing still, and always on get(). */
+interface FaceclawLocationFix {
+  latitude: number;
+  longitude: number;
+  /** Meters. */
+  accuracy: number | null;
+  /** Meters per second. */
+  speed: number | null;
+  /** Degrees clockwise from north, the direction of travel. */
+  heading: number | null;
+  /** When it was taken, in milliseconds on the phone's clock. */
+  time: number | null;
+}
+
+interface FaceclawKeyEvent {
+  /** The key with the layout applied: "a", "A", "Enter", "ArrowUp". */
+  key: string;
+  /** The physical key: "KeyA". */
+  code: string;
+  down: boolean;
+  /** A held key repeating. */
+  repeat: boolean;
+  /** What the press types; empty for releases and keys that type nothing. */
+  text: string;
+  shift: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  meta: boolean;
+}
+
+interface FaceclawAppDefinition {
+  /** Called once, after the canvas is ready. */
+  init?(canvas: FaceclawCanvas): void;
+  /** Called every interval (40 ms unless changed) with the milliseconds since the last call. */
+  render?(elapsedMs: number): void;
+  /** Called for each gesture with one of `sdk.EVENT`. */
+  event?(event: number, source: FaceclawInputSource): void;
+  /** Called when the page is going away. */
+  stop?(): void;
+}
+
+interface FaceclawMicFrame {
+  /** Signed 16-bit mono samples at `sampleRate`. */
+  samples: Int16Array;
+  sampleRate: number;
+  channels: number;
+  /** Position of the first sample since capture started; a jump means dropped audio. */
+  sampleOffset: number;
+}
+
+interface FaceclawAssistantTool {
+  name: string;
+  description: string;
+  /** JSON Schema for the arguments; an object schema. */
+  parameters?: Record<string, unknown>;
+  /** "foreground" (default) or "open". */
+  availability?: "foreground" | "open";
+  handler(args: any): unknown;
+}
+
+/** A row of `sdk.ui.list`: plain text, or a label with a short detail shown at the right. */
+type FaceclawListItem = string | { label: string; detail?: string | number };
+
+interface FaceclawListScreen {
+  items: FaceclawListItem[];
+  selected: number;
+  /** Replace the rows, keeping or setting the selection. */
+  setItems(items: FaceclawListItem[], selected?: number): void;
+}
+
+interface FaceclawReaderScreen {
+  /** Replace the text; it is wrapped to the window and shown from the top. */
+  setText(text: string): Promise<void>;
+}
+
+interface FaceclawProgressScreen {
+  /** `value` runs from 0 to 1. */
+  set(value: number, message?: string): void;
+  close(): void;
+}
+
+/**
+ * Ready-made screens. One that is showing takes drawing and input until it
+ * is closed: previous and next move, tap chooses, double tap goes back.
+ */
+interface FaceclawUi {
+  /** Whether a ready-made screen is showing. */
+  active(): boolean;
+  /** Close the top screen. */
+  close(): void;
+  closeAll(): void;
+  /** Called when the last screen closes: redraw your own screen here. */
+  onIdle(listener: () => void): () => void;
+  redraw(): void;
+  list(options: {
+    title?: string;
+    items: FaceclawListItem[];
+    selected?: number;
+    /** Shown when there are no rows. */
+    empty?: string;
+    onSelect?(index: number, item: FaceclawListItem): void;
+    /** Replaces the default double tap action, which closes the list. */
+    onBack?(): void;
+  }): FaceclawListScreen;
+  confirm(options: { title?: string; message: string; yes?: string; no?: string; defaultYes?: boolean; onYes?(): void; onNo?(): void }): unknown;
+  reader(options: { title?: string; text?: string; loading?: string; onBack?(): void }): FaceclawReaderScreen;
+  progress(options: { title?: string; message?: string; value?: number; onBack?(): void }): FaceclawProgressScreen;
+}
+
+interface FaceclawDeviceStatus {
+  /** Whether the phone is connected to the glasses. */
+  connected: boolean;
+  worn: boolean | null;
+  /** Percent, 0 to 100. */
+  battery: number | null;
+  charging: boolean;
+}
+
+interface FaceclawSdk {
+  readonly apiVersion: number;
+  readonly EVENT: { readonly TAP: 0; readonly PREVIOUS: 1; readonly NEXT: 2; readonly DOUBLE_TAP: 3; readonly LONG_PRESS: 9; readonly HOLD_END: 12; readonly LEFT: 13; readonly RIGHT: 14 };
+  readonly FONTS: { readonly BODY: 0; readonly SMALL: 1; readonly LARGE: 2; readonly TITLE: 3 };
+  readonly ALIGN: { readonly LEFT: 0; readonly CENTER: 1; readonly RIGHT: 2 };
+  readonly LIMITS: { readonly ops: number; readonly textOps: number; readonly imageOps: number; readonly imagePixels: number; readonly textLength: number };
+  /** The app's drawing area. Updated when the window is resized. */
+  readonly canvas: FaceclawCanvas;
+
+  /** Ready the canvas without a loop. `run()` does this for you. */
+  start(): Promise<FaceclawCanvas>;
+  /** Start the app: readies the canvas, calls `init`, then `render` on the interval. Call once. */
+  run(definition: FaceclawAppDefinition): Promise<FaceclawCanvas>;
+  /** Milliseconds between `render` calls: 20 to 60000, or 0 for none. Returns the value applied. */
+  setInterval(ms: number): number;
+  onEvent(listener: (event: number, source: FaceclawInputSource) => void): () => void;
+  onResize(listener: (canvas: FaceclawCanvas) => void): () => void;
+
+  /** Begin a frame. Everything drawn until `present()` replaces the previous frame. */
+  begin(): void;
+  /** Show the frame. An unchanged frame is not sent. */
+  present(): void;
+  /** Each drawing call returns false when it did not fit the frame's limits. */
+  line(x0: number, y0: number, x1: number, y1: number, width: number, gray: FaceclawGray): boolean;
+  fillRect(x: number, y: number, w: number, h: number, gray: FaceclawGray): boolean;
+  strokeRect(x: number, y: number, w: number, h: number, line: number, gray: FaceclawGray): boolean;
+  fillRoundRect(x: number, y: number, w: number, h: number, radius: number, gray: FaceclawGray): boolean;
+  strokeRoundRect(x: number, y: number, w: number, h: number, radius: number, line: number, gray: FaceclawGray): boolean;
+  fillCircle(cx: number, cy: number, radius: number, gray: FaceclawGray): boolean;
+  strokeCircle(cx: number, cy: number, radius: number, line: number, gray: FaceclawGray): boolean;
+  fillTriangle(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, gray: FaceclawGray): boolean;
+  /** Text clipped to its box. Lines split at "\n"; `lineSpacing` 0 uses the font's own. */
+  text(x: number, y: number, w: number, h: number, gray: FaceclawGray, font: number, align: number, lineSpacing: number, text: string): boolean;
+  /** 16-level image: rows of ceil(w / 2) bytes, left pixel in the high half; level 15 is see-through. */
+  bitmap4(x: number, y: number, w: number, h: number, pixels: ArrayLike<number>): boolean;
+  /** One-colour mask up to 64 x 64: rows of ceil(w / 8) bytes, highest bit first. */
+  bitmap1(x: number, y: number, w: number, h: number, mask: ArrayLike<number>, gray: FaceclawGray): boolean;
+  /** The lines of `text` that fit `width` in `font`, at most 400. */
+  wrapText(text: string, font: number, width: number): Promise<string[]>;
+
+  readonly store: {
+    /** The saved string, or null. */
+    get(key: string): Promise<string | null>;
+    set(key: string, value: string | number): Promise<true>;
+    remove(key: string): Promise<true>;
+  };
+  readonly mic: {
+    /** Needs the g2-microphone permission. */
+    start(): Promise<{ sampleRate: number; channels: number; format: "s16le" }>;
+    stop(): Promise<{ ok: true }>;
+    onFrames(listener: (frame: FaceclawMicFrame) => void): () => void;
+  };
+  readonly voice: {
+    /** Opens voice input and resolves with what the wearer said. */
+    dictate(): Promise<string>;
+  };
+  readonly ai: {
+    readonly LIMITS: { readonly promptLength: number; readonly systemLength: number; readonly maxTokens: number };
+    /** One answer from the wearer's own language model. The wearer is asked once per run to allow it. */
+    ask(prompt: string, options?: { system?: string; maxTokens?: number }): Promise<string>;
+  };
+  input: {
+    /** Left and right arrive as EVENT.LEFT and EVENT.RIGHT instead of back and select. */
+    directional(on: boolean): Promise<null>;
+    /** Keys from a paired keyboard. While any listener is set the keyboard no longer navigates the app. Returns a function that stops it. */
+    onKey(listener: (event: FaceclawKeyEvent) => void): () => void;
+    /** Text typed or spoken into the app from the phone, the watch or the voice dialog. Returns a function that stops it. */
+    onText(listener: (text: string, submit: boolean) => void): () => void;
+  };
+  /** Actions the voice assistant can run in this app. Replaces the previous list. */
+  tools(list: FaceclawAssistantTool[]): void;
+  /** Head tilt from the glasses' accelerometer. Not available on every phone: start() rejects where it is not. */
+  motion: {
+    /** Turn the tilt stream on. Rejects when the phone cannot give motion to apps. */
+    start(): Promise<true>;
+    stop(): Promise<true>;
+    /** Each sample: gravity in g (x forward, y to the wearer's left, z up), and smoothed pitch and roll in degrees (up and right-ear-down are positive). */
+    onSample(listener: (sample: { x: number; y: number; z: number; pitch: number; roll: number }) => void): () => void;
+    /** Head gestures found in the stream. Only "nod" so far. */
+    onGesture(listener: (gesture: "nod") => void): () => void;
+  };
+  /** A picture from the phone, as the 16 grays the glasses show. */
+  photo: {
+    /**
+     * Asks the wearer, on the phone, to choose a picture. Needs the album permission in the manifest.
+     * The picture is shrunk to fit width x height (the canvas unless given) and one frame's image budget.
+     * Rejects when the wearer cancels, the file is not a picture, or the permission is missing.
+     */
+    pick(options?: { width?: number; height?: number; prompt?: string }): Promise<FaceclawPhoto & { file: File }>;
+    /** The same conversion for RGBA bytes the app already has (4 per pixel). */
+    fromRgba(rgba: ArrayLike<number>, width: number, height: number): FaceclawPhoto;
+  };
+  /** The phone's position. Needs the location permission in the manifest. */
+  location: {
+    /** One reading. Rejects without the permission, or when the phone has no position to give. */
+    get(): Promise<FaceclawLocationFix>;
+    /** A reading about every intervalMs (1000 unless given, never under 200). Resolves with a function that stops it; rejects like get(). */
+    watch(listener: (fix: FaceclawLocationFix) => void, options?: { intervalMs?: number }): Promise<() => void>;
+  };
+  /** Heading updates. Returns a function that stops them. */
+  compass(listener: (reading: { headingDegrees: number; magneticHeadingDegrees: number; wearerCalibrated: boolean }) => void): () => void;
+  /** A tone sequence on the glasses. */
+  buzz(steps: { freq: number; ms: number }[]): Promise<void>;
+  keepScreenOn(keepOn: boolean): void;
+  quit(): void;
+  /** A short notice over whatever is on the glasses. Up to 200 characters, at most one every 10 seconds. */
+  notify(text: string): Promise<true>;
+  /** A dot on the app's switcher icon. */
+  attention(on: boolean): void;
+  /** Open another installed one-file app by its manifest title. Rejects when there is none. */
+  openApp(title: string): Promise<true>;
+  /** The glasses' state now. `worn` and `battery` are null until the phone knows them. */
+  device(): Promise<FaceclawDeviceStatus>;
+  onDevice(listener: (status: FaceclawDeviceStatus) => void): () => void;
+  /** "visible" and "hidden": in front with the display on, or not. "focused" and "blurred": also holding input, or not. */
+  onLifecycle(listener: (state: "visible" | "hidden" | "focused" | "blurred") => void): () => void;
+  readonly ui: FaceclawUi;
+  /** Feature names this host has, such as "ui" or "ai.ask". */
+  readonly features: string[];
+  /** Whether this host has a feature. Test before using anything added after version 1's first release. */
+  supports(name: string): boolean;
+}
+
+interface Window {
+  /** Present when the page runs inside Faceclaw or the SDK simulator. */
+  faceclawSdk?: FaceclawSdk;
+}

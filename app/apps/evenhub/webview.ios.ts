@@ -1,4 +1,5 @@
 import { EVENHUB_BRIDGE_INJECT_SCRIPT, buildFaceclawExtensionsScript, type EvenHubSession } from './session'
+import { FACECLAW_SDK_SCRIPT } from './sdk/shim'
 import { FACECLAW_VERSION } from '../../version'
 import type { EvenHubWebView } from './webview'
 declare const FaceclawEvenHubWebView: any
@@ -39,7 +40,7 @@ export function createEvenHubWebView(session: EvenHubSession): EvenHubWebView {
     } catch (error) { console.warn(`EvenHub bridge: ${error}`) }
   }
   // Defer loading until manager.ts has attached the session/window handles.
-  const script = IOS_EVENHUB_TRANSPORT_SCRIPT + EVENHUB_BRIDGE_INJECT_SCRIPT + buildFaceclawExtensionsScript(`Faceclaw/${FACECLAW_VERSION}`)
+  const script = IOS_EVENHUB_TRANSPORT_SCRIPT + EVENHUB_BRIDGE_INJECT_SCRIPT + buildFaceclawExtensionsScript(`Faceclaw/${FACECLAW_VERSION}`) + FACECLAW_SDK_SCRIPT
   const loading = setTimeout(() => {
     if (session.remoteUrl) host.startURLScript(session.remoteUrl, script)
     else host.startEntrypointScript(session.distDir, session.manifest.entrypoint, script)

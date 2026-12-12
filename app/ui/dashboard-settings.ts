@@ -1463,6 +1463,21 @@ export const developerAppUrlSetting = new ConfigSettingString({
   normalize: (value) => (value ?? "").replace(/[\x00-\x1f]+/g, "").trim(),
 });
 
+/**
+ * A made-up place or route that web apps get instead of the phone's GPS, for
+ * trying a location app at a desk; empty is off. The text format is at the top
+ * of app/apps/evenhub/fake-location.ts. Deliberately not listed in the Settings app.
+ */
+export const developerFakeLocationSetting = new ConfigSettingString({
+  id: "developer-fake-location",
+  label: "Fake location",
+  storageKey: "developer.fakeLocation",
+  defaultValue: "",
+  editorTitle: "Latitude, longitude (several, split by ; make a route), or GPX text",
+  glassesEditTitle: "Fake location",
+  normalize: (value) => (value ?? "").replace(/[\x00-\x1f]+/g, " ").trim(),
+});
+
 export const terminalLaunchPresetsSetting = new ConfigSettingString({
   id: "terminal-launch-presets",
   label: "Launch presets",

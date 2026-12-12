@@ -148,6 +148,7 @@ function fixture() {
     '../remote/service': { startRemoteInput(host) { remoteHost = host; } },
     '../assistant/system-tools': { registerSystemTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
+    '../assistant/sdk-tools': { registerSdkTools() {} },
     '../assistant/navigate-tools': { registerNavigateTools() {} },
     '../assistant/roam-tools': { registerRoamTools() {} },
     '../assistant/bridge-sync': { syncAssistantBridge: () => agentBridge.push('sync'), stopAssistantBridge: () => agentBridge.push('stop') },

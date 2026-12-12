@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Listen", "sdk": 1, "permissions": [{ "name": "g2-microphone" }] }</script>
+  <title>Listen</title>
+</head>
+<body>
+  <main>
+    <h1>Listen</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 24;
+    var BAR = { top: 180, height: 44, radius: 10, back: 3, fill: 13 };
+    var GRAY = { title: 15, text: 12, hint: 7 };
+    var SAMPLE_MAX = 32768;
+    // Loudness is shown in decibels below full scale: FLOOR_DB or quieter is an empty bar, 0 a full one.
+    var FLOOR_DB = -60;
+    var DB_PER_DECADE = 20;
+    var DRAW_INTERVAL_MS = 100;
+    var TEXT = { off: "Tap to listen.", on: "Listening. Tap to stop.", hint: "the bar shows how loud the glasses' microphone hears" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var listening = false;
+    var message = TEXT.off;
+    var level = 0;          // 0 to 1 along the bar
+    var heard = 0;          // samples since listening began
+    var rate = 0;
+    var dirty = true;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    // Root mean square of one piece of audio, as a place along the bar.
+    function loudness(samples) {
+      var sum = 0;
+      for (var i = 0; i < samples.length; i++) sum += (samples[i] / SAMPLE_MAX) * (samples[i] / SAMPLE_MAX);
+      var rms = Math.sqrt(sum / samples.length);
+      if (!(rms > 0)) return 0;
+      var decibels = DB_PER_DECADE * Math.log(rms) / Math.LN10;
+      return Math.max(0, Math.min(1, 1 - decibels / FLOOR_DB));
+    }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas;
+      var width = canvas.width - 2 * MARGIN;
+      sdk.begin();
+      sdk.text(MARGIN, 40, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Listen");
+      sdk.text(MARGIN, 110, width, 40, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, message);
+      sdk.fillRoundRect(MARGIN, BAR.top, width, BAR.height, BAR.radius, BAR.back);
+      if (level > 0) sdk.fillRoundRect(MARGIN, BAR.top, Math.max(2 * BAR.radius, Math.round(width * level)), BAR.height, BAR.radius, BAR.fill);
+      if (rate) sdk.text(MARGIN, 250, width, 30, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, (heard / rate).toFixed(1) + " seconds heard");
+      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, TEXT.hint);
+      sdk.present();
+    }
+
+    // ---- microphone ----
+    function onFrame(frame) {
+      level = loudness(frame.samples);
+      heard = frame.sampleOffset + frame.samples.length;
+      rate = frame.sampleRate;
+      dirty = true;
+    }
+    function toggle() {
+      if (listening) {
+        listening = false;
+        level = 0;
+        message = TEXT.off;
+        sdk.mic.stop();
+        draw();
+        return;
+      }
+      sdk.mic.start().then(function (format) {
+        listening = true;
+        heard = 0;
+        message = TEXT.on;
+        log("microphone", format.sampleRate);
+        draw();
+      }, function (error) {
+        message = String(error && error.message || error).replace("faceclawSdk: ", "");
+        draw();
+      });
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      sdk.mic.onFrames(onFrame);
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.setInterval(DRAW_INTERVAL_MS);
+          sdk.onResize(draw);
+          draw();
+        },
+        render: function () {
+          if (!dirty) return;
+          dirty = false;
+          draw();
+        },
+        event: function (event) { if (event === sdk.EVENT.TAP) toggle(); }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

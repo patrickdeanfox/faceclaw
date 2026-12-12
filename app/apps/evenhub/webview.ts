@@ -24,6 +24,7 @@
 import { Application, Utils } from "@nativescript/core";
 import { EvenHubFileChooser } from "./file-chooser";
 import { EVENHUB_BRIDGE_INJECT_SCRIPT, buildFaceclawExtensionsScript, type EvenHubSession } from "./session";
+import { FACECLAW_SDK_SCRIPT } from "./sdk/shim";
 import { FACECLAW_VERSION } from "../../version";
 
 declare const android: any;
@@ -131,7 +132,7 @@ export function createEvenHubWebView(session: EvenHubSession): EvenHubWebView {
   // The transport, the stock bridge shim, then the Faceclaw extensions global
   // (all at document-start, before any app JS).
   const injectScript = guarded(ANDROID_EVENHUB_TRANSPORT_SCRIPT + EVENHUB_BRIDGE_INJECT_SCRIPT +
-    buildFaceclawExtensionsScript(`Faceclaw/${FACECLAW_VERSION}`));
+    buildFaceclawExtensionsScript(`Faceclaw/${FACECLAW_VERSION}`) + FACECLAW_SDK_SCRIPT);
   const bridgeError: string | null = originRule
     ? com.faceclaw.app.FaceclawEvenHubJsBridge.install(webView, originRule, listener)
     : `Not a web address: ${startUrl}`;

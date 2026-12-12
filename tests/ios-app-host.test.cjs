@@ -203,6 +203,7 @@ test('iOS bandwidth footer toggles live, polls only in foreground and resets its
     "../ui/input-monitor": load("app/ui/input-monitor.ts", {}),
     '../assistant/system-tools': { registerSystemTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
+    '../assistant/sdk-tools': { registerSdkTools() {} },
     '../assistant/navigate-tools': { registerNavigateTools() {} },
     '../assistant/roam-tools': { registerRoamTools() {} },
     "../native/ios-navigation-sensors": {},

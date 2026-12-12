@@ -49,6 +49,11 @@ class EvenHubAppLayer implements Layer {
     // menu intercepts tap-then-hold), which is the guaranteed way out since
     // EvenHub apps own double-click. Tap-then-hold is still reported to the
     // app as LONG_PRESS_EVENT — see the handleInput wrapper below.
+    // An SDK app that asked for four-way input gets the swipes as they are.
+    if (isDirectionalInput(event) && this.session.sdkWantsDirectional()) {
+      this.session.handleGesture(event);
+      return;
+    }
     this.session.handleGesture(isDirectionalInput(event) ? ({ ...directionalFallback(event), source: "watch" } as InputEvent) : event);
   }
 }
@@ -60,6 +65,7 @@ export function createEvenHubWindow(
   options: InProcessAppOptions,
   onShowPhone: () => void,
   requestShellRender: () => void,
+  launchInstalledPackage?: (packageId: string) => boolean,
 ): InProcessWindow {
   const fallbackIcon = windowIcon("package", session.manifest.name.charAt(0).toUpperCase() || "E");
   const created = createInProcessWindow({
@@ -119,9 +125,17 @@ export function createEvenHubWindow(
     setAcceptsTextInput: (accept) => {
       created.window.receiveTextInput = accept ? (text, textOptions) => session.deliverTextInput(text, textOptions) : undefined;
     },
+    // Only while an SDK app listens for keys: a window that takes keys loses
+    // the keyboard's built-in navigation (app/g2/keyboard/bindings.ts).
+    setAcceptsKeys: (accept) => {
+      created.window.handleKeyEvent = accept ? (event) => session.deliverKey(event) : undefined;
+    },
+    showOnPhone: onShowPhone,
     startVoiceInput: () => shell.foregroundWindow()?.windowId === windowId && shell.startVoiceInput(),
     iconChanged: requestShellRender,
     windowId,
+    showAlert: (text) => shell.showAlert(text),
+    launchInstalledPackage,
   });
 
   // LONG_PRESS_EVENT / LONG_PRESS_RELEASE_EVENT (SDK 0.0.14): the app hears

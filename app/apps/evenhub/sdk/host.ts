@@ -1,0 +1,381 @@
+/**
+ * Host side of the app SDK for one running app: answers the calls the
+ * page-side script (sdk/shim.ts) makes on the "faceclawSdk" bridge channel,
+ * keeps the app's latest frame, and turns glasses gestures into the SDK's
+ * numbered input events.
+ *
+ * An app opts in by calling `start`; until then the session behaves exactly
+ * as it does for a stock EvenHub app.
+ */
+import type { GrayImage } from "../../../graphics/image";
+import type { KeyEvent } from "../../../g2/keyboard/keys";
+import type { InputEvent } from "../../../ui/gestures";
+import {
+  paintSdkFrame, parseSdkFrame, renderTextArt, SDK_FONT_SIZES, SDK_MAX_TEXT_LENGTH, SDK_MAX_TEXT_OPS, SDK_OP,
+  type SdkCanvasFonts, type SdkFrame,
+} from "./canvas";
+import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
+
+/** Bridge handler name. Keep in sync with CHANNEL in sdk/shim.ts. */
+export const SDK_BRIDGE_HANDLER = "faceclawSdk";
+
+/** Version of the page-facing API. Keep in sync with API_VERSION in sdk/shim.ts. */
+export const SDK_API_VERSION = 1;
+
+/** Methods the page may call. Keep in sync with the calls in sdk/shim.ts. */
+export const SDK_METHOD = {
+  start: "start",
+  present: "present",
+  aiAsk: "aiAsk",
+  wrapText: "wrapText",
+  log: "log",
+  error: "error",
+  notify: "notify",
+  openApp: "openApp",
+  setDirectional: "setDirectional",
+  setKeys: "setKeys",
+  photoRequest: "photoRequest",
+} as const;
+
+/** The manifest permission a photo from the phone needs (apps/evenhub/permissions.ts). */
+export const SDK_PHOTO_PERMISSION = "album";
+
+/** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
+export const SDK_NOTIFY_MAX_LENGTH = 200;
+export const SDK_NOTIFY_MIN_INTERVAL_MS = 10000;
+
+/** The `source` an app sees for input sent by the assistant rather than a person. */
+export const SDK_ASSISTANT_INPUT_SOURCE = "assistant";
+
+/** Width, in characters, of the text picture the assistant gets of a frame. */
+export const SDK_SCREENSHOT_COLUMNS = 96;
+
+/** Layout of the screen shown in place of an app that reported an error. */
+const ERROR_SCREEN = { margin: 20, titleHeight: 44, lineHeight: 26, hintHeight: 28, maxLines: 10 } as const;
+const ERROR_TITLE_FONT = 2;
+const ERROR_BODY_FONT = 1;
+const ERROR_HINT = "double tap to close";
+
+/** The most lines one wrapText call returns; the rest of the text is dropped. */
+export const SDK_WRAP_MAX_LINES = 400;
+
+/** Limits on the model call. Keep in sync with AI in sdk/shim.ts and the text in sdk/guide.ts. */
+export const SDK_AI_MAX_PROMPT_LENGTH = 8000;
+export const SDK_AI_MAX_SYSTEM_LENGTH = 2000;
+export const SDK_AI_DEFAULT_MAX_TOKENS = 512;
+export const SDK_AI_MAX_TOKENS = 1024;
+/** At most this many model calls per app in any window of SDK_AI_RATE_WINDOW_MS. */
+export const SDK_AI_RATE_LIMIT = 10;
+export const SDK_AI_RATE_WINDOW_MS = 60000;
+
+export type SdkModelRequest = {
+  prompt: string;
+  /** Instructions for the model; empty for none. */
+  system: string;
+  maxTokens: number;
+};
+
+/** Events the host pushes to the page. Keep in sync with the listeners in sdk/shim.ts. */
+export const SDK_HOST_EVENT = {
+  input: "input",
+  resize: "resize",
+  key: "key",
+} as const;
+
+/** Input event numbers an app receives. Keep in sync with EVENT in sdk/shim.ts. */
+export const SDK_INPUT = {
+  tap: 0,
+  previous: 1,
+  next: 2,
+  doubleTap: 3,
+  longPress: 9,
+  holdEnd: 12,
+  /** Only for an app that asked for four-way input (SDK_METHOD.setDirectional). */
+  left: 13,
+  right: 14,
+} as const;
+
+/** The canvas an app is told about before its window has been painted once. */
+const DEFAULT_CANVAS = { width: 576, height: 452 } as const;
+
+export type SdkHostDeps = {
+  requestRender: () => void;
+  /** Give the window the tall app area instead of the stock 576x288 band. */
+  setTallCanvas: (tall: boolean) => void;
+  /** Push an event to the page's SDK script. */
+  pushEvent: (name: string, data: unknown) => void;
+  /** Add a line to this app's log (sdk/log-store.ts). */
+  record: (level: SdkLogLevel, text: string) => void;
+  /** Close the app's window. */
+  closeApp: () => void;
+  /** The app's name, for the error screen. */
+  appName: string;
+  /** Show a short notice over whatever is on the glasses. */
+  showNotice: (text: string) => void;
+  /** Open another installed one-file app by its title. Returns whether one was found. */
+  openApp: (title: string) => boolean;
+  /** Have the window take (or stop taking) hardware-keyboard keys for the app. */
+  setAcceptsKeys: (accept: boolean) => void;
+  /** Whether the app's manifest declares this permission. */
+  declares: (permission: string) => boolean;
+  /** Bring the app's own page up on the phone, where the wearer can act on it. */
+  showOnPhone: () => void;
+  fonts: SdkCanvasFonts;
+  /** Ask the user's configured model. Rejects with a message fit for the app. */
+  askModel: (request: SdkModelRequest) => Promise<string>;
+  /** Ask the wearer, once, whether this app may use their model. */
+  confirmModelUse: () => Promise<boolean>;
+  now: () => number;
+};
+
+export class SdkHost {
+  private started = false;
+  private frame: SdkFrame = [];
+  private canvas: { width: number; height: number } = { ...DEFAULT_CANVAS };
+  private reportedSkips = 0;
+  /** The wearer's answer to the model prompt for this run of the app; null until asked. */
+  private modelUse: Promise<boolean> | null = null;
+  private modelCallTimes: number[] = [];
+  /** The error the app last reported and has not drawn over since; shown instead of its frame. */
+  private error: string | null = null;
+  private frames = 0;
+  private lastNoticeAt = -Infinity;
+  /** The app asked for left and right as their own events instead of back and select. */
+  private directional = false;
+  /** The app listens for hardware-keyboard keys. */
+  private keys = false;
+
+  constructor(private readonly deps: SdkHostDeps) {}
+
+  /** Whether the app has taken over the window with the SDK canvas. */
+  get active(): boolean {
+    return this.started;
+  }
+
+  /**
+   * One call from the page. Throws, or returns a promise that rejects, for an
+   * unknown method, a malformed frame or a refused request.
+   */
+  call(method: string, params: readonly unknown[]): unknown {
+    switch (method) {
+      case SDK_METHOD.aiAsk:
+        return this.aiAsk(params[0]);
+      case SDK_METHOD.wrapText: {
+        const [text, fontIndex, width] = params;
+        if (typeof text !== "string" || text.length > SDK_MAX_TEXT_LENGTH * SDK_MAX_TEXT_OPS) throw new Error("wrapText: text is missing or too long");
+        if (typeof fontIndex !== "number" || !Number.isInteger(fontIndex) || fontIndex < 0 || fontIndex >= SDK_FONT_SIZES.length) {
+          throw new Error("wrapText: unknown font");
+        }
+        if (typeof width !== "number" || !(width >= 1)) throw new Error("wrapText: width must be 1 or more");
+        return this.deps.fonts(fontIndex).wrap(text, Math.floor(width)).slice(0, SDK_WRAP_MAX_LINES);
+      }
+      case SDK_METHOD.log: {
+        const [level, text] = params;
+        if (isSdkLogLevel(level) && typeof text === "string") this.deps.record(level, text);
+        return null;
+      }
+      case SDK_METHOD.notify: {
+        const text = typeof params[0] === "string" ? params[0].trim() : "";
+        if (!text) throw new Error("notify needs text");
+        if (text.length > SDK_NOTIFY_MAX_LENGTH) throw new Error(`notify: the text is over ${SDK_NOTIFY_MAX_LENGTH} characters`);
+        const now = this.deps.now();
+        if (now - this.lastNoticeAt < SDK_NOTIFY_MIN_INTERVAL_MS) {
+          throw new Error(`notify: at most one notice every ${SDK_NOTIFY_MIN_INTERVAL_MS / 1000} seconds`);
+        }
+        this.lastNoticeAt = now;
+        this.deps.showNotice(`${this.deps.appName}: ${text}`);
+        return true;
+      }
+      case SDK_METHOD.openApp: {
+        const title = typeof params[0] === "string" ? params[0].trim() : "";
+        if (!title) throw new Error("openApp needs an app title");
+        if (!this.deps.openApp(title)) throw new Error(`openApp: no installed app titled "${title}"`);
+        return true;
+      }
+      case SDK_METHOD.setDirectional:
+        this.directional = params[0] === true;
+        return null;
+      case SDK_METHOD.setKeys:
+        this.keys = params[0] === true;
+        this.deps.setAcceptsKeys(this.keys);
+        return null;
+      case SDK_METHOD.photoRequest:
+        // The photo itself is chosen in the page (sdk/shim.ts); the host only gates it and puts the page in front of the wearer.
+        if (!this.deps.declares(SDK_PHOTO_PERMISSION)) {
+          throw new Error(`a photo needs { "name": "${SDK_PHOTO_PERMISSION}" } in the manifest permissions`);
+        }
+        this.deps.showOnPhone();
+        return true;
+      case SDK_METHOD.error:
+        this.reportError(typeof params[0] === "string" ? params[0] : "unknown error");
+        return null;
+      case SDK_METHOD.start:
+        this.started = true;
+        this.deps.setTallCanvas(true);
+        this.deps.requestRender();
+        return { apiVersion: SDK_API_VERSION, width: this.canvas.width, height: this.canvas.height };
+      case SDK_METHOD.present: {
+        if (!this.started) throw new Error("present before start");
+        const frame = parseSdkFrame(params[0]);
+        if (!frame) throw new Error("present: the frame is not a list of operations");
+        this.frame = frame;
+        this.frames++;
+        // An app that draws again has recovered; its error stays in the log.
+        this.error = null;
+        this.deps.requestRender();
+        return null;
+      }
+      default:
+        throw new Error(`unknown SDK method ${method}`);
+    }
+  }
+
+  private async aiAsk(raw: unknown): Promise<string> {
+    const request = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+    const prompt = typeof request.prompt === "string" ? request.prompt : "";
+    const system = typeof request.system === "string" ? request.system : "";
+    if (!prompt.trim()) throw new Error("ai.ask needs a prompt");
+    if (prompt.length > SDK_AI_MAX_PROMPT_LENGTH) throw new Error(`ai.ask: the prompt is over ${SDK_AI_MAX_PROMPT_LENGTH} characters`);
+    if (system.length > SDK_AI_MAX_SYSTEM_LENGTH) throw new Error(`ai.ask: the system text is over ${SDK_AI_MAX_SYSTEM_LENGTH} characters`);
+    const asked = typeof request.maxTokens === "number" && request.maxTokens > 0 ? Math.floor(request.maxTokens) : SDK_AI_DEFAULT_MAX_TOKENS;
+    const maxTokens = Math.min(SDK_AI_MAX_TOKENS, asked);
+
+    this.modelUse ??= this.deps.confirmModelUse();
+    if (!(await this.modelUse)) throw new Error("ai.ask: the wearer did not allow this app to use the language model");
+
+    const now = this.deps.now();
+    this.modelCallTimes = this.modelCallTimes.filter((time) => now - time < SDK_AI_RATE_WINDOW_MS);
+    if (this.modelCallTimes.length >= SDK_AI_RATE_LIMIT) {
+      throw new Error(`ai.ask: more than ${SDK_AI_RATE_LIMIT} calls in a minute; wait and try again`);
+    }
+    this.modelCallTimes.push(now);
+    return this.deps.askModel({ prompt, system, maxTokens });
+  }
+
+  paint(size: { width: number; height: number }): GrayImage {
+    if (size.width !== this.canvas.width || size.height !== this.canvas.height) {
+      this.canvas = { width: size.width, height: size.height };
+      this.deps.pushEvent(SDK_HOST_EVENT.resize, this.canvas);
+    }
+    if (this.error !== null) {
+      return paintSdkFrame(this.errorFrame(this.error, size), size, this.deps.fonts).image;
+    }
+    const { image, skipped } = paintSdkFrame(this.frame, size, this.deps.fonts);
+    // Said once per change in count, so a frame repainted many times does not flood the log.
+    if (skipped !== this.reportedSkips) {
+      this.reportedSkips = skipped;
+      if (skipped > 0) this.deps.record("warn", `${skipped} drawing call(s) skipped: malformed or over a per-frame limit`);
+    }
+    return image;
+  }
+
+  /** Log an error and show it on the glasses until the app draws again. */
+  reportError(message: string): void {
+    this.deps.record("error", message);
+    this.error = message;
+    // An app that failed before start() still needs a window to show the error in.
+    if (!this.started) {
+      this.started = true;
+      this.deps.setTallCanvas(true);
+    }
+    this.deps.requestRender();
+  }
+
+  private errorFrame(message: string, size: { width: number; height: number }): SdkFrame {
+    const { margin, titleHeight, lineHeight, hintHeight, maxLines } = ERROR_SCREEN;
+    const width = Math.max(1, size.width - 2 * margin);
+    const room = Math.floor((size.height - 2 * margin - titleHeight - hintHeight) / lineHeight);
+    const lines = this.deps.fonts(ERROR_BODY_FONT).wrap(message, width).slice(0, Math.max(1, Math.min(maxLines, room)));
+    return [
+      [SDK_OP.text, margin, margin, width, titleHeight, 15, ERROR_TITLE_FONT, 0, 0, `${this.deps.appName}: error`],
+      [SDK_OP.line, margin, margin + titleHeight - 6, size.width - margin, margin + titleHeight - 6, 1, 6],
+      [SDK_OP.text, margin, margin + titleHeight, width, lines.length * lineHeight, 12, ERROR_BODY_FONT, 0, lineHeight, lines.join("\n")],
+      [SDK_OP.text, margin, size.height - margin - hintHeight, width, hintHeight, 7, ERROR_BODY_FONT, 0, 0, ERROR_HINT],
+    ];
+  }
+
+  /** What an outside observer (the assistant tools) can know about the app right now. */
+  state(): { canvas: { width: number; height: number }; frames: number; error: string | null } {
+    return { canvas: { ...this.canvas }, frames: this.frames, error: this.error };
+  }
+
+  /** A text picture of what is on the app's canvas now; null before anything was painted. */
+  screenshotText(): string | null {
+    const image = paintSdkFrame(this.error !== null ? this.errorFrame(this.error, this.canvas) : this.frame, this.canvas, this.deps.fonts).image;
+    return this.frames === 0 && this.error === null ? null : renderTextArt(image, SDK_SCREENSHOT_COLUMNS);
+  }
+
+  /** The app's latest frame as sent, for the offline checker (scripts/validate-sdk-app.mjs) to count skipped calls in. */
+  frameForValidation(): SdkFrame {
+    return this.frame;
+  }
+
+  /** Deliver one of the SDK_INPUT numbers as if the wearer had made the gesture. */
+  injectInput(number: number): boolean {
+    if (!this.started || !(Object.values(SDK_INPUT) as number[]).includes(number)) return false;
+    this.deps.pushEvent(SDK_HOST_EVENT.input, { event: number, source: SDK_ASSISTANT_INPUT_SOURCE });
+    return true;
+  }
+
+  /** Whether swipes should reach handleGesture as swipes; otherwise the window turns left and right into back and select first. */
+  get wantsDirectional(): boolean {
+    return this.started && this.directional && this.error === null;
+  }
+
+  /** Deliver a hardware-keyboard key to an app that listens for keys. */
+  handleKey(event: KeyEvent): void {
+    if (!this.started || !this.keys) return;
+    this.deps.pushEvent(SDK_HOST_EVENT.key, {
+      key: event.key,
+      code: event.code,
+      down: event.phase === "down",
+      repeat: event.repeat,
+      text: event.text ?? "",
+      shift: event.modifiers.shift,
+      ctrl: event.modifiers.ctrl,
+      alt: event.modifiers.alt,
+      meta: event.modifiers.meta,
+    });
+  }
+
+  /** Deliver a gesture to the app. Returns whether the SDK took it. */
+  handleGesture(event: InputEvent): boolean {
+    if (!this.started) return false;
+    // The way out of an error screen, whether or not the app claims double tap.
+    if (this.error !== null && event.type === "double-click") {
+      this.deps.closeApp();
+      return true;
+    }
+    const number = inputNumber(event);
+    if (number !== null) {
+      this.deps.pushEvent(SDK_HOST_EVENT.input, { event: number, source: "source" in event ? event.source ?? null : null });
+    }
+    return true;
+  }
+}
+
+function inputNumber(event: InputEvent): number | null {
+  switch (event.type) {
+    case "click":
+      return SDK_INPUT.tap;
+    case "scroll-up":
+    case "swipe-up":
+      return SDK_INPUT.previous;
+    case "scroll-down":
+    case "swipe-down":
+      return SDK_INPUT.next;
+    case "swipe-left":
+      return SDK_INPUT.left;
+    case "swipe-right":
+      return SDK_INPUT.right;
+    case "double-click":
+      return SDK_INPUT.doubleTap;
+    case "long-press":
+    case "short-then-long-press":
+      return SDK_INPUT.longPress;
+    case "long-press-release":
+      return SDK_INPUT.holdEnd;
+    default:
+      return null;
+  }
+}
