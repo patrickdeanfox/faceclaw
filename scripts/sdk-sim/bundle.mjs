@@ -31,12 +31,14 @@ function resolveImport(root, fromFile, name) {
  *   standInDir: string, standInFor: string, platformGlobal: object, packages: Record<string, string> }} options
  *   `packages` maps a package name to its CommonJS file in the repo, for packages that run in a browser as they are.
  *   `standInFiles` (optional) maps a single module, by repo path, to the file that stands in for it.
+ *   `sharedModules` (optional) lists modules every worker shares with the page instead of getting its own
+ *   copy: the stand-ins for what is one native object per process on the phone.
  *   `platformGlobalFor` (optional) gives named modules their own platform object in place of `platformGlobal`.
  * @returns {{ script: string, modules: string[], standIns: string[] }}
  */
 export function bundleModules(options) {
   const ts = require("typescript");
-  const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {}, standInFiles = {} } = options;
+  const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {}, standInFiles = {}, sharedModules = [] } = options;
   const modules = new Map();
   const standIns = new Set();
   /** The file that provides a module: its stand-in if there is one. */
@@ -56,6 +58,12 @@ export function bundleModules(options) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     }).outputText : source;
     const imports = {};
+    // A worker the module starts (new Worker("./name.worker")) is compiled in too, and run in the page (see SimWorker below).
+    const workers = {};
+    for (const match of code.matchAll(/\bnew Worker\("([^"]+)"\)/g)) {
+      workers[match[1]] = resolveImport(root, file, match[1]);
+      queue.push(workers[match[1]]);
+    }
     for (const match of code.matchAll(/\brequire\("([^"]+)"\)/g)) {
       const name = match[1];
       // A package's sub-paths ("@nativescript/core/http") get the package's own stand-in.
@@ -65,29 +73,65 @@ export function bundleModules(options) {
       imports[name] = target;
       if (!platformIds.includes(target)) queue.push(target);
     }
-    modules.set(id, { code, imports });
+    modules.set(id, { code, imports, workers });
   }
   const ids = [...modules.keys()].sort();
   const parts = ids.map((id) => {
-    const { code, imports } = modules.get(id);
-    return `${JSON.stringify(id)}: { imports: ${JSON.stringify(imports)}, run: function (exports, require, global, module) {\n${code}\n} }`;
+    const { code, imports, workers } = modules.get(id);
+    return `${JSON.stringify(id)}: { imports: ${JSON.stringify(imports)}, workers: ${JSON.stringify(workers)}, run: function (exports, require, global, module, Worker) {\n${code}\n} }`;
   });
   const script = `var ${loaderName} = (function () {
   var modules = {\n${parts.join(",\n")}\n  };
-  var loaded = {};
   // What phone code reads from the platform's global object.
   var platformGlobal = ${JSON.stringify(platformGlobal)};
   var platformGlobalFor = ${JSON.stringify(platformGlobalFor)};
-  function load(id) {
-    if (SIM_PLATFORM.hasOwnProperty(id)) return SIM_PLATFORM[id];
-    if (loaded.hasOwnProperty(id)) return loaded[id].exports;
-    var module = modules[id];
-    if (!module) throw new Error("simulator bundle has no module " + id);
-    var record = loaded[id] = { exports: {} };
-    module.run(record.exports, function (name) { return load(module.imports[name]); }, platformGlobalFor[id] || platformGlobal, record);
-    return record.exports;
+  var sharedModules = ${JSON.stringify(sharedModules)};
+  // One set of module instances per isolate: the page, and each worker. A worker's shared modules come from the page's.
+  function makeLoader(scopeGlobal, shared) {
+    var loaded = {};
+    function load(id) {
+      if (SIM_PLATFORM.hasOwnProperty(id)) return SIM_PLATFORM[id];
+      if (shared && sharedModules.indexOf(id) >= 0) return shared(id);
+      if (loaded.hasOwnProperty(id)) return loaded[id].exports;
+      var module = modules[id];
+      if (!module) throw new Error("simulator bundle has no module " + id);
+      var record = loaded[id] = { exports: {} };
+      var ownGlobal = platformGlobalFor[id] ? Object.assign(Object.create(scopeGlobal), platformGlobalFor[id]) : scopeGlobal;
+      module.run(record.exports, function (name) { return load(module.imports[name]); }, ownGlobal, record, workerClass(module));
+      return record.exports;
+    }
+    return load;
   }
-  return load;
+  // The Worker a module sees. The worker's code runs in this page, on the page's own thread, with its own
+  // module instances and its own global object to hang onmessage and postMessage on, as an isolate has on the phone.
+  function workerClass(module) {
+    return function SimWorker(name) {
+      var main = this;
+      var alive = true;
+      var scope = Object.assign({}, platformGlobal);
+      function deliver(target, data) {
+        setTimeout(function () {
+          if (!alive || typeof target.onmessage !== "function") return;
+          try { target.onmessage({ data: structuredClone(data) }); } catch (error) { fail(error); }
+        }, 0);
+      }
+      function fail(error) {
+        if (typeof main.onerror === "function") main.onerror({ message: String(error && error.message || error), error: error });
+        else console.error(error);
+      }
+      main.onmessage = null;
+      main.onerror = null;
+      main.postMessage = function (data) { deliver(scope, data); };
+      main.terminate = function () { alive = false; };
+      scope.postMessage = function (data) { deliver(main, data); };
+      scope.close = function () { alive = false; };
+      setTimeout(function () {
+        try { makeLoader(scope, rootLoad)(module.workers[name]); } catch (error) { fail(error); }
+      }, 0);
+    };
+  }
+  var rootLoad = makeLoader(platformGlobal, null);
+  return rootLoad;
 })();`;
   return { script, modules: ids, standIns: [...standIns].sort() };
 }

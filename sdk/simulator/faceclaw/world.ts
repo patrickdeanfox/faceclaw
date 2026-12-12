@@ -20,6 +20,8 @@ export type SimWorld = {
   askModel: (request: { prompt: string; system: string; maxTokens: number }) => Promise<string>;
   /** A line for the simulator's event list. */
   note: (text: string) => void;
+  /** A worker app's finished frame for one window: a gray byte per pixel, row by row. Set by the controller. */
+  submitSurfaceFrame: (surfaceId: string, pixels: Uint8Array, width: number, height: number) => void;
   /** Whether this phone has a speech engine to turn sound into text. */
   canTranscribe: () => boolean;
   /** Told when Faceclaw starts or stops wanting the microphone's raw sound, or continuous speech-to-text. */
@@ -48,6 +50,7 @@ export const simWorld: SimWorld = {
   heading: () => 0,
   askModel: () => Promise.reject(new Error("the simulator has no model")),
   note: () => {},
+  submitSurfaceFrame: () => {},
   canTranscribe: () => false,
   onVoiceWanted: () => {},
 };

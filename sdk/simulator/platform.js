@@ -184,10 +184,96 @@ var simApplicationSettings = {
   clear: function () { simSettingKeys().forEach(simApplicationSettings.remove); }
 };
 
+// NativeScript's files, as far as the phone code uses them: the app's own bundled files (SIM_APP_FILES, when the
+// page carries them) under SIM_DIRS.app, read-only in spirit, and a documents folder that lives in memory until reload.
+var SIM_DIRS = { app: "/app", documents: "/documents", temp: "/temp" };
+var simFileBytes = {};        // full path -> Uint8Array
+var simFolderPaths = {};      // full path -> true, for folders made empty
+var simAppFilesLoaded = false;
+function simLoadAppFiles() {
+  if (simAppFilesLoaded) return;
+  simAppFilesLoaded = true;
+  var files = typeof SIM_APP_FILES === "undefined" ? [] : SIM_APP_FILES;
+  files.forEach(function (file) { simFileBytes[SIM_DIRS.app + "/" + file.path] = base64Bytes(file.base64); });
+}
+function simJoin() {
+  var parts = [];
+  Array.prototype.join.call(arguments, "/").split("/").forEach(function (part) {
+    if (part === "" || part === ".") return;
+    if (part === "..") parts.pop(); else parts.push(part);
+  });
+  return "/" + parts.join("/");
+}
+function simFileExists(path) { simLoadAppFiles(); return simFileBytes.hasOwnProperty(simJoin(path)); }
+function simFolderExists(path) {
+  simLoadAppFiles();
+  var prefix = simJoin(path) + "/";
+  if (simFolderPaths[simJoin(path)] || Object.keys(SIM_DIRS).some(function (name) { return SIM_DIRS[name] === simJoin(path); })) return true;
+  return Object.keys(simFileBytes).concat(Object.keys(simFolderPaths)).some(function (name) { return name.indexOf(prefix) === 0; });
+}
+function simRemoveTree(path) {
+  var prefix = simJoin(path) + "/";
+  [simFileBytes, simFolderPaths].forEach(function (table) {
+    Object.keys(table).forEach(function (name) { if (name === simJoin(path) || name.indexOf(prefix) === 0) delete table[name]; });
+  });
+}
+function simFile(path) {
+  simLoadAppFiles();
+  var full = simJoin(path);
+  var file = {
+    path: full,
+    name: fileName(full),
+    readSync: function () { return simFileBytes.hasOwnProperty(full) ? simFileBytes[full] : new Uint8Array(0); },
+    readTextSync: function () { return new TextDecoder().decode(file.readSync()); },
+    writeSync: function (bytes) { simFileBytes[full] = new Uint8Array(bytes); },
+    writeTextSync: function (text) { simFileBytes[full] = new TextEncoder().encode(String(text)); },
+    appendTextSync: function (text) { file.writeTextSync(file.readTextSync() + String(text)); },
+    appendText: function (text) { file.appendTextSync(text); return Promise.resolve(); },
+    readText: function () { return Promise.resolve(file.readTextSync()); },
+    writeText: function (text) { file.writeTextSync(text); return Promise.resolve(); },
+    removeSync: function () { delete simFileBytes[full]; },
+    remove: function () { delete simFileBytes[full]; return Promise.resolve(); }
+  };
+  return file;
+}
+function simFolder(path) {
+  simLoadAppFiles();
+  var full = simJoin(path);
+  var folder = {
+    path: full,
+    name: fileName(full),
+    getFile: function (name) { return simFile(simJoin(full, name)); },
+    // As on the phone, asking for a folder makes it.
+    getFolder: function (name) { simFolderPaths[simJoin(full, name)] = true; return simFolder(simJoin(full, name)); },
+    contains: function (name) { return simFileExists(simJoin(full, name)) || simFolderExists(simJoin(full, name)); },
+    getEntitiesSync: function () {
+      var seen = {};
+      Object.keys(simFileBytes).concat(Object.keys(simFolderPaths)).forEach(function (name) {
+        if (name.indexOf(full + "/") !== 0) return;
+        var child = name.slice(full.length + 1).split("/")[0];
+        seen[child] = simFileBytes.hasOwnProperty(simJoin(full, child)) ? simFile(simJoin(full, child)) : simFolder(simJoin(full, child));
+      });
+      return Object.keys(seen).sort().map(function (name) { return seen[name]; });
+    },
+    clearSync: function () { simRemoveTree(full); simFolderPaths[full] = true; },
+    removeSync: function () { simRemoveTree(full); },
+    remove: function () { simRemoveTree(full); return Promise.resolve(); }
+  };
+  return folder;
+}
+var simKnownFolders = {
+  currentApp: function () { return simFolder(SIM_DIRS.app); },
+  documents: function () { return simFolder(SIM_DIRS.documents); },
+  temp: function () { return simFolder(SIM_DIRS.temp); }
+};
+var simFileClass = { fromPath: simFile, exists: simFileExists };
+var simFolderClass = { fromPath: simFolder, exists: simFolderExists };
+var simPath = { join: simJoin, separator: "/" };
+
 // What the compiled phone modules get in place of the platform. Keys are the
 // module names or repo paths that scripts/build-sdk-simulator.mjs redirects.
 var SIM_PLATFORM = {
-  "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {}, ApplicationSettings: simApplicationSettings },
+  "@nativescript/core": { knownFolders: simKnownFolders, File: simFileClass, Folder: simFolderClass, path: simPath, ApplicationSettings: simApplicationSettings },
   "app/native/font-renderer.ts": { fontRenderer: simFontRenderer },
   // The installed-font list is the fonts built into the page; none can be added or removed here.
   "app/graphics/installed-fonts.ts": {

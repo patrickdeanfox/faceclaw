@@ -24,6 +24,9 @@ import type { EvenHubDeviceStatusSource } from "../../../app/apps/evenhub/device
 
 import { voiceControlBridge } from "../../../app/native/voice-control";
 
+import { simWorld } from "./world";
+import { WorkerAppHost } from "../../../app/ui/shell/worker-window";
+
 export { simWorld, simVoice } from "./world";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
 import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
@@ -102,6 +105,8 @@ export type SimControllerOptions = {
 export class SimController {
   private readonly surfaces = new Map<string, Surface>();
   private readonly inProcessApps = new Map<string, InProcessWindow>();
+  /** One host per app that runs in a worker; its windows share the worker. */
+  private readonly workerHosts = new Map<string, WorkerAppHost>();
   private shellPlanes: Plane[] = [];
   private frameTimer: ReturnType<typeof setTimeout> | null = null;
   private oneFileSession: EvenHubSession | null = null;
@@ -122,6 +127,14 @@ export class SimController {
   };
 
   constructor(private readonly options: SimControllerOptions) {
+    simWorld.submitSurfaceFrame = (surfaceId, pixels, width, height) => {
+      const surface = this.surfaces.get(surfaceId);
+      if (!surface) return;
+      const image = new GrayImage(width, height, 0);
+      image.pixels.set(pixels);
+      surface.image = image;
+      this.scheduleFrame();
+    };
     shell.configure({
       actions: this.actions,
       voiceInputEnabled: false,
@@ -255,12 +268,44 @@ export class SimController {
       launchApp: (id) => this.launchApp(id), uninstallApp: async () => {},
       launchInProcessApp: (id, surface, create) => this.launchInProcessApp(id, surface, create),
       openInProcessAppInBackground: (id, surface, create) => this.openInProcessApp(id, surface, create, false),
-      ensureWorkerHost: () => { throw new Error(`${app.appId} runs in a worker, which the simulator does not have yet`); },
+      ensureWorkerHost: (create) => this.ensureWorkerHost(app.appId, create),
       submitWindowFrame: (id, planes) => this.submit(id, planes),
       setWindowSurfaceVisible: (id, visible) => this.setSurfaceVisible(id, visible),
       requestShellRender: () => this.requestShellRender(), appendLog: (message) => this.options.note(message),
       setTextEditorHost: () => {},
     };
+  }
+
+  /**
+   * The host for an app that runs in a worker. The worker's code runs in this
+   * page (scripts/sdk-sim/bundle.mjs SimWorker), and its frames arrive
+   * through world.ts from the display stand-in.
+   */
+  private ensureWorkerHost(appId: string, create: () => Worker): WorkerAppHost {
+    const existing = this.workerHosts.get(appId);
+    if (existing) return existing;
+    const host = new WorkerAppHost({
+      appId, worker: create(),
+      onStopping: () => { if (this.workerHosts.get(appId) === host) this.workerHosts.delete(appId); },
+      playBuzzerSequence: (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`),
+      openUrl: (url) => this.options.note(`asked to open ${url} on the phone`),
+      configureSurface: async (id, visible, heightMode) => {
+        const rect = appViewportRect(heightMode, appId);
+        const surface = this.surfaces.get(id);
+        const shown = typeof visible === "function" ? visible() : visible;
+        if (surface) { surface.rect = rect; surface.visible = shown; }
+        else this.surfaces.set(id, { image: null, visible: shown, rect });
+        this.scheduleFrame();
+      },
+      setSurfaceVisible: (id, visible) => this.setSurfaceVisible(id, visible),
+      removeSurface: (id) => { this.surfaces.delete(id); this.scheduleFrame(); },
+      requestShellRender: () => this.requestShellRender(),
+      openSettings: () => { void this.launchApp("settings"); },
+      startTextSettingEdit: () => {},
+      endTextSettingEdit: () => {},
+    });
+    this.workerHosts.set(appId, host);
+    return host;
   }
 
   private async launchInProcessApp(windowId: string, surfaceId: string, create: (options: InProcessAppOptions) => InProcessWindow): Promise<void> {
