@@ -13,10 +13,15 @@ export const FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 /** Answered by SIM_PLATFORM in sdk/simulator/platform.js. Keep in sync with PLATFORM_MODULES in build-sdk-simulator.mjs. */
 export const FACECLAW_PLATFORM_IDS = ["@nativescript/core", "app/native/font-renderer.ts", "app/graphics/installed-fonts.ts", "app/graphics/evenhub-font.ts"];
 
+/** Phone files outside app/native/ that the simulator replaces, each with its stand-in. */
+export const FACECLAW_STAND_IN_FILES = {
+  "app/apps/evenhub/sdk/ai.ts": "sdk/simulator/faceclaw/evenhub/ai.ts",
+};
+
 export function bundleFaceclaw() {
   return bundleModules({
     root, entries: [FACECLAW_ENTRY], loaderName: "FACECLAW_REQUIRE", platformIds: FACECLAW_PLATFORM_IDS,
-    standInDir: "sdk/simulator/faceclaw/native", standInFor: "app/native/",
+    standInDir: "sdk/simulator/faceclaw/native", standInFor: "app/native/", standInFiles: FACECLAW_STAND_IN_FILES,
     // Neither phone: code that asks which one it is on takes its "not here" path.
     platformGlobal: { isAndroid: false, isIOS: false },
     // The font files and TTF modules only work "on a phone", but everything they need is the font renderer, which the

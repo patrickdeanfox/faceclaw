@@ -30,16 +30,18 @@ function resolveImport(root, fromFile, name) {
  * @param {{ root: string, entries: string[], loaderName: string, platformIds: string[],
  *   standInDir: string, standInFor: string, platformGlobal: object, packages: Record<string, string> }} options
  *   `packages` maps a package name to its CommonJS file in the repo, for packages that run in a browser as they are.
+ *   `standInFiles` (optional) maps a single module, by repo path, to the file that stands in for it.
  *   `platformGlobalFor` (optional) gives named modules their own platform object in place of `platformGlobal`.
  * @returns {{ script: string, modules: string[], standIns: string[] }}
  */
 export function bundleModules(options) {
   const ts = require("typescript");
-  const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {} } = options;
+  const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {}, standInFiles = {} } = options;
   const modules = new Map();
   const standIns = new Set();
   /** The file that provides a module: its stand-in if there is one. */
   const sourceOf = (id) => {
+    if (standInFiles[id]) { standIns.add(id); return standInFiles[id]; }
     const standIn = join(standInDir, basename(id));
     if (id.startsWith(standInFor) && existsSync(join(root, standIn))) { standIns.add(id); return standIn; }
     return id;

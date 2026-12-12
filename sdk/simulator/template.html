@@ -556,6 +556,7 @@ var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is 
 var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 var FACECLAW_TITLE = "Faceclaw";
 var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -597,6 +598,7 @@ var host = null;
 var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
+var faceclawDeviceListeners = [];   // told when the Glasses tab changes
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
@@ -638,6 +640,11 @@ function appFont(index) { return fontsModule.containerFace({ size: canvasModule.
 function deviceStatus() {
   return { connectType: el("connected").checked ? "connected" : "disconnected", isWearing: el("worn").checked,
     batteryLevel: Math.max(0, Math.min(PERCENT, Number(el("battery").value) || 0)), isCharging: el("charging").checked };
+}
+// The Glasses tab as Faceclaw's session reads it (app/apps/evenhub/device-status.ts EvenHubDeviceStatusInput).
+function faceclawDeviceStatus() {
+  var status = deviceStatus();
+  return { serial: FACECLAW_SERIAL, connected: status.connectType === "connected", worn: status.isWearing, battery: status.batteryLevel, charging: status.isCharging };
 }
 function compassReading() {
   var heading = Number(el("heading").value);
@@ -1110,7 +1117,19 @@ function openFaceclaw() {
   if (!faceclaw) {
     try {
       var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+      // The page's tabs are the world Faceclaw's stand-ins see (sdk/simulator/faceclaw/world.ts).
+      module.simWorld.note = note;
+      module.simWorld.locationAllowed = function () { return el("locAllowed").checked; };
+      module.simWorld.location = locationFixNow;
+      module.simWorld.gravity = motionGravity;
+      module.simWorld.heading = function () { return Number(el("heading").value); };
+      module.simWorld.askModel = function (request) {
+        note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
+        return Promise.resolve(el("modelReply").value);
+      };
       faceclaw = new module.SimController({
+        deviceStatus: { read: faceclawDeviceStatus, subscribe: function (listener) { faceclawDeviceListeners.push(listener); return function () {
+          faceclawDeviceListeners = faceclawDeviceListeners.filter(function (other) { return other !== listener; }); }; } },
         apps: module.simApps(),
         onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) requestPaint(); },
         onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
@@ -1203,12 +1222,16 @@ function reloadApp() {
 
 // ---- answering the app ----
 // One accelerometer sample for the sliders' tilt, in the phone's axes (app/native/imu-types.ts), sent as the host sends it.
-function sendMotionSample() {
-  if (!appVisible()) return;
+// Gravity in g for the tilt the sliders show; each call also plays one step of a nod in progress.
+function motionGravity() {
   var pitch = (Number(el("pitch").value) + (nodLeft.length ? nodLeft.shift() : 0)) * RADIANS_PER_DEGREE;
   var roll = Number(el("roll").value) * RADIANS_PER_DEGREE;
+  return { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) };
+}
+function sendMotionSample() {
+  if (!appVisible()) return;
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "sysEvent", jsonData: { eventType: IMU_EVENT_TYPE,
-    iMUData: { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) } } } } });
+    iMUData: motionGravity() } } } });
 }
 function setMotion(on, stateText) {
   if (motionTimer !== null) clearInterval(motionTimer);
@@ -1594,6 +1617,7 @@ function init() {
     el(id).onchange = function () {
       showDeviceSummary();
       toFrame({ kind: "stockMessage", message: { method: "deviceStatusChanged", data: deviceStatus() } });
+      faceclawDeviceListeners.forEach(function (listener) { listener(); });
     };
   });
   el("heading").oninput = function () { el("headingValue").textContent = el("heading").value; pushExtension("compass", compassReading()); };

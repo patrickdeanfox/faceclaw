@@ -140,10 +140,54 @@ var simFontRenderer = {
   }
 };
 
+// NativeScript's ApplicationSettings, kept in this browser's storage so what Faceclaw and its apps save
+// outlives a reload. A page that is refused storage (some sandboxed or file pages) keeps it in memory.
+var SIM_SETTINGS_PREFIX = "faceclaw-sim.app.";
+var simSettingsMemory = {};
+function simSettingsStore() { try { return window.localStorage; } catch (error) { return null; } }
+function simSettingRead(key) {
+  if (simSettingsMemory.hasOwnProperty(key)) return simSettingsMemory[key];
+  var store = simSettingsStore();
+  var stored = null;
+  try { stored = store ? store.getItem(SIM_SETTINGS_PREFIX + key) : null; } catch (error) { stored = null; }
+  if (stored !== null) simSettingsMemory[key] = stored;
+  return stored;
+}
+function simSettingWrite(key, value) {
+  simSettingsMemory[key] = String(value);
+  try { var store = simSettingsStore(); if (store) store.setItem(SIM_SETTINGS_PREFIX + key, String(value)); } catch (error) { /* memory still has it */ }
+}
+function simSettingKeys() {
+  var keys = Object.keys(simSettingsMemory);
+  try {
+    var store = simSettingsStore();
+    for (var i = 0; store && i < store.length; i++) {
+      var name = store.key(i);
+      if (name.indexOf(SIM_SETTINGS_PREFIX) === 0 && keys.indexOf(name.slice(SIM_SETTINGS_PREFIX.length)) < 0) keys.push(name.slice(SIM_SETTINGS_PREFIX.length));
+    }
+  } catch (error) { /* memory's keys will do */ }
+  return keys;
+}
+var simApplicationSettings = {
+  hasKey: function (key) { return simSettingRead(key) !== null; },
+  getString: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : value; },
+  setString: simSettingWrite,
+  getBoolean: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : value === "true"; },
+  setBoolean: function (key, value) { simSettingWrite(key, value ? "true" : "false"); },
+  getNumber: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : Number(value); },
+  setNumber: simSettingWrite,
+  getAllKeys: simSettingKeys,
+  remove: function (key) {
+    delete simSettingsMemory[key];
+    try { var store = simSettingsStore(); if (store) store.removeItem(SIM_SETTINGS_PREFIX + key); } catch (error) { /* nothing stored */ }
+  },
+  clear: function () { simSettingKeys().forEach(simApplicationSettings.remove); }
+};
+
 // What the compiled phone modules get in place of the platform. Keys are the
 // module names or repo paths that scripts/build-sdk-simulator.mjs redirects.
 var SIM_PLATFORM = {
-  "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {} },
+  "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {}, ApplicationSettings: simApplicationSettings },
   "app/native/font-renderer.ts": { fontRenderer: simFontRenderer },
   // The installed-font list is the fonts built into the page; none can be added or removed here.
   "app/graphics/installed-fonts.ts": {

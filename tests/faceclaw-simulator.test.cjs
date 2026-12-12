@@ -21,20 +21,31 @@ test("the bundle holds the shell, the launcher and every built-in app", async ()
   assert.match(built.script, /^var FACECLAW_REQUIRE = /);
 });
 
-test("every stand-in file replaces a phone file of the same name, and is used", async () => {
-  const { bundleFaceclaw } = await importBuild();
+test("every stand-in file replaces a phone file, and is used", async () => {
+  const { bundleFaceclaw, FACECLAW_STAND_IN_FILES } = await importBuild();
   const used = bundleFaceclaw().standIns;
-  const files = fs.readdirSync(path.join(root, STAND_IN_DIR)).filter((name) => name.endsWith(".ts")).sort();
-  assert.deepEqual(used.map((id) => path.basename(id)), files, "a stand-in nothing imports is dead code");
-  for (const name of files) assert.ok(fs.existsSync(path.join(root, "app/native", name)), `${name} has no phone file to stand in for`);
+  const files = fs.readdirSync(path.join(root, STAND_IN_DIR)).filter((name) => name.endsWith(".ts")).map((name) => `app/native/${name}`);
+  assert.deepEqual(used, files.concat(Object.keys(FACECLAW_STAND_IN_FILES)).sort(), "a stand-in nothing imports is dead code");
+  for (const id of used) assert.ok(fs.existsSync(path.join(root, id)), `${id} has no phone file to stand in for`);
 });
 
-test("a stand-in exports every name its phone file exports", () => {
-  const exported = (source) => [...source.matchAll(/^export (?:async )?(?:function|const|let|class|type) (\w+)/gm)].map((match) => match[1]);
-  for (const name of fs.readdirSync(path.join(root, STAND_IN_DIR)).filter((entry) => entry.endsWith(".ts"))) {
-    const phone = exported(fs.readFileSync(path.join(root, "app/native", name), "utf8"));
-    const standIn = exported(fs.readFileSync(path.join(root, STAND_IN_DIR, name), "utf8"));
-    for (const member of phone) assert.ok(standIn.includes(member), `${name}: the stand-in lacks ${member}`);
+/** Each stand-in with the phone file it replaces. */
+async function standInPairs() {
+  const { FACECLAW_STAND_IN_FILES } = await importBuild();
+  const native = fs.readdirSync(path.join(root, STAND_IN_DIR)).filter((entry) => entry.endsWith(".ts")).map((name) => [`app/native/${name}`, `${STAND_IN_DIR}/${name}`]);
+  return native.concat(Object.entries(FACECLAW_STAND_IN_FILES));
+}
+
+test("a stand-in exports every name its phone file exports", async () => {
+  // Names declared in the file, and names passed on from another file in braces; a star re-export must be matched by one.
+  const exported = (source) => [...source.matchAll(/^export (?:async )?(?:function|const|let|class|type) (\w+)/gm)].map((match) => match[1])
+    .concat([...source.matchAll(/^export \{([^}]*)\}/gm)].flatMap((match) => match[1].split(",").map((name) => name.replace(/\btype\b/, "").trim().split(/\s+as\s+/).pop())).filter(Boolean));
+  const stars = (source) => [...source.matchAll(/^export \* from "([^"]+)"/gm)].map((match) => path.basename(match[1]));
+  for (const [phoneFile, standInFile] of await standInPairs()) {
+    const phone = fs.readFileSync(path.join(root, phoneFile), "utf8");
+    const standIn = fs.readFileSync(path.join(root, standInFile), "utf8");
+    for (const member of exported(phone)) assert.ok(exported(standIn).includes(member), `${standInFile} lacks ${member}`);
+    assert.deepEqual(stars(standIn), stars(phone), `${standInFile} passes on different files than ${phoneFile}`);
   }
 });
 

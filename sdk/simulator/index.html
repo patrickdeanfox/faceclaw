@@ -557,6 +557,7 @@ var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is 
 var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 var FACECLAW_TITLE = "Faceclaw";
 var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -823,10 +824,54 @@ var simFontRenderer = {
   }
 };
 
+// NativeScript's ApplicationSettings, kept in this browser's storage so what Faceclaw and its apps save
+// outlives a reload. A page that is refused storage (some sandboxed or file pages) keeps it in memory.
+var SIM_SETTINGS_PREFIX = "faceclaw-sim.app.";
+var simSettingsMemory = {};
+function simSettingsStore() { try { return window.localStorage; } catch (error) { return null; } }
+function simSettingRead(key) {
+  if (simSettingsMemory.hasOwnProperty(key)) return simSettingsMemory[key];
+  var store = simSettingsStore();
+  var stored = null;
+  try { stored = store ? store.getItem(SIM_SETTINGS_PREFIX + key) : null; } catch (error) { stored = null; }
+  if (stored !== null) simSettingsMemory[key] = stored;
+  return stored;
+}
+function simSettingWrite(key, value) {
+  simSettingsMemory[key] = String(value);
+  try { var store = simSettingsStore(); if (store) store.setItem(SIM_SETTINGS_PREFIX + key, String(value)); } catch (error) { /* memory still has it */ }
+}
+function simSettingKeys() {
+  var keys = Object.keys(simSettingsMemory);
+  try {
+    var store = simSettingsStore();
+    for (var i = 0; store && i < store.length; i++) {
+      var name = store.key(i);
+      if (name.indexOf(SIM_SETTINGS_PREFIX) === 0 && keys.indexOf(name.slice(SIM_SETTINGS_PREFIX.length)) < 0) keys.push(name.slice(SIM_SETTINGS_PREFIX.length));
+    }
+  } catch (error) { /* memory's keys will do */ }
+  return keys;
+}
+var simApplicationSettings = {
+  hasKey: function (key) { return simSettingRead(key) !== null; },
+  getString: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : value; },
+  setString: simSettingWrite,
+  getBoolean: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : value === "true"; },
+  setBoolean: function (key, value) { simSettingWrite(key, value ? "true" : "false"); },
+  getNumber: function (key, fallback) { var value = simSettingRead(key); return value === null ? fallback : Number(value); },
+  setNumber: simSettingWrite,
+  getAllKeys: simSettingKeys,
+  remove: function (key) {
+    delete simSettingsMemory[key];
+    try { var store = simSettingsStore(); if (store) store.removeItem(SIM_SETTINGS_PREFIX + key); } catch (error) { /* nothing stored */ }
+  },
+  clear: function () { simSettingKeys().forEach(simApplicationSettings.remove); }
+};
+
 // What the compiled phone modules get in place of the platform. Keys are the
 // module names or repo paths that scripts/build-sdk-simulator.mjs redirects.
 var SIM_PLATFORM = {
-  "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {} },
+  "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {}, ApplicationSettings: simApplicationSettings },
   "app/native/font-renderer.ts": { fontRenderer: simFontRenderer },
   // The installed-font list is the fonts built into the page; none can be added or removed here.
   "app/graphics/installed-fonts.ts": {
@@ -22665,75 +22710,13 @@ class ScrollingDialogLayer {
 exports.ScrollingDialogLayer = ScrollingDialogLayer;
 
 } },
-"app/apps/evenhub/sdk/ai.ts": { imports: {"../../../native/anthropic":"app/native/anthropic.ts","../../../native/local-llm":"app/native/local-llm.ts","../../../native/openai":"app/native/openai.ts","../../../native/openai-chat":"app/native/openai-chat.ts","../../../assistant/models":"app/assistant/models.ts","../../../ui/dashboard-settings":"app/ui/dashboard-settings.ts"}, run: function (exports, require, global, module) {
+"app/apps/evenhub/sdk/ai.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.askAssistantModel = void 0;
-/**
- * The app SDK's language-model call: one question, one answer, from the
- * model the user chose in Settings > Assistant. The app never sees a key;
- * the request is made here on its behalf (see aiAsk in sdk/host.ts for the
- * consent prompt and the limits).
- */
-const anthropic_1 = require("../../../native/anthropic");
-const local_llm_1 = require("../../../native/local-llm");
-const openai_1 = require("../../../native/openai");
-const openai_chat_1 = require("../../../native/openai-chat");
-const models_1 = require("../../../assistant/models");
-const dashboard_settings_1 = require("../../../ui/dashboard-settings");
-/**
- * The model apps use, or null when none is configured. Hermes is an agent
- * with its own tools and memory, so an app's question would land in its
- * session; it falls back to Auto, as Translate does.
- */
-function resolveAppModel() {
-    const selection = dashboard_settings_1.assistantModelSetting.get();
-    return (0, models_1.resolveAssistantModel)(selection === "hermes" ? "auto" : selection, {
-        anthropic: dashboard_settings_1.anthropicApiKeySetting.get(),
-        openai: dashboard_settings_1.openAiApiKeySetting.get(),
-        openAiCompatibleUrl: dashboard_settings_1.assistantOpenAiCompatibleUrlSetting.get(),
-        openAiCompatibleKey: dashboard_settings_1.assistantOpenAiCompatibleKeySetting.get(),
-        openAiCompatibleModel: dashboard_settings_1.assistantOpenAiCompatibleModelSetting.get(),
-    });
-}
-/** Ask the configured model. Rejects with an Error whose message can be shown to the app. */
+const world_1 = require("../world");
 function askAssistantModel(request) {
-    return new Promise((resolve, reject) => {
-        const model = resolveAppModel();
-        if (!model) {
-            reject(new Error("No language model is set up in Settings > Assistant."));
-            return;
-        }
-        const options = {
-            apiKey: model.apiKey,
-            model: model.model,
-            system: request.system || undefined,
-            effort: model.effort,
-            maxTokens: request.maxTokens,
-            messages: [{ role: "user", content: request.prompt }],
-            onDone: (result) => {
-                if (result.stopReason === "refusal")
-                    reject(new Error("The model declined to answer."));
-                else
-                    resolve(result.text);
-            },
-            onError: (message) => reject(new Error(message)),
-        };
-        switch (model.provider) {
-            case "openai":
-                (0, openai_1.streamOpenAiResponse)(options);
-                break;
-            case "openai-compatible":
-                (0, openai_chat_1.streamOpenAiCompatibleChat)({ ...options, baseUrl: model.baseUrl ?? "" });
-                break;
-            case "local":
-                (0, local_llm_1.streamLocalModel)(options);
-                break;
-            default:
-                (0, anthropic_1.streamAnthropicMessage)(options);
-                break;
-        }
-    });
+    return world_1.simWorld.askModel(request);
 }
 exports.askAssistantModel = askAssistantModel;
 
@@ -63999,7 +63982,7 @@ exports.COMPASS_FLAG_SAMPLE_MATCHED = 0x80;
 exports.COMPASS_ACCURACY_MAX = 3;
 
 } },
-"app/native/compass.ts": { imports: {"./compass-types":"app/native/compass-types.ts"}, run: function (exports, require, global, module) {
+"app/native/compass.ts": { imports: {"../../../../app/native/compass-types":"app/native/compass-types.ts","../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -64017,75 +64000,43 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.addCompassListener = exports.resetCompassCalibration = exports.setCompassEnabled = void 0;
-__exportStar(require("./compass-types"), exports);
-function activeCommunicator() {
-    if (!global.isAndroid)
-        return null;
-    try {
-        return com.faceclaw.app.FaceclawBleCommunicator.getActive();
-    }
-    catch {
-        return null;
-    }
-}
 /**
- * Request CFW mode 10 to start/stop the stock firmware compass on behalf of
- * `owner`. The magnetometer is shared: it runs while any owner wants it and
- * stops once the last one releases it, so apps can't switch each other off.
+ * Browser twin of app/native/compass.ts for the simulator: the heading comes
+ * from the page's heading slider (world.ts). Keep the exports in step with
+ * the phone file.
  */
+const compass_types_1 = require("../../../../app/native/compass-types");
+const world_1 = require("../world");
+__exportStar(require("../../../../app/native/compass-types"), exports);
+/** Milliseconds between heading reports while anything wants the compass. */
+const REPORT_MS = 200;
+const listeners = new Set();
+const owners = new Set();
+let timer = null;
 function setCompassEnabled(enabled, owner = "compass") {
-    try {
-        activeCommunicator()?.setCompassEnabled(owner, enabled);
+    if (enabled)
+        owners.add(owner);
+    else
+        owners.delete(owner);
+    if (owners.size > 0 && timer === null) {
+        timer = setInterval(() => {
+            const event = { command: compass_types_1.COMPASS_CHANGED, headingDegrees: world_1.simWorld.heading() };
+            for (const listener of Array.from(listeners))
+                listener(event);
+        }, REPORT_MS);
     }
-    catch (error) {
-        console.warn(`setCompassEnabled failed: ${error}`);
+    else if (owners.size === 0 && timer !== null) {
+        clearInterval(timer);
+        timer = null;
     }
 }
 exports.setCompassEnabled = setCompassEnabled;
-/**
- * Have the glasses forget their own magnetometer calibration and find it
- * again as the wearer turns around. Only a RayNeo iO takes this: its firmware
- * keeps the range of readings it has seen, which a magnet can stretch for
- * good. A G2 calibrates itself.
- */
-function resetCompassCalibration() {
-    try {
-        activeCommunicator()?.resetCompassCalibration();
-    }
-    catch (error) {
-        console.warn(`resetCompassCalibration failed: ${error}`);
-    }
-}
+/** Nothing to reset: the simulator's compass is always calibrated. */
+function resetCompassCalibration() { }
 exports.resetCompassCalibration = resetCompassCalibration;
-/**
- * Subscribe to stock compass heading/calibration notifications. Events are
- * delivered on the calling thread's Looper, so this works from app workers.
- */
 function addCompassListener(listener) {
-    const active = activeCommunicator();
-    if (!active)
-        return () => { };
-    const proxy = new com.faceclaw.app.FaceclawCompassListener({
-        onCompassEvent: (command, headingDegrees, magneticAccuracy, magneticAnomalies, orientationSource, diagnosticFlags, sampleTimeMs) => {
-            listener({
-                command: Number(command), headingDegrees: Number(headingDegrees),
-                diagnostics: diagnosticFlags >= 0 ? {
-                    magneticAccuracy: Number(magneticAccuracy), magneticAnomalies: Number(magneticAnomalies),
-                    orientationSource: Number(orientationSource), flags: Number(diagnosticFlags),
-                    sampleTimeMs: Number(sampleTimeMs),
-                } : undefined,
-            });
-        },
-    });
-    active.addCompassListener(proxy);
-    return () => {
-        try {
-            activeCommunicator()?.removeCompassListener(proxy);
-        }
-        catch {
-            // The communicator may have been replaced during a disconnect.
-        }
-    };
+    listeners.add(listener);
+    return () => listeners.delete(listener);
 }
 exports.addCompassListener = addCompassListener;
 
@@ -65150,7 +65101,7 @@ function imuSourceLabel(source) {
 exports.imuSourceLabel = imuSourceLabel;
 
 } },
-"app/native/imu.ts": { imports: {"./imu-types":"app/native/imu-types.ts"}, run: function (exports, require, global, module) {
+"app/native/imu.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts","../../../../app/native/imu-types":"app/native/imu-types.ts"}, run: function (exports, require, global, module) {
 "use strict";
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -65168,49 +65119,30 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.addImuListener = exports.setImuReportEnabled = void 0;
-__exportStar(require("./imu-types"), exports);
-function activeCommunicator() {
-    if (!global.isAndroid)
-        return null;
-    try {
-        return com.faceclaw.app.FaceclawBleCommunicator.getActive();
-    }
-    catch {
-        return null;
-    }
-}
-/** Enable/disable the accelerometer report stream. No-op if not connected. */
-function setImuReportEnabled(enable, reportFreq) {
-    const active = activeCommunicator();
-    if (!active)
-        return;
-    try {
-        active.setImuReportEnabled(enable, Math.max(0, Math.round(reportFreq)));
-    }
-    catch (error) {
-        console.warn(`setImuReportEnabled failed: ${error}`);
-    }
+const world_1 = require("../world");
+__exportStar(require("../../../../app/native/imu-types"), exports);
+/** Milliseconds between readings. A guess: the glasses' real report rate is unmeasured. Keep in sync with MOTION_SAMPLE_MS in template.html. */
+const SAMPLE_MS = 50;
+/** The `source` of a reading from the glasses themselves (imuSourceLabel in imu-types.ts). */
+const SOURCE_DEVICE = 0;
+const listeners = new Set();
+let timer = null;
+function setImuReportEnabled(enable, _reportFreq) {
+    if (timer !== null)
+        clearInterval(timer);
+    timer = enable
+        ? setInterval(() => {
+            const reading = { ...world_1.simWorld.gravity(), source: SOURCE_DEVICE };
+            for (const listener of Array.from(listeners))
+                listener(reading);
+        }, SAMPLE_MS)
+        : null;
+    world_1.simWorld.note(enable ? "motion stream on" : "motion stream off");
 }
 exports.setImuReportEnabled = setImuReportEnabled;
-/** Subscribe to IMU readings; returns an unsubscribe function. */
 function addImuListener(listener) {
-    const active = activeCommunicator();
-    if (!active)
-        return () => { };
-    const proxy = new com.faceclaw.app.FaceclawImuListener({
-        onImuData: (x, y, z, source) => {
-            listener({ x: Number(x), y: Number(y), z: Number(z), source: Number(source) });
-        },
-    });
-    active.addImuListener(proxy);
-    return () => {
-        try {
-            activeCommunicator()?.removeImuListener(proxy);
-        }
-        catch {
-            // The instance may be gone after a disconnect; nothing to clean up.
-        }
-    };
+    listeners.add(listener);
+    return () => listeners.delete(listener);
 }
 exports.addImuListener = addImuListener;
 
@@ -65686,133 +65618,74 @@ function isLocalModelSupported() {
 exports.isLocalModelSupported = isLocalModelSupported;
 
 } },
-"app/native/location-permissions.ts": { imports: {"../g2/android-permissions":"app/g2/android-permissions.ts"}, run: function (exports, require, global, module) {
+"app/native/location-permissions.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.hasLocationPermission = exports.ensureFineLocationPermission = exports.ensureLocationPermission = void 0;
-var android_permissions_1 = require("../g2/android-permissions");
-Object.defineProperty(exports, "ensureLocationPermission", { enumerable: true, get: function () { return android_permissions_1.ensureLocationPermission; } });
-Object.defineProperty(exports, "ensureFineLocationPermission", { enumerable: true, get: function () { return android_permissions_1.ensureFineLocationPermission; } });
-Object.defineProperty(exports, "hasLocationPermission", { enumerable: true, get: function () { return android_permissions_1.hasLocationPermission; } });
+/**
+ * Browser twin of app/native/location-permissions.ts for the simulator: the
+ * wearer's answer is the switch in the page's Location tab (world.ts). Keep
+ * the exports in step with the phone file.
+ */
+const world_1 = require("../world");
+async function ensureLocationPermission() {
+    return world_1.simWorld.locationAllowed();
+}
+exports.ensureLocationPermission = ensureLocationPermission;
+async function ensureFineLocationPermission() {
+    return world_1.simWorld.locationAllowed();
+}
+exports.ensureFineLocationPermission = ensureFineLocationPermission;
+function hasLocationPermission() {
+    return world_1.simWorld.locationAllowed();
+}
+exports.hasLocationPermission = hasLocationPermission;
 
 } },
-"app/native/location-tracker.ts": { imports: {"@nativescript/core":"@nativescript/core"}, run: function (exports, require, global, module) {
+"app/native/location-tracker.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LocationTracker = void 0;
-/**
- * Continuous location updates for navigation, backed by the Kotlin
- * FaceclawLocationTracker: GPS fixes, with Wi-Fi/cell fixes standing in while
- * GPS has none. Usable from any isolate; callbacks arrive on the
- * calling isolate's own thread (the tracker captures the constructing
- * thread's Looper).
- */
-const core_1 = require("@nativescript/core");
+const world_1 = require("../world");
+/** Keep in sync with the default of LocationTracker.start in the phone file. */
+const DEFAULT_INTERVAL_MS = 1000;
 class LocationTracker {
     constructor(callbacks) {
         this.callbacks = callbacks;
-        this.tracker = null;
-        this.running = false;
+        this.timer = null;
     }
     isRunning() {
-        return this.running;
+        return this.timer !== null;
     }
-    start(intervalMs = 1000) {
-        if (!global.isAndroid) {
-            this.callbacks.onError("Location tracking is only available on Android.");
+    start(intervalMs = DEFAULT_INTERVAL_MS) {
+        if (this.timer !== null)
             return;
-        }
-        if (this.running)
-            return;
-        const context = core_1.Utils.android.getApplicationContext();
-        if (!context) {
-            this.callbacks.onError("Android application context unavailable.");
-            return;
-        }
-        this.tracker = new com.faceclaw.app.FaceclawLocationTracker(context);
-        const listener = new com.faceclaw.app.FaceclawLocationTrackerListener({
-            onLocation: (latitude, longitude, accuracyMeters, bearingDeg, speedMps, timestampMs) => {
-                if (!this.running)
-                    return;
-                this.callbacks.onLocation({
-                    latitude: Number(latitude),
-                    longitude: Number(longitude),
-                    accuracyMeters: Number(accuracyMeters) >= 0 ? Number(accuracyMeters) : null,
-                    bearingDeg: Number(bearingDeg) >= 0 ? Number(bearingDeg) : null,
-                    speedMps: Number(speedMps) >= 0 ? Number(speedMps) : null,
-                    timestampMs: Number(timestampMs),
-                });
-            },
-            onError: (message) => {
-                if (!this.running)
-                    return;
-                this.callbacks.onError(String(message));
-            },
-        });
-        // The Kotlin tracker retains the listener proxy for the stream's lifetime.
-        this.tracker.setListener(listener);
-        this.running = true;
-        this.tracker.start(intervalMs);
+        this.timer = setInterval(() => {
+            const fix = world_1.simWorld.location();
+            if (fix)
+                this.callbacks.onLocation(fix);
+        }, intervalMs);
     }
     stop() {
-        if (!this.running)
+        if (this.timer === null)
             return;
-        this.running = false;
-        try {
-            this.tracker?.stop();
-            this.tracker?.setListener(null);
-        }
-        catch (error) {
-            console.warn(`location tracker stop failed: ${error}`);
-        }
-        this.tracker = null;
+        clearInterval(this.timer);
+        this.timer = null;
     }
 }
 exports.LocationTracker = LocationTracker;
 
 } },
-"app/native/location.ts": { imports: {"@nativescript/core":"@nativescript/core"}, run: function (exports, require, global, module) {
+"app/native/location.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getCurrentLocation = void 0;
-const core_1 = require("@nativescript/core");
-/** Resolve one current foreground location using Android's LocationManager. */
+const world_1 = require("../world");
 function getCurrentLocation() {
-    if (!global.isAndroid) {
-        return Promise.reject(new Error("Weather location is only available on Android."));
-    }
-    const context = core_1.Utils.android.getApplicationContext();
-    if (!context) {
-        return Promise.reject(new Error("Android application context unavailable."));
-    }
-    return new Promise((resolve, reject) => {
-        const provider = new com.faceclaw.app.FaceclawLocationProvider(context);
-        let settled = false;
-        const listener = new com.faceclaw.app.FaceclawLocationListener({
-            onLocation: (latitude, longitude, accuracyMeters, timestampMs) => {
-                if (settled)
-                    return;
-                settled = true;
-                provider.setListener(null);
-                resolve({
-                    latitude: Number(latitude),
-                    longitude: Number(longitude),
-                    accuracyMeters: Number(accuracyMeters) >= 0 ? Number(accuracyMeters) : null,
-                    timestampMs: Number(timestampMs),
-                });
-            },
-            onError: (message) => {
-                if (settled)
-                    return;
-                settled = true;
-                provider.setListener(null);
-                reject(new Error(String(message)));
-            },
-        });
-        // Retain the proxy through the Java provider until one terminal callback.
-        provider.setListener(listener);
-        provider.start();
-    });
+    const fix = world_1.simWorld.location();
+    if (!fix)
+        return Promise.reject(new Error("The phone has no position."));
+    return Promise.resolve({ latitude: fix.latitude, longitude: fix.longitude, accuracyMeters: fix.accuracyMeters, timestampMs: fix.timestampMs });
 }
 exports.getCurrentLocation = getCurrentLocation;
 
@@ -96305,10 +96178,10 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts"}, run: function (exports, require, global, module) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","./world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = void 0;
+exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simWorld = void 0;
 /**
  * The simulator's host for Faceclaw's own shell, launcher and windows: what
  * app/g2/dashboard-controller.ts is on Android and ios-preview-controller.ts
@@ -96330,6 +96203,8 @@ const evenhub_window_1 = require("../../../app/apps/evenhub/evenhub-window");
 const ehpk_1 = require("../../../app/apps/evenhub/ehpk");
 const single_file_1 = require("../../../app/apps/evenhub/sdk/single-file");
 const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
+var world_1 = require("./world");
+Object.defineProperty(exports, "simWorld", { enumerable: true, get: function () { return world_1.simWorld; } });
 /** Frames reach the page at most this often. */
 const FRAME_INTERVAL_MS = 33;
 /** What a one-file app's page reports as the host's version (webview.ts sends "Faceclaw/" and the app's). */
@@ -96473,7 +96348,7 @@ class SimController {
         const manifest = (0, ehpk_1.parseManifest)(JSON.stringify({
             package_id: app.packageId, name: app.title, version: app.version, entrypoint: ONE_FILE_ENTRYPOINT, permissions: app.rawPermissions,
         }));
-        const session = new session_1.EvenHubSession(manifest, "", (message) => this.options.note(message), "");
+        const session = new session_1.EvenHubSession(manifest, "", (message) => this.options.note(message), "", (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`), this.options.deviceStatus);
         this.oneFileSession = session;
         session.attachWebView({ evaluateJs: page.evaluateJs, destroy: page.destroy });
         await this.launchInProcessApp(ONE_FILE_WINDOW_ID, `window:${ONE_FILE_WINDOW_ID}`, (options) => (0, evenhub_window_1.createEvenHubWindow)(ONE_FILE_WINDOW_ID, ONE_FILE_WINDOW_ID, session, options, page.showOnPhone, () => this.requestShellRender(), () => false));
@@ -96594,6 +96469,20 @@ function simApps() {
 }
 exports.simApps = simApps;
 
+} },
+"sdk/simulator/faceclaw/world.ts": { imports: {}, run: function (exports, require, global, module) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.simWorld = void 0;
+exports.simWorld = {
+    locationAllowed: () => false,
+    location: () => null,
+    gravity: () => ({ x: 0, y: 0, z: 1 }),
+    heading: () => 0,
+    askModel: () => Promise.reject(new Error("the simulator has no model")),
+    note: () => { },
+};
+
 } }
   };
   var loaded = {};
@@ -96631,6 +96520,7 @@ var host = null;
 var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
+var faceclawDeviceListeners = [];   // told when the Glasses tab changes
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
@@ -96672,6 +96562,11 @@ function appFont(index) { return fontsModule.containerFace({ size: canvasModule.
 function deviceStatus() {
   return { connectType: el("connected").checked ? "connected" : "disconnected", isWearing: el("worn").checked,
     batteryLevel: Math.max(0, Math.min(PERCENT, Number(el("battery").value) || 0)), isCharging: el("charging").checked };
+}
+// The Glasses tab as Faceclaw's session reads it (app/apps/evenhub/device-status.ts EvenHubDeviceStatusInput).
+function faceclawDeviceStatus() {
+  var status = deviceStatus();
+  return { serial: FACECLAW_SERIAL, connected: status.connectType === "connected", worn: status.isWearing, battery: status.batteryLevel, charging: status.isCharging };
 }
 function compassReading() {
   var heading = Number(el("heading").value);
@@ -97144,7 +97039,19 @@ function openFaceclaw() {
   if (!faceclaw) {
     try {
       var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+      // The page's tabs are the world Faceclaw's stand-ins see (sdk/simulator/faceclaw/world.ts).
+      module.simWorld.note = note;
+      module.simWorld.locationAllowed = function () { return el("locAllowed").checked; };
+      module.simWorld.location = locationFixNow;
+      module.simWorld.gravity = motionGravity;
+      module.simWorld.heading = function () { return Number(el("heading").value); };
+      module.simWorld.askModel = function (request) {
+        note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
+        return Promise.resolve(el("modelReply").value);
+      };
       faceclaw = new module.SimController({
+        deviceStatus: { read: faceclawDeviceStatus, subscribe: function (listener) { faceclawDeviceListeners.push(listener); return function () {
+          faceclawDeviceListeners = faceclawDeviceListeners.filter(function (other) { return other !== listener; }); }; } },
         apps: module.simApps(),
         onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) requestPaint(); },
         onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
@@ -97237,12 +97144,16 @@ function reloadApp() {
 
 // ---- answering the app ----
 // One accelerometer sample for the sliders' tilt, in the phone's axes (app/native/imu-types.ts), sent as the host sends it.
-function sendMotionSample() {
-  if (!appVisible()) return;
+// Gravity in g for the tilt the sliders show; each call also plays one step of a nod in progress.
+function motionGravity() {
   var pitch = (Number(el("pitch").value) + (nodLeft.length ? nodLeft.shift() : 0)) * RADIANS_PER_DEGREE;
   var roll = Number(el("roll").value) * RADIANS_PER_DEGREE;
+  return { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) };
+}
+function sendMotionSample() {
+  if (!appVisible()) return;
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "sysEvent", jsonData: { eventType: IMU_EVENT_TYPE,
-    iMUData: { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) } } } } });
+    iMUData: motionGravity() } } } });
 }
 function setMotion(on, stateText) {
   if (motionTimer !== null) clearInterval(motionTimer);
@@ -97628,6 +97539,7 @@ function init() {
     el(id).onchange = function () {
       showDeviceSummary();
       toFrame({ kind: "stockMessage", message: { method: "deviceStatusChanged", data: deviceStatus() } });
+      faceclawDeviceListeners.forEach(function (listener) { listener(); });
     };
   });
   el("heading").oninput = function () { el("headingValue").textContent = el("heading").value; pushExtension("compass", compassReading()); };

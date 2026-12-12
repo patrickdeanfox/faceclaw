@@ -20,6 +20,9 @@ import { createEvenHubWindow } from "../../../app/apps/evenhub/evenhub-window";
 import { parseManifest } from "../../../app/apps/evenhub/ehpk";
 import { parseSingleFileApp } from "../../../app/apps/evenhub/sdk/single-file";
 import { FACECLAW_SDK_SCRIPT } from "../../../app/apps/evenhub/sdk/shim";
+import type { EvenHubDeviceStatusSource } from "../../../app/apps/evenhub/device-status";
+
+export { simWorld } from "./world";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
 import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
 
@@ -90,6 +93,8 @@ export type SimControllerOptions = {
   onError: (message: string) => void;
   /** A line for the simulator's event list. */
   note: (text: string) => void;
+  /** The glasses' state as the page's Glasses tab has it, for one-file apps. */
+  deviceStatus: EvenHubDeviceStatusSource;
 };
 
 export class SimController {
@@ -203,7 +208,8 @@ export class SimController {
     const manifest = parseManifest(JSON.stringify({
       package_id: app.packageId, name: app.title, version: app.version, entrypoint: ONE_FILE_ENTRYPOINT, permissions: app.rawPermissions,
     }));
-    const session = new EvenHubSession(manifest, "", (message) => this.options.note(message), "");
+    const session = new EvenHubSession(manifest, "", (message) => this.options.note(message), "",
+      (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`), this.options.deviceStatus);
     this.oneFileSession = session;
     session.attachWebView({ evaluateJs: page.evaluateJs, destroy: page.destroy });
     await this.launchInProcessApp(ONE_FILE_WINDOW_ID, `window:${ONE_FILE_WINDOW_ID}`, (options) =>
