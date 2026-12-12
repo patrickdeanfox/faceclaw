@@ -12,6 +12,7 @@
 * SDK apps can show a notice (`sdk.notify`), mark their icon, open another SDK app, read the glasses' state and hear when they are hidden; a one-file app can declare a home-board card
 * SDK apps can ask for left and right as their own events (`sdk.input.directional`), read keys from a paired keyboard (`sdk.input.onKey`) and receive typed text (`sdk.input.onText`)
 * SDK apps can read head tilt and hear a nod (`sdk.motion`), where the phone gives motion to web apps
+* SDK apps can read live captions from Faceclaw's own speech engine (`sdk.captions`), with a guess, from loudness, at whether the wearer or someone else spoke
 * SDK apps can read the phone's position (`sdk.location`). Developer > Fake location gives web apps a typed place or route instead of the GPS, for testing at a desk
 * SDK apps can ask the wearer for a picture from the phone and show it on the glasses (`sdk.photo.pick`)
 * Improve BLE bandwidth usage, animation framerates and screen-wake times

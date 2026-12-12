@@ -25,6 +25,19 @@ interface FaceclawPhoto {
   pixels: Uint8Array;
 }
 
+/** One change to the phrase being spoken, from `sdk.captions`. */
+interface FaceclawCaptionLine {
+  /** The whole phrase so far. It replaces the line before until `final` is true. */
+  text: string;
+  final: boolean;
+  /** A guess from loudness: the wearer's own voice is the loud one. null when the phone cannot tell. */
+  speaker: "wearer" | "other" | null;
+  /** Mean loudness of the phrase, 0 to 1; null on a phone that reports none. */
+  loudness: number | null;
+  /** The speech engine heard a pause after this phrase. */
+  pauseAfter: boolean;
+}
+
 /** A position from the phone. A value the phone did not report is null: speed and heading when standing still, and always on get(). */
 interface FaceclawLocationFix {
   latitude: number;
@@ -214,6 +227,13 @@ interface FaceclawSdk {
   };
   /** Actions the voice assistant can run in this app. Replaces the previous list. */
   tools(list: FaceclawAssistantTool[]): void;
+  /** Live text of what is said, from Faceclaw's own speech engine. Needs a microphone permission in the manifest. Test `sdk.supports("captions")` first. */
+  captions: {
+    /** Start listening. Rejects without the permission, or where the window cannot listen. While it runs, `sdk.mic` hears nothing. */
+    start(): Promise<true>;
+    stop(): Promise<true>;
+    onLine(listener: (line: FaceclawCaptionLine) => void): () => void;
+  };
   /** Head tilt from the glasses' accelerometer. Not available on every phone: start() rejects where it is not. */
   motion: {
     /** Turn the tilt stream on. Rejects when the phone cannot give motion to apps. */

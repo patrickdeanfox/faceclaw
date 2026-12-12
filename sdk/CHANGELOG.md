@@ -18,4 +18,5 @@ Not yet released; the list below is what version 1 holds so far.
 - More input: `EVENT.LEFT`, `EVENT.RIGHT`, `input.directional`, `input.onKey`, `input.onText`.
 - Motion: `motion.start`, `motion.stop`, `motion.onSample`, `motion.onGesture`.
 - Location: `location.get`, `location.watch`.
+- Captions: `captions.start`, `captions.stop`, `captions.onLine`. Live text from Faceclaw's own speech engine, with a guess at who spoke.
 - Photo: `photo.pick`, `photo.fromRgba`.

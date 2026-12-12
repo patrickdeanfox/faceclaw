@@ -15,6 +15,7 @@ import {
   type SdkCanvasFonts, type SdkFrame,
 } from "./canvas";
 import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
+import type { CaptionLine } from "../captions";
 
 /** Bridge handler name. Keep in sync with CHANNEL in sdk/shim.ts. */
 export const SDK_BRIDGE_HANDLER = "faceclawSdk";
@@ -35,10 +36,15 @@ export const SDK_METHOD = {
   setDirectional: "setDirectional",
   setKeys: "setKeys",
   photoRequest: "photoRequest",
+  captionsStart: "captionsStart",
+  captionsStop: "captionsStop",
 } as const;
 
 /** The manifest permission a photo from the phone needs (apps/evenhub/permissions.ts). */
 export const SDK_PHOTO_PERMISSION = "album";
+
+/** Live captions listen through a microphone, so they need one of the manifest's microphone permissions. */
+export const SDK_CAPTIONS_PERMISSIONS = ["g2-microphone", "phone-microphone", "microphone"] as const;
 
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 export const SDK_NOTIFY_MAX_LENGTH = 200;
@@ -80,6 +86,8 @@ export const SDK_HOST_EVENT = {
   input: "input",
   resize: "resize",
   key: "key",
+  /** A caption line (apps/evenhub/captions.ts CaptionLine). */
+  caption: "caption",
 } as const;
 
 /** Input event numbers an app receives. Keep in sync with EVENT in sdk/shim.ts. */
@@ -120,6 +128,12 @@ export type SdkHostDeps = {
   declares: (permission: string) => boolean;
   /** Bring the app's own page up on the phone, where the wearer can act on it. */
   showOnPhone: () => void;
+  /**
+   * Start live captions from Faceclaw's own speech engine, each line going to
+   * `onLine`. Returns null once listening is asked for, or the reason it cannot be.
+   */
+  startCaptions: (onLine: (line: CaptionLine) => void) => string | null;
+  stopCaptions: () => void;
   fonts: SdkCanvasFonts;
   /** Ask the user's configured model. Rejects with a message fit for the app. */
   askModel: (request: SdkModelRequest) => Promise<string>;
@@ -205,6 +219,17 @@ export class SdkHost {
           throw new Error(`a photo needs { "name": "${SDK_PHOTO_PERMISSION}" } in the manifest permissions`);
         }
         this.deps.showOnPhone();
+        return true;
+      case SDK_METHOD.captionsStart: {
+        if (!SDK_CAPTIONS_PERMISSIONS.some((permission) => this.deps.declares(permission))) {
+          throw new Error(`captions need { "name": "${SDK_CAPTIONS_PERMISSIONS[0]}" } in the manifest permissions`);
+        }
+        const refusal = this.deps.startCaptions((line) => this.deps.pushEvent(SDK_HOST_EVENT.caption, line));
+        if (refusal) throw new Error(refusal);
+        return true;
+      }
+      case SDK_METHOD.captionsStop:
+        this.deps.stopCaptions();
         return true;
       case SDK_METHOD.error:
         this.reportError(typeof params[0] === "string" ? params[0] : "unknown error");

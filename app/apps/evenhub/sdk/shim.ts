@@ -600,6 +600,14 @@ export const FACECLAW_SDK_SCRIPT = `
     // The same conversion for a picture the app already has as RGBA bytes: { width, height, pixels }.
     fromRgba: photoFromRgba
   };
+  // ---- captions ----
+  // Live text from Faceclaw's own speech engine. Each line is { text, final, speaker, loudness, pauseAfter }:
+  // text is the whole phrase so far and replaces the line before until final is true.
+  sdk.captions = {
+    start: function () { return call("captionsStart"); },
+    stop: function () { return call("captionsStop"); },
+    onLine: function (cb) { return on("caption", cb); }
+  };
   // ---- motion ----
   sdk.motion = {
     start: function () {
@@ -789,7 +797,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

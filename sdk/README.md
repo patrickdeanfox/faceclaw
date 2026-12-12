@@ -89,6 +89,7 @@ It is not a second implementation. The page holds the phone app's own code, comp
 | Storage | Kept in this browser, per app title |
 | Assistant | The app's log, its state, the text screenshot, and a button for each tool the app registered |
 | Microphone | The Microphone tab feeds `sdk.mic` a test tone, a sound file, this computer's microphone or silence, at 16,000 samples a second. Audio stops while the app is hidden, as on the phone. An app without a microphone permission is refused. The size of each piece of audio is a guess |
+| Captions | The Captions tab plays a typed conversation to `sdk.captions`, a word at a time, with the wearer's lines louder. The lines and the speaker guess come from the phone's own caption code. A switch stands in for a phone with no speech engine. No sound is involved |
 | Clock and network | The Clock and network tab sets the time the app sees (it keeps running from there), the phone's time zone and language, an offline switch and a delay on every request. They reach the app's `Date`, its date and number formatting, `navigator.language`, `navigator.onLine`, `fetch`, `XMLHttpRequest` and `WebSocket`. Limits: a date written as text without a zone, and `toString`, still use the computer's zone |
 | Not simulated | Opening other apps, the home-board card, the network rule a one-file app runs under, and anything the firmware does |
 
@@ -104,6 +105,7 @@ The page is built from `sdk/simulator/template.html` and `platform.js`: after ch
 - `sdk/examples/where.html`: the phone's position, speed and heading, from `sdk.location`.
 - `sdk/examples/photo.html`: a picture chosen on the phone, shown on the glasses, from `sdk.photo`.
 - `sdk/examples/listen.html`: a loudness bar from the glasses' microphone, from `sdk.mic`.
+- `sdk/examples/captions.html`: live captions with a guess at who spoke, from `sdk.captions`.
 - `sdk/examples/ask.html`: tap, speak a question, read the model's answer; swipes page through it. Uses dictation, the model call, text wrapping, storage and an assistant action.
 
 ## Try it without installing
@@ -229,6 +231,8 @@ All return promises unless noted.
 | `sdk.voice.dictate()` | Opens voice input and resolves with the spoken text |
 | `sdk.store.get(key)` / `set(key, value)` / `remove(key)` | Small strings kept per app on the phone. `get` gives `null` for a missing key. Not for secrets |
 | `sdk.mic.start()` / `stop()` / `onFrames(fn)` | 16 kHz mono audio from the glasses as `{ samples: Int16Array, sampleOffset }`. Needs the `g2-microphone` permission |
+| `sdk.captions.start()` / `stop()` | Live text of what is said near the glasses, from the speech engine Faceclaw's own Transcribe app uses: on the phone, or the provider chosen in Settings > Voice. No key reaches the app. Needs a microphone permission and rejects without it. While captions run, `sdk.mic` hears nothing. On iPhone, listening on the phone needs iOS 26 or later; before that the wearer picks a provider in Settings |
+| `sdk.captions.onLine(fn)` | Not a promise. `{ text, final, speaker, loudness, pauseAfter }`. `text` is the whole phrase so far and replaces the line before until `final` is true. `speaker` is `"wearer"`, `"other"` or `null`: a guess from loudness alone, since the wearer's own voice is the loud one. It is `null` until a loud and a quiet phrase have both been heard, and always on a phone that reports no loudness, which today is an iPhone listening on the phone itself. The thresholds are first guesses, untuned on the glasses |
 | `sdk.tools(list)` | Not a promise. Actions the voice assistant can run in this app: `{ name, description, parameters, handler }` |
 | `sdk.motion.start()` / `stop()` | Head tilt from the glasses' accelerometer. `start` rejects on a phone that cannot give motion to apps, which today includes iPhone, so catch it |
 | `sdk.motion.onSample(fn)` | Not a promise. `{ x, y, z, pitch, roll }`: gravity in g, and smoothed pitch and roll in degrees (looking up and right ear down are positive) |

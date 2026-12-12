@@ -176,7 +176,7 @@ async function dryRun(scripts, modules, appName, permissions) {
       }
     },
   });
-  const host = new SdkHost({ setAcceptsKeys() {}, showOnPhone() {},
+  const host = new SdkHost({ setAcceptsKeys() {}, showOnPhone() {}, startCaptions: () => null, stopCaptions() {},
     declares: (permission) => permissions.some((declared) => declared.name === permission),
     requestRender() {}, setTallCanvas() {},
     pushEvent: (name, data) => win.__fcSdkEvent && win.__fcSdkEvent(name, JSON.parse(JSON.stringify(data))),

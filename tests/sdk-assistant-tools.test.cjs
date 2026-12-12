@@ -49,14 +49,15 @@ test("the guide names every function the page script offers", () => {
   assert.ok(members.length >= 15, `found ${members.length} functions`);
   for (const member of members.concat(["start"])) assert.ok(SDK_GUIDE.includes(`sdk.${member}(`), `sdk.${member} is not in the guide`);
   const services = [...body.matchAll(/^ {2}sdk\.(\w+) = (\{|function)/gm)].map((match) => match[1]);
-  assert.deepEqual(services.sort(), ["ai", "attention", "buzz", "compass", "device", "input", "keepScreenOn", "location", "mic", "motion", "notify", "onDevice", "onLifecycle", "openApp", "photo", "quit", "store", "supports", "tools", "ui", "voice"]);
+  assert.deepEqual(services.sort(), ["ai", "attention", "buzz", "captions", "compass", "device", "input", "keepScreenOn", "location", "mic", "motion", "notify", "onDevice", "onLifecycle", "openApp", "photo", "quit", "store", "supports", "tools", "ui", "voice"]);
   for (const call of ["sdk.ai.ask(", "sdk.voice.dictate(", "sdk.store.get(", "sdk.store.set(", "sdk.store.remove(", "sdk.tools(",
     "sdk.compass(", "sdk.buzz(", "sdk.keepScreenOn(", "sdk.quit(", "sdk.mic.start(", "sdk.mic.stop(", "sdk.mic.onFrames(",
     "sdk.ui.list(", "sdk.ui.reader(", "sdk.ui.confirm(", "sdk.ui.progress(", "sdk.ui.close(", "sdk.ui.onIdle(", "sdk.supports(",
     "sdk.device(", "sdk.onDevice(", "sdk.onLifecycle(", "sdk.notify(", "sdk.attention(", "sdk.openApp(",
     "sdk.input.directional(", "sdk.input.onKey(", "sdk.input.onText(",
     "sdk.motion.start(", "sdk.motion.stop(", "sdk.motion.onSample(", "sdk.motion.onGesture(",
-    "sdk.location.get(", "sdk.location.watch(", "sdk.photo.pick(", "sdk.photo.fromRgba("]) {
+    "sdk.location.get(", "sdk.location.watch(", "sdk.photo.pick(", "sdk.photo.fromRgba(",
+    "sdk.captions.start(", "sdk.captions.stop(", "sdk.captions.onLine("]) {
     assert.ok(SDK_GUIDE.includes(call), `${call} is not in the guide`);
   }
   for (const constant of ["sdk.FONTS", "sdk.ALIGN", "sdk.EVENT", "sdk.LIMITS", "sdk.canvas"]) assert.ok(SDK_GUIDE.includes(constant), constant);

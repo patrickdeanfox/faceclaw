@@ -13,6 +13,7 @@ import {
   type InProcessWindow,
 } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
+import { voiceControlBridge } from "../../native/voice-control";
 import { makeImageWindowIcon, windowIcon } from "../../ui/shell/chrome-layer";
 import { EvenHubSession } from "./session";
 import { renderInstalledEvenHubIcon } from "./installed-apps";
@@ -57,6 +58,9 @@ class EvenHubAppLayer implements Layer {
     this.session.handleGesture(isDirectionalInput(event) ? ({ ...directionalFallback(event), source: "watch" } as InputEvent) : event);
   }
 }
+
+/** Continuous-capture client ids for one-file apps' captions are this plus the window id. */
+const CAPTIONS_CLIENT_PREFIX = "evenhub-captions:";
 
 export function createEvenHubWindow(
   windowId: string,
@@ -131,6 +135,19 @@ export function createEvenHubWindow(
       created.window.handleKeyEvent = accept ? (event) => session.deliverKey(event) : undefined;
     },
     showOnPhone: onShowPhone,
+    // App SDK captions: one continuous-capture client per window, sharing the
+    // stream with Transcribe and the rest (LayerActions.startContinuousVoiceCapture).
+    startCaptions: (onTranscript, onLevel) => {
+      const client = `${CAPTIONS_CLIENT_PREFIX}${windowId}`;
+      const offTranscript = voiceControlBridge.onTranscript(onTranscript);
+      const offLevel = voiceControlBridge.onMicLevel(onLevel);
+      void options.actions.startContinuousVoiceCapture(client);
+      return () => {
+        offTranscript();
+        offLevel();
+        void options.actions.stopContinuousVoiceCapture(client);
+      };
+    },
     startVoiceInput: () => shell.foregroundWindow()?.windowId === windowId && shell.startVoiceInput(),
     iconChanged: requestShellRender,
     windowId,

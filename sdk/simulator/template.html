@@ -269,6 +269,7 @@
               <button role="tab" data-tab="motion" aria-selected="false">Motion</button>
               <button role="tab" data-tab="location" aria-selected="false">Location</button>
               <button role="tab" data-tab="mic" aria-selected="false">Microphone</button>
+              <button role="tab" data-tab="captions" aria-selected="false">Captions</button>
               <button role="tab" data-tab="display" aria-selected="false">Display</button>
               <button role="tab" data-tab="world" aria-selected="false">Clock and network</button>
               <button role="tab" data-tab="model" aria-selected="false">Model</button>
@@ -368,6 +369,18 @@
                   <p class="help" id="micFileState"></p>
                 </div>
                 <p class="help">The app gets 16,000 samples a second, one channel, as on the glasses. Audio flows only while the app is in front and the display is on. The size of each piece is a guess.</p>
+              </div>
+              <div data-pane="captions" hidden>
+                <div class="switch-row"><div><div class="label">This phone can transcribe</div><p class="help">Off is a phone with no speech engine set up. sdk.captions.start is refused.</p></div><input class="switch" id="capAllowed" type="checkbox" checked aria-label="This phone can transcribe"></div>
+                <p class="help" id="capState"></p>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="capScript">Conversation to play</label>
+                  <textarea id="capScript" rows="6"></textarea>
+                  <p class="help">One phrase a line. Start a line with "wearer:" for the person wearing the glasses, or "other:" for someone else. The wearer's phrases are played louder, which is what the speaker guess goes by.</p>
+                </div>
+                <div class="row"><button class="button" id="capPlay">Play the conversation</button></div>
+                <p class="help">The words arrive one at a time, as from a speech engine, and go through the phone's own caption code. An app needs a microphone permission, as on the phone. No sound is involved: sdk.mic hears nothing from this tab.</p>
               </div>
               <div data-pane="world" hidden>
                 <div class="field">
@@ -527,6 +540,11 @@ var MIC_SOURCE_HELP = {
   computer: "The app hears this computer's microphone. The browser asks first; if it refuses on a page opened from a file, serve the folder from localhost.",
   silence: "The app hears nothing, as in a quiet room with the glasses on a table."
 };
+// The Captions tab plays typed phrases as a speech engine would send them: a word every wordMs, a level reading every levelMs.
+var CAPTION = { wordMs: 220, gapMs: 900, levelMs: 50, levels: { wearer: 0.75, other: 0.35 }, speakers: ["wearer", "other"],
+  script: "other: Did you see the launch last night?\nwearer: I missed it. How tall is that rocket?\nother: I think it is about a hundred and twenty meters.\nwearer: That sounds right.",
+  refusal: "this phone has no speech engine set up" };
+var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is reading captions.", playing: "Playing the conversation.", deaf: "Played to nobody: the app has not started captions." };
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -550,6 +568,7 @@ var EXAMPLES = /*__FACECLAW_SIM_EXAMPLES__*/;
 
 // ---- the phone's own code ----
 var hostModule = SIM_REQUIRE("app/apps/evenhub/sdk/host.ts");
+var captionsModule = SIM_REQUIRE("app/apps/evenhub/captions.ts");
 var canvasModule = SIM_REQUIRE("app/apps/evenhub/sdk/canvas.ts");
 var logStore = SIM_REQUIRE("app/apps/evenhub/sdk/log-store.ts");
 var fontsModule = SIM_REQUIRE("app/apps/evenhub/fonts.ts");
@@ -1016,6 +1035,15 @@ function makeHost() {
     openApp: function (title) { note("openApp: " + title + " (the simulator has no other apps)"); return false; },
     declares: function (permission) { return manifestDeclares(appHtml, permission); },
     showOnPhone: function () { note("the app's page was brought up on the phone"); document.querySelector('[data-tab="phone"]').click(); },
+    startCaptions: function (onLine) {
+      if (!el("capAllowed").checked) { note("captions refused: " + CAPTION.refusal); return CAPTION.refusal; }
+      captionSink = onLine;
+      captionTracker = new captionsModule.CaptionTracker();
+      el("capState").textContent = CAPTION_STATE.on;
+      note("captions on");
+      return null;
+    },
+    stopCaptions: function () { if (captionSink) note("captions off"); captionSink = null; el("capState").textContent = CAPTION_STATE.off; },
     setAcceptsKeys: function (accept) { appTakesKeys = accept; showKeyboardHelp(); note(accept ? "the app takes keys" : "the app stopped taking keys"); },
     fonts: appFont,
     askModel: function (request) {
@@ -1062,6 +1090,9 @@ function startApp(html) {
   setLocationWatch(0);
   el("locState").textContent = LOCATION_STATE.off;
   setMicOpen(false, MIC_STATE.off);
+  stopCaptionPlay();
+  captionSink = null;
+  el("capState").textContent = CAPTION_STATE.off;
   eventLines = [];
   logStore.clearSdkLog(LOG_PACKAGE);
   showTools([]);
@@ -1204,6 +1235,42 @@ function setMicOpen(open, stateText) {
   if (micTimer !== null) clearInterval(micTimer);
   micTimer = open ? setInterval(sendMicFrame, MIC.frameMs) : null;
   el("micState").textContent = stateText;
+}
+// ---- captions ----
+var captionSink = null;       // the app's listener while it reads captions
+var captionTracker = null;
+var captionTimers = [];
+function captionPhrases() {
+  return el("capScript").value.split("\n").map(function (line) {
+    var at = line.indexOf(":");
+    var who = at > 0 ? line.slice(0, at).trim().toLowerCase() : "";
+    var known = CAPTION.speakers.indexOf(who) >= 0;
+    return { speaker: known ? who : CAPTION.speakers[1], words: (known ? line.slice(at + 1) : line).trim().split(/\s+/).filter(Boolean) };
+  }).filter(function (phrase) { return phrase.words.length; });
+}
+function stopCaptionPlay() { captionTimers.forEach(clearTimeout); captionTimers = []; }
+// One word of one phrase: its share of level readings, then the phrase so far.
+function sayCaptionWord(phrase, count) {
+  if (!captionSink) return;
+  for (var i = 0; i < CAPTION.wordMs / CAPTION.levelMs; i++) captionTracker.level(CAPTION.levels[phrase.speaker]);
+  var last = count === phrase.words.length;
+  var line = captionTracker.transcript({ text: phrase.words.slice(0, count).join(" "), isFinal: last, paragraphBreakAfter: last });
+  if (line) captionSink(line);
+}
+function playCaptions() {
+  stopCaptionPlay();
+  if (!captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
+  var at = 0;
+  captionPhrases().forEach(function (phrase) {
+    phrase.words.forEach(function (word, index) {
+      at += CAPTION.wordMs;
+      captionTimers.push(setTimeout(function () { sayCaptionWord(phrase, index + 1); }, at));
+    });
+    at += CAPTION.gapMs;
+  });
+  el("capState").textContent = CAPTION_STATE.playing;
+  captionTimers.push(setTimeout(function () { el("capState").textContent = captionSink ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
+  note("conversation playing");
 }
 function micControl(data) {
   if (data.isOpen !== true) { setMicOpen(false, MIC_STATE.off); note("microphone closed"); return true; }
@@ -1486,6 +1553,9 @@ function init() {
   el("worldNow").onclick = function () { el("worldTime").value = ""; sendWorld(""); };
   el("worldZone").onchange = function () { sendWorld(el("worldTime").value || undefined); };
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
+  el("capScript").value = CAPTION.script;
+  el("capState").textContent = CAPTION_STATE.off;
+  el("capPlay").onclick = playCaptions;
   segmented("micSource", "micSource", MIC_SOURCES, micSourceChanged);
   el("micTone").value = MIC.toneHz;
   el("micState").textContent = MIC_STATE.off;

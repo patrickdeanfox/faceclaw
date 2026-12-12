@@ -75,6 +75,7 @@ import { getCurrentLocation } from "../../native/location";
 import { LocationTracker, type TrackedLocation } from "../../native/location-tracker";
 import { ensureFineLocationPermission } from "../../native/location-permissions";
 import { FakeLocationSource } from "./fake-location";
+import { CaptionTracker, type CaptionLine, type CaptionTranscript } from "./captions";
 import {
   buildEvenHubDeviceStatus,
   OFFLINE_DEVICE_STATUS_SOURCE,
@@ -439,6 +440,12 @@ export type EvenHubWindowHooks = {
   setAcceptsKeys?: (accept: boolean) => void;
   /** Bring the app's own page up on the phone (an SDK app asking the wearer for a photo). */
   showOnPhone?: () => void;
+  /**
+   * Listen continuously through Faceclaw's speech engine for this window
+   * (app SDK captions), passing on each transcript event and microphone level.
+   * Returns the function that stops it. Absent where the window has no shell.
+   */
+  startCaptions?: (onTranscript: (event: CaptionTranscript) => void, onLevel: (level: number) => void) => () => void;
   /** Open the shell's voice dialog aimed at the window; false if it can't open now. */
   startVoiceInput: () => boolean;
   /** The app changed its window icon: repaint the switcher. */
@@ -465,6 +472,8 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
   private pageCreated = false;
   /** The app SDK's free-drawing canvas, once the app has called it (sdk/host.ts). */
   private sdk: SdkHost | null = null;
+  /** Stops the app SDK's live captions while they run. */
+  private captionsStop: (() => void) | null = null;
   /** The page came from Faceclaw's extended layout API, which isn't held to stock limits. */
   private extendedLayout = false;
   private webViewHandle: EvenHubWebViewHandle | null = null;
@@ -1309,6 +1318,8 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
         setAcceptsKeys: (accept) => this.windowHooks?.setAcceptsKeys?.(accept),
         declares: (permission) => permissionsInclude(this.manifest.permissions, permission),
         showOnPhone: () => this.windowHooks?.showOnPhone?.(),
+        startCaptions: (onLine) => this.startCaptions(onLine),
+        stopCaptions: () => this.stopCaptions(),
         fonts: (index) => containerFace({ size: SDK_FONT_SIZES[index] }),
         askModel: askAssistantModel,
         confirmModelUse: () => this.confirmModelUse(),
@@ -1330,6 +1341,27 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
       );
     }
     })();
+  }
+
+  /** App SDK captions: null once listening is asked for, or why it cannot be. A second start replaces the first. */
+  private startCaptions(onLine: (line: CaptionLine) => void): string | null {
+    const start = this.windowHooks?.startCaptions;
+    if (!start) return "captions are not available here";
+    this.stopCaptions();
+    const tracker = new CaptionTracker();
+    this.captionsStop = start(
+      (event) => {
+        const line = tracker.transcript(event);
+        if (line) onLine(line);
+      },
+      (level) => tracker.level(level),
+    );
+    return null;
+  }
+
+  private stopCaptions(): void {
+    this.captionsStop?.();
+    this.captionsStop = null;
   }
 
   /** Open another installed one-file app; only those, so an app cannot drive the rest of the launcher. */
@@ -1676,6 +1708,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     }
     for (const resolve of this.pendingToolCalls.values()) resolve({ ok: false, error: "app closed" });
     this.pendingToolCalls.clear();
+    this.stopCaptions();
     this.locationTracker?.stop();
     this.locationTracker = null;
     for (const off of this.deviceStatusOffs.splice(0)) off();
