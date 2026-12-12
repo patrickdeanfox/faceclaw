@@ -500,6 +500,8 @@ var LOG_PACKAGE = "simulator";
 var MODEL_REPLY = "(simulator) No model here. Type the answer you want the app to get.";
 var MAX_EVENT_LINES = 200;
 var APP_QUERY_PARAM = "app";                           // index.html?app=../examples/hello.html loads that file at start
+var MODE_QUERY_PARAM = "in";
+var MODE_FACECLAW = "faceclaw";
 var STORE_PREFIX = "faceclawSim:store:";
 var BUZZ_VOLUME = 0.05;
 var MS_PER_SECOND = 1000;
@@ -557,6 +559,8 @@ var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is 
 var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 var FACECLAW_TITLE = "Faceclaw";
 var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with the input buttons.";
+var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
 var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
@@ -111810,7 +111814,7 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simVoice = exports.simWorld = void 0;
@@ -111838,6 +111842,8 @@ const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
 const voice_control_1 = require("../../../app/native/voice-control");
 const world_1 = require("./world");
 const worker_window_1 = require("../../../app/ui/shell/worker-window");
+const running_1 = require("../../../app/apps/evenhub/sdk/running");
+const log_store_1 = require("../../../app/apps/evenhub/sdk/log-store");
 var world_2 = require("./world");
 Object.defineProperty(exports, "simWorld", { enumerable: true, get: function () { return world_2.simWorld; } });
 Object.defineProperty(exports, "simVoice", { enumerable: true, get: function () { return world_2.simVoice; } });
@@ -112032,6 +112038,13 @@ class SimController {
             loaded: () => session.webViewLoaded(),
             close: () => session.close(),
             title: app.title,
+            running: () => !session.isClosed(),
+            state: () => {
+                const state = (0, running_1.runningSdkApp)(app.packageId)?.state();
+                return state ? { frames: state.frames, error: state.error } : null;
+            },
+            log: () => (0, log_store_1.readSdkLog)(app.packageId),
+            screenshotText: () => (0, running_1.runningSdkApp)(app.packageId)?.screenshotText() ?? null,
         };
     }
     /** Open a built-in app by its id, as choosing it in the launcher does. */
@@ -112386,8 +112399,10 @@ function fillLog(box, rows, emptyText) {
   box.scrollTop = box.scrollHeight;
 }
 function secondsAgo(time) { return "-" + Math.max(0, Math.round((Date.now() - time) / MS_PER_SECOND)) + " s"; }
+// The app's log lines: the page's own host's, or the Faceclaw session's while the app runs inside Faceclaw.
+function appLogLines() { return faceclawOn ? (faceclawLink ? faceclawLink.log() : []) : logStore.readSdkLog(LOG_PACKAGE); }
 function showLog() {
-  fillLog(el("log"), logStore.readSdkLog(LOG_PACKAGE).map(function (entry) { return logRow(secondsAgo(entry.time), entry.level, entry.text); }), EMPTY_LOG);
+  fillLog(el("log"), appLogLines().map(function (entry) { return logRow(secondsAgo(entry.time), entry.level, entry.text); }), EMPTY_LOG);
   showStatus();
 }
 function note(text) {
@@ -112399,18 +112414,20 @@ function note(text) {
 function showStatus() {
   var finding = el("finding");
   finding.dataset.state = "";
-  if (!host) return;
-  var state = host.state();
-  var lines = logStore.readSdkLog(LOG_PACKAGE);
+  if (faceclawOn && !faceclawLink) { finding.textContent = FACECLAW_STATUS; return; }
+  if (faceclawOn && !faceclawLink.running()) { finding.textContent = FACECLAW_APP_CLOSED; return; }
+  if (!faceclawOn && !host) return;
+  var state = faceclawOn ? (faceclawLink.state() || { frames: 0, error: null }) : host.state();
+  var lines = appLogLines();
   var errors = lines.filter(function (entry) { return entry.level === "error"; }).length;
-  if (appClosed) { finding.textContent = "Closed: " + closedWhy + ". Reload to start it again."; return; }
+  if (!faceclawOn && appClosed) { finding.textContent = "Closed: " + closedWhy + ". Reload to start it again."; return; }
   if (state.error !== null) {
     finding.dataset.state = "error";
     finding.textContent = "Showing its error screen: " + state.error;
     return;
   }
   if (state.frames === 0) { finding.textContent = "Loaded, and has not drawn on the glasses yet."; return; }
-  finding.textContent = "Running. " + state.frames + (state.frames === 1 ? " frame" : " frames") + " drawn, " +
+  finding.textContent = (faceclawOn ? "Running inside Faceclaw. " : "Running. ") + state.frames + (state.frames === 1 ? " frame" : " frames") + " drawn, " +
     (errors === 0 ? "no errors" : errors + (errors === 1 ? " error" : " errors") + " in the log") + ".";
 }
 function showCaption() {
@@ -113230,6 +113247,14 @@ function lifecycleChanged(wasVisible, wasFront) {
 function showState() {
   var box = el("state");
   box.textContent = "";
+  if (faceclawOn) {
+    // Inside Faceclaw the state is the shell's: which windows are open, and the app's own counts when one runs.
+    var appState = faceclawLink && faceclawLink.state();
+    faceclaw.windows().map(function (open) { return [open.foreground ? "Window in front" : "Window", open.title]; })
+      .concat(appState ? [["Frames drawn", String(appState.frames)], ["Error", appState.error === null ? "none" : appState.error]] : [])
+      .forEach(function (pair) { box.appendChild(make("dt", "", pair[0])); box.appendChild(make("dd", "", pair[1])); });
+    return;
+  }
   if (!host) return;
   var state = host.state();
   [["Canvas", state.canvas.width + " x " + state.canvas.height], ["Frames drawn", String(state.frames)], ["Error", state.error === null ? "none" : state.error]]
@@ -113360,7 +113385,10 @@ function init() {
   el("micFile").onchange = function (event) { if (event.target.files[0]) openMicFile(event.target.files[0]); };
   el("micReplay").onclick = function () { micClipAt = 0; };
   el("showState").onclick = showState;
-  el("showPicture").onclick = function () { el("picture").textContent = (host && host.screenshotText()) || "Nothing painted yet."; };
+  el("showPicture").onclick = function () {
+    var picture = faceclawOn ? (faceclawLink && faceclawLink.screenshotText()) : (host && host.screenshotText());
+    el("picture").textContent = picture || "Nothing painted yet.";
+  };
   window.addEventListener("message", onFrameMessage);
   window.addEventListener("keydown", function (event) { onKey(event, true); });
   window.addEventListener("keyup", function (event) { onKey(event, false); });
@@ -113373,14 +113401,17 @@ function init() {
   loadSimFont().then(function () {
     document.body.dataset.ready = "1";
     requestPaint();
-    var preset = new URLSearchParams(location.search).get(APP_QUERY_PARAM);
-    if (!preset) return null;
+    var query = new URLSearchParams(location.search);
+    var preset = query.get(APP_QUERY_PARAM);
+    // index.html?in=faceclaw opens Faceclaw's own shell at once, and with app= runs that app inside it.
+    var inside = query.get(MODE_QUERY_PARAM) === MODE_FACECLAW;
+    if (!preset) { if (inside) openFaceclaw(); return null; }
     var name = preset.slice(preset.lastIndexOf("/") + 1);
-    if (EXAMPLES.hasOwnProperty(name)) { loadExample(name); return null; }
+    if (EXAMPLES.hasOwnProperty(name)) { loadExample(name); if (inside) openAppInFaceclaw(); return null; }
     return fetch(preset).then(function (response) {
       if (!response.ok) throw new Error("HTTP " + response.status);
       return response.text();
-    }).then(function (text) { exampleName = ""; appFile = null; startApp(text); });
+    }).then(function (text) { exampleName = ""; appFile = null; startApp(text); if (inside) openAppInFaceclaw(); });
   }).catch(function (error) { note("start-up failed: " + error.message); });
 }
 init();

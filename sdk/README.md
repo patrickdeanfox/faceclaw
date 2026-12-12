@@ -71,7 +71,7 @@ For editor help, `sdk/faceclaw-sdk.d.ts` holds the types of `window.faceclawSdk`
 
 ## Simulator
 
-Open `sdk/simulator/index.html` in a browser. It needs no web server and no network: the example apps and its fonts are built into the page. Pick an example on the left, or open your own `.html` file; Reload reads that file again, so an edit shows up at once. `index.html?app=hello.html` starts with an example loaded.
+Open `sdk/simulator/index.html` in a browser. It needs no web server and no network: the example apps and its fonts are built into the page. Pick an example on the left, or open your own `.html` file; Reload reads that file again, so an edit shows up at once. `index.html?app=hello.html` starts with an example loaded. Add `&in=faceclaw` to run it inside Faceclaw's own shell, or open `index.html?in=faceclaw` for the shell alone.
 
 It is not a second implementation. The page holds the phone app's own code, compiled in at build time: the page-side SDK script, the host (limits, the error screen, logs, the model rate limit), the drawing code and the text layout (wrapping, kerning, line heights), with the same Roboto file the phone draws SDK text with. Only the platform edge is replaced.
 

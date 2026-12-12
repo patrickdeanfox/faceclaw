@@ -26,6 +26,8 @@ import { voiceControlBridge } from "../../../app/native/voice-control";
 
 import { simWorld } from "./world";
 import { WorkerAppHost } from "../../../app/ui/shell/worker-window";
+import { runningSdkApp } from "../../../app/apps/evenhub/sdk/running";
+import { readSdkLog, type SdkLogEntry } from "../../../app/apps/evenhub/sdk/log-store";
 
 export { simWorld, simVoice } from "./world";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
@@ -101,6 +103,14 @@ export type SimAppLink = {
   loaded: () => void;
   close: () => void;
   title: string;
+  /** Whether the app's session is still open. */
+  running: () => boolean;
+  /** Frames drawn and the error on screen, from the SDK host; null until the app has made its first SDK call. */
+  state: () => { frames: number; error: string | null } | null;
+  /** The app's own log, as the phone keeps it. */
+  log: () => readonly SdkLogEntry[];
+  /** A text picture of the app's canvas; null before anything was painted. */
+  screenshotText: () => string | null;
 };
 
 type Surface = { image: GrayImage | null; visible: boolean; rect: { x: number; y: number; width: number; height: number } };
@@ -260,6 +270,13 @@ export class SimController {
       loaded: () => session.webViewLoaded(),
       close: () => session.close(),
       title: app.title,
+      running: () => !session.isClosed(),
+      state: () => {
+        const state = runningSdkApp(app.packageId)?.state();
+        return state ? { frames: state.frames, error: state.error } : null;
+      },
+      log: () => readSdkLog(app.packageId),
+      screenshotText: () => runningSdkApp(app.packageId)?.screenshotText() ?? null,
     };
   }
 
