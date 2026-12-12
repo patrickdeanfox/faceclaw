@@ -11,7 +11,7 @@ import { bundleModules } from "./sdk-sim/bundle.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 /** Answered by SIM_PLATFORM in sdk/simulator/platform.js. Keep in sync with PLATFORM_MODULES in build-sdk-simulator.mjs. */
-export const FACECLAW_PLATFORM_IDS = ["@nativescript/core", "app/native/font-renderer.ts", "app/graphics/installed-fonts.ts", "app/graphics/evenhub-font.ts"];
+export const FACECLAW_PLATFORM_IDS = ["@nativescript/core", "app/native/font-renderer.ts", "app/graphics/installed-fonts.ts"];
 
 const STAND_IN_DIR = "sdk/simulator/faceclaw/native";
 const FACECLAW_WORLD = "sdk/simulator/faceclaw/world.ts";
@@ -37,7 +37,9 @@ export function bundleFaceclaw() {
     // Plain JavaScript packages that run in a browser as they are: unpacking installed app packages
     // (app/apps/evenhub/ehpk.ts), reading PNG files (app/graphics/imagefile.ts) and the Terminal app's screen model.
     packages: { fzstd: "node_modules/fzstd/lib/index.js", "upng-js": "node_modules/upng-js/UPNG.js", pako: "node_modules/pako/dist/pako.js",
-      "@xterm/headless": "node_modules/@xterm/headless/lib-headless/xterm-headless.js" },
+      "@xterm/headless": "node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+      // The glasses' own text measuring, which the stock font (app/graphics/evenhub-font.ts) lays text out with.
+      "@evenrealities/pretext": "node_modules/@evenrealities/pretext/dist/font_measure.js" },
   });
 }
 
@@ -52,13 +54,22 @@ const FONT_DIR = "app/fonts/ttf";
 export const FACECLAW_APP_FILES = [
   "fonts/terminus/ter-u12n.bdf", "fonts/terminus/ter-u16n.bdf", "fonts/terminus/ter-u24n.bdf", "fonts/terminus/ter-u32n.bdf",
   "fonts/terminusv/terv12n.bdf",
-  "images/faceclaw-logo.png", "images/faceclaw-logo-dashboard.png",
+  "images/faceclaw-logo.png", "images/faceclaw-logo-dashboard.png", "images/EvenRealitiesLogo.png",
+];
+
+/**
+ * Bundled files of which the page carries only the first bytes. The glasses' Chinese, Japanese and Korean font is
+ * 6 MB; its header gives the stock font its real line metrics (sdk/simulator/faceclaw/native/lvgl-font.ts HEADER_BYTES).
+ */
+export const FACECLAW_APP_FILE_HEADS = [
+  { path: "fonts/source-han-sans/SourceHanSansSC-Light-20.lvgl.bin", bytes: 0x40 },
 ];
 
 /** The script lines that hand those fonts and files to platform.js. */
 export function faceclawFontsScript() {
   const fonts = FACECLAW_FONTS.map((font) => ({ ...font, base64: readFileSync(join(root, FONT_DIR, font.path)).toString("base64") }));
-  const files = FACECLAW_APP_FILES.map((path) => ({ path, base64: readFileSync(join(root, "app", path)).toString("base64") }));
+  const files = FACECLAW_APP_FILES.map((path) => ({ path, base64: readFileSync(join(root, "app", path)).toString("base64") }))
+    .concat(FACECLAW_APP_FILE_HEADS.map(({ path, bytes }) => ({ path, base64: readFileSync(join(root, "app", path)).subarray(0, bytes).toString("base64") })));
   return `var SIM_EXTRA_FONTS = ${JSON.stringify(fonts)};\nvar SIM_APP_FILES = ${JSON.stringify(files)};`;
 }
 

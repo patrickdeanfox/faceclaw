@@ -49,6 +49,17 @@ test("a stand-in exports every name its phone file exports", async () => {
   }
 });
 
+test("stock EvenHub text uses the phone's own font code, with only the header of the 6 MB font file", async () => {
+  const { bundleFaceclaw, FACECLAW_APP_FILE_HEADS, faceclawFontsScript } = await importBuild();
+  assert.ok(bundleFaceclaw().modules.includes("app/graphics/evenhub-font.ts"), "the stock font module is not in the bundle");
+  const files = JSON.parse(/^var SIM_APP_FILES = (.*);$/m.exec(faceclawFontsScript())[1]);
+  for (const head of FACECLAW_APP_FILE_HEADS) {
+    const file = files.find((entry) => entry.path === head.path);
+    assert.ok(file, head.path);
+    assert.equal(Buffer.from(file.base64, "base64").length, head.bytes);
+  }
+});
+
 test("the shell's fonts are built into the page for the font stand-in", async () => {
   const { FACECLAW_FONTS, faceclawFontsScript } = await importBuild();
   const script = faceclawFontsScript();

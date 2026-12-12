@@ -36,6 +36,9 @@ function resolveImport(root, fromFile, name) {
  *   `platformGlobalFor` (optional) gives named modules their own platform object in place of `platformGlobal`.
  * @returns {{ script: string, modules: string[], standIns: string[] }}
  */
+/** A line only an ES module has. */
+const ES_MODULE_EXPORT = /^export\s/m;
+
 export function bundleModules(options) {
   const ts = require("typescript");
   const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {}, standInFiles = {}, sharedModules = [] } = options;
@@ -54,7 +57,8 @@ export function bundleModules(options) {
     if (modules.has(id)) continue;
     const file = join(root, sourceOf(id));
     const source = readFileSync(file, "utf8");
-    const code = file.endsWith(".ts") ? ts.transpileModule(source, {
+    // TypeScript, and packages written as ES modules, become CommonJS; other packages run as they are.
+    const code = file.endsWith(".ts") || ES_MODULE_EXPORT.test(source) ? ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     }).outputText : source;
     const imports = {};
@@ -86,11 +90,13 @@ export function bundleModules(options) {
   var platformGlobal = ${JSON.stringify(platformGlobal)};
   var platformGlobalFor = ${JSON.stringify(platformGlobalFor)};
   var sharedModules = ${JSON.stringify(sharedModules)};
+  // The modules this bundle takes from the page's platform stand-ins (SIM_PLATFORM); another bundle on the page may carry its own.
+  var platformIds = ${JSON.stringify(platformIds)};
   // One set of module instances per isolate: the page, and each worker. A worker's shared modules come from the page's.
   function makeLoader(scopeGlobal, shared) {
     var loaded = {};
     function load(id) {
-      if (SIM_PLATFORM.hasOwnProperty(id)) return SIM_PLATFORM[id];
+      if (platformIds.indexOf(id) >= 0) return SIM_PLATFORM[id];
       if (shared && sharedModules.indexOf(id) >= 0) return shared(id);
       if (loaded.hasOwnProperty(id)) return loaded[id].exports;
       var module = modules[id];
