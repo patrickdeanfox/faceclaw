@@ -168,6 +168,7 @@
       <div class="group-label">Faceclaw</div>
       <nav class="nav" aria-label="Faceclaw">
         <button id="faceclawMode" aria-current="false" title="Faceclaw's own launcher, window frame and built-in apps, running from the phone app's code">Faceclaw itself</button>
+        <button id="faceclawApp" aria-current="false" title="Run the app you last loaded in a real Faceclaw window, through the phone's own session code">This app inside Faceclaw</button>
       </nav>
     </div>
     <div>
@@ -555,6 +556,7 @@ var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is 
 var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 var FACECLAW_TITLE = "Faceclaw";
 var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -595,6 +597,7 @@ var host = null;
 var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
+var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
 var size = SIZES[0];
@@ -1119,7 +1122,34 @@ function openFaceclaw() {
   note("showing Faceclaw itself");
   requestPaint();
 }
+// Run the loaded app in a real Faceclaw window. Its page goes in the same frame, with the scripts the phone's web view injects.
+function openAppInFaceclaw() {
+  if (!appHtml) { note(FACECLAW_NO_APP); return; }
+  openFaceclaw();
+  if (!faceclaw) return;
+  var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+  el("faceclawMode").setAttribute("aria-current", "false");
+  el("faceclawApp").setAttribute("aria-current", "true");
+  faceclawLink = null;
+  phone.onload = function () { if (faceclawLink) faceclawLink.loaded(); };
+  var prelude = "<script>" + (frameWorld(worldSettings()) + module.appPageScript()).replace(/<\/script/gi, "<\\/script") + "<\/script>";
+  var head = /<head\b[^>]*>/i.exec(appHtml);
+  var at = head ? head.index + head[0].length : 0;
+  var page = appHtml.slice(0, at) + prelude + appHtml.slice(at);
+  faceclaw.openOneFileApp(appHtml, {
+    evaluateJs: function (js) { if (phone.contentWindow) phone.contentWindow.postMessage({ faceclawSim: "eval", js: js }, "*"); },
+    destroy: function () { phone.srcdoc = ""; faceclawLink = null; note("the app's page was closed"); },
+    showOnPhone: function () { note("the app's page was brought up on the phone"); document.querySelector('[data-tab="phone"]').click(); }
+  }).then(function (link) {
+    faceclawLink = link;
+    el("appTitle").textContent = link.title + " in " + FACECLAW_TITLE;
+    phone.srcdoc = page;
+  }).catch(function (error) { note("could not open the app in Faceclaw: " + error.message); });
+}
 function startApp(html) {
+  if (faceclawLink) faceclawLink.close();
+  phone.onload = null;
+  el("faceclawApp").setAttribute("aria-current", "false");
   faceclawOn = false;
   el("faceclawMode").setAttribute("aria-current", "false");
   appHtml = html;
@@ -1406,6 +1436,8 @@ function playBuzz(steps) {
 function onFrameMessage(event) {
   var message = event.data;
   if (!message || !message.faceclawSim || event.source !== phone.contentWindow) return;
+  // An app running inside Faceclaw talks to the phone's own session code, not to this page's stand-ins.
+  if (message.faceclawSim === "call") { if (faceclawLink) faceclawLink.call(message.name, message.args, message.id); return; }
   debug("from app", message);
   var reply = function (value) { if (message.id) toFrame({ kind: "reply", id: message.id, value: value }); };
   if (message.kind === "sdk") {
@@ -1598,7 +1630,8 @@ function init() {
   el("worldNow").onclick = function () { el("worldTime").value = ""; sendWorld(""); };
   el("worldZone").onchange = function () { sendWorld(el("worldTime").value || undefined); };
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
-  el("faceclawMode").onclick = openFaceclaw;
+  el("faceclawMode").onclick = function () { el("faceclawApp").setAttribute("aria-current", "false"); openFaceclaw(); };
+  el("faceclawApp").onclick = openAppInFaceclaw;
   el("capScript").value = CAPTION.script;
   el("capState").textContent = CAPTION_STATE.off;
   el("capPlay").onclick = playCaptions;

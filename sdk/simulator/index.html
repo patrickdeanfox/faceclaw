@@ -169,6 +169,7 @@
       <div class="group-label">Faceclaw</div>
       <nav class="nav" aria-label="Faceclaw">
         <button id="faceclawMode" aria-current="false" title="Faceclaw's own launcher, window frame and built-in apps, running from the phone app's code">Faceclaw itself</button>
+        <button id="faceclawApp" aria-current="false" title="Run the app you last loaded in a real Faceclaw window, through the phone's own session code">This app inside Faceclaw</button>
       </nav>
     </div>
     <div>
@@ -556,6 +557,7 @@ var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is 
 var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
 var FACECLAW_TITLE = "Faceclaw";
 var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -96303,10 +96305,10 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts"}, run: function (exports, require, global, module) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simApps = exports.SimController = void 0;
+exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = void 0;
 /**
  * The simulator's host for Faceclaw's own shell, launcher and windows: what
  * app/g2/dashboard-controller.ts is on Android and ios-preview-controller.ts
@@ -96323,8 +96325,45 @@ const gestures_1 = require("../../../app/ui/gestures");
 const input_monitor_1 = require("../../../app/ui/input-monitor");
 const layers_1 = require("../../../app/ui/layers");
 const all_apps_1 = require("../../../app/apps/all-apps");
+const session_1 = require("../../../app/apps/evenhub/session");
+const evenhub_window_1 = require("../../../app/apps/evenhub/evenhub-window");
+const ehpk_1 = require("../../../app/apps/evenhub/ehpk");
+const single_file_1 = require("../../../app/apps/evenhub/sdk/single-file");
+const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
 /** Frames reach the page at most this often. */
 const FRAME_INTERVAL_MS = 33;
+/** What a one-file app's page reports as the host's version (webview.ts sends "Faceclaw/" and the app's). */
+const SIM_HOST_VERSION = "Faceclaw/simulator";
+/** The one-file app's window and launcher ids in the simulator. Only one runs at a time. */
+const ONE_FILE_WINDOW_ID = "evenhub:app:simulator";
+const ONE_FILE_ENTRYPOINT = "index.html";
+/** Marks messages between the simulator page and the app's frame. Keep in sync with SIM_TRANSPORT_SCRIPT. */
+exports.SIM_MESSAGE_KEY = "faceclawSim";
+/**
+ * The page side of the bridge, in place of the phone web view's message
+ * port (webview.ts ANDROID_EVENHUB_TRANSPORT_SCRIPT): calls go to the
+ * simulator page as messages, and script the host wants run arrives the
+ * same way.
+ */
+const SIM_TRANSPORT_SCRIPT = `
+(function () {
+  if (window.__faceclawEvenHub) return;
+  window.__faceclawEvenHub = {
+    postMessage: function (name, args, id) { parent.postMessage({ faceclawSim: "call", name: String(name), args: String(args), id: id }, "*"); },
+    wakeTimers: function () {}
+  };
+  window.addEventListener("message", function (event) {
+    var message = event.data;
+    if (!message || message.faceclawSim !== "eval") return;
+    try { (0, eval)(message.js); } catch (error) { console.error(error); }
+  });
+})();
+`;
+/** Everything a one-file app's page gets before its own scripts, as the phone's web view injects it. */
+function appPageScript() {
+    return SIM_TRANSPORT_SCRIPT + session_1.EVENHUB_BRIDGE_INJECT_SCRIPT + (0, session_1.buildFaceclawExtensionsScript)(SIM_HOST_VERSION) + shim_1.FACECLAW_SDK_SCRIPT;
+}
+exports.appPageScript = appPageScript;
 class SimController {
     constructor(options) {
         this.options = options;
@@ -96332,6 +96371,7 @@ class SimController {
         this.inProcessApps = new Map();
         this.shellPlanes = [];
         this.frameTimer = null;
+        this.oneFileSession = null;
         this.inputQueue = Promise.resolve();
         this.actions = {
             ...layers_1.noopLayerActions,
@@ -96421,6 +96461,30 @@ class SimController {
             return;
         surface.image = (0, plane_1.flattenPlanes)(planes);
         this.scheduleFrame();
+    }
+    /**
+     * Run a one-file app in a real Faceclaw window, with the phone's own
+     * session code between its page and the glasses. A second app replaces
+     * the first, as installing a file with the same title does on the phone.
+     */
+    async openOneFileApp(html, page) {
+        this.oneFileSession?.close();
+        const app = (0, single_file_1.parseSingleFileApp)(html);
+        const manifest = (0, ehpk_1.parseManifest)(JSON.stringify({
+            package_id: app.packageId, name: app.title, version: app.version, entrypoint: ONE_FILE_ENTRYPOINT, permissions: app.rawPermissions,
+        }));
+        const session = new session_1.EvenHubSession(manifest, "", (message) => this.options.note(message), "");
+        this.oneFileSession = session;
+        session.attachWebView({ evaluateJs: page.evaluateJs, destroy: page.destroy });
+        await this.launchInProcessApp(ONE_FILE_WINDOW_ID, `window:${ONE_FILE_WINDOW_ID}`, (options) => (0, evenhub_window_1.createEvenHubWindow)(ONE_FILE_WINDOW_ID, ONE_FILE_WINDOW_ID, session, options, page.showOnPhone, () => this.requestShellRender(), () => false));
+        this.options.note(`opened ${app.title} in a Faceclaw window`);
+        return {
+            call: (name, argsJson, id) => { if (!session.isClosed())
+                session.handleBridgeCall(name, argsJson, id); },
+            loaded: () => session.webViewLoaded(),
+            close: () => session.close(),
+            title: app.title,
+        };
     }
     /** Open a built-in app by its id, as choosing it in the launcher does. */
     launch(id) {
@@ -96567,6 +96631,7 @@ var host = null;
 var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
+var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
 var size = SIZES[0];
@@ -97091,7 +97156,34 @@ function openFaceclaw() {
   note("showing Faceclaw itself");
   requestPaint();
 }
+// Run the loaded app in a real Faceclaw window. Its page goes in the same frame, with the scripts the phone's web view injects.
+function openAppInFaceclaw() {
+  if (!appHtml) { note(FACECLAW_NO_APP); return; }
+  openFaceclaw();
+  if (!faceclaw) return;
+  var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+  el("faceclawMode").setAttribute("aria-current", "false");
+  el("faceclawApp").setAttribute("aria-current", "true");
+  faceclawLink = null;
+  phone.onload = function () { if (faceclawLink) faceclawLink.loaded(); };
+  var prelude = "<script>" + (frameWorld(worldSettings()) + module.appPageScript()).replace(/<\/script/gi, "<\\/script") + "<\/script>";
+  var head = /<head\b[^>]*>/i.exec(appHtml);
+  var at = head ? head.index + head[0].length : 0;
+  var page = appHtml.slice(0, at) + prelude + appHtml.slice(at);
+  faceclaw.openOneFileApp(appHtml, {
+    evaluateJs: function (js) { if (phone.contentWindow) phone.contentWindow.postMessage({ faceclawSim: "eval", js: js }, "*"); },
+    destroy: function () { phone.srcdoc = ""; faceclawLink = null; note("the app's page was closed"); },
+    showOnPhone: function () { note("the app's page was brought up on the phone"); document.querySelector('[data-tab="phone"]').click(); }
+  }).then(function (link) {
+    faceclawLink = link;
+    el("appTitle").textContent = link.title + " in " + FACECLAW_TITLE;
+    phone.srcdoc = page;
+  }).catch(function (error) { note("could not open the app in Faceclaw: " + error.message); });
+}
 function startApp(html) {
+  if (faceclawLink) faceclawLink.close();
+  phone.onload = null;
+  el("faceclawApp").setAttribute("aria-current", "false");
   faceclawOn = false;
   el("faceclawMode").setAttribute("aria-current", "false");
   appHtml = html;
@@ -97378,6 +97470,8 @@ function playBuzz(steps) {
 function onFrameMessage(event) {
   var message = event.data;
   if (!message || !message.faceclawSim || event.source !== phone.contentWindow) return;
+  // An app running inside Faceclaw talks to the phone's own session code, not to this page's stand-ins.
+  if (message.faceclawSim === "call") { if (faceclawLink) faceclawLink.call(message.name, message.args, message.id); return; }
   debug("from app", message);
   var reply = function (value) { if (message.id) toFrame({ kind: "reply", id: message.id, value: value }); };
   if (message.kind === "sdk") {
@@ -97570,7 +97664,8 @@ function init() {
   el("worldNow").onclick = function () { el("worldTime").value = ""; sendWorld(""); };
   el("worldZone").onchange = function () { sendWorld(el("worldTime").value || undefined); };
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
-  el("faceclawMode").onclick = openFaceclaw;
+  el("faceclawMode").onclick = function () { el("faceclawApp").setAttribute("aria-current", "false"); openFaceclaw(); };
+  el("faceclawApp").onclick = openAppInFaceclaw;
   el("capScript").value = CAPTION.script;
   el("capState").textContent = CAPTION_STATE.off;
   el("capPlay").onclick = playCaptions;

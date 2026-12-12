@@ -15,11 +15,70 @@ import { acceptInput } from "../../../app/ui/input-monitor";
 import { noopLayerActions, type LayerActions } from "../../../app/ui/layers";
 import type { ShellWindow } from "../../../app/ui/shell/shell";
 import { ALL_APPS } from "../../../app/apps/all-apps";
+import { EvenHubSession, EVENHUB_BRIDGE_INJECT_SCRIPT, buildFaceclawExtensionsScript } from "../../../app/apps/evenhub/session";
+import { createEvenHubWindow } from "../../../app/apps/evenhub/evenhub-window";
+import { parseManifest } from "../../../app/apps/evenhub/ehpk";
+import { parseSingleFileApp } from "../../../app/apps/evenhub/sdk/single-file";
+import { FACECLAW_SDK_SCRIPT } from "../../../app/apps/evenhub/sdk/shim";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
 import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
 
 /** Frames reach the page at most this often. */
 const FRAME_INTERVAL_MS = 33;
+
+/** What a one-file app's page reports as the host's version (webview.ts sends "Faceclaw/" and the app's). */
+const SIM_HOST_VERSION = "Faceclaw/simulator";
+/** The one-file app's window and launcher ids in the simulator. Only one runs at a time. */
+const ONE_FILE_WINDOW_ID = "evenhub:app:simulator";
+const ONE_FILE_ENTRYPOINT = "index.html";
+/** Marks messages between the simulator page and the app's frame. Keep in sync with SIM_TRANSPORT_SCRIPT. */
+export const SIM_MESSAGE_KEY = "faceclawSim";
+
+/**
+ * The page side of the bridge, in place of the phone web view's message
+ * port (webview.ts ANDROID_EVENHUB_TRANSPORT_SCRIPT): calls go to the
+ * simulator page as messages, and script the host wants run arrives the
+ * same way.
+ */
+const SIM_TRANSPORT_SCRIPT = `
+(function () {
+  if (window.__faceclawEvenHub) return;
+  window.__faceclawEvenHub = {
+    postMessage: function (name, args, id) { parent.postMessage({ faceclawSim: "call", name: String(name), args: String(args), id: id }, "*"); },
+    wakeTimers: function () {}
+  };
+  window.addEventListener("message", function (event) {
+    var message = event.data;
+    if (!message || message.faceclawSim !== "eval") return;
+    try { (0, eval)(message.js); } catch (error) { console.error(error); }
+  });
+})();
+`;
+
+/** Everything a one-file app's page gets before its own scripts, as the phone's web view injects it. */
+export function appPageScript(): string {
+  return SIM_TRANSPORT_SCRIPT + EVENHUB_BRIDGE_INJECT_SCRIPT + buildFaceclawExtensionsScript(SIM_HOST_VERSION) + FACECLAW_SDK_SCRIPT;
+}
+
+/** The frame the simulator page runs a one-file app in. */
+export type SimAppPage = {
+  /** Run script in the app's page. */
+  evaluateJs: (js: string) => void;
+  /** The app closed: empty the frame. */
+  destroy: () => void;
+  /** The app asked for its page to be put in front of the wearer. */
+  showOnPhone: () => void;
+};
+
+/** The simulator page's handle on a running one-file app. */
+export type SimAppLink = {
+  /** A call from the app's page (the three arguments of window.__faceclawEvenHub.postMessage). */
+  call: (name: string, argsJson: string, id: number) => void;
+  /** The app's page finished loading. */
+  loaded: () => void;
+  close: () => void;
+  title: string;
+};
 
 type Surface = { image: GrayImage | null; visible: boolean; rect: { x: number; y: number; width: number; height: number } };
 
@@ -38,6 +97,7 @@ export class SimController {
   private readonly inProcessApps = new Map<string, InProcessWindow>();
   private shellPlanes: Plane[] = [];
   private frameTimer: ReturnType<typeof setTimeout> | null = null;
+  private oneFileSession: EvenHubSession | null = null;
   private inputQueue: Promise<void> = Promise.resolve();
   private readonly actions: LayerActions = {
     ...noopLayerActions,
@@ -130,6 +190,31 @@ export class SimController {
     if (!surface) return;
     surface.image = flattenPlanes(planes);
     this.scheduleFrame();
+  }
+
+  /**
+   * Run a one-file app in a real Faceclaw window, with the phone's own
+   * session code between its page and the glasses. A second app replaces
+   * the first, as installing a file with the same title does on the phone.
+   */
+  async openOneFileApp(html: string, page: SimAppPage): Promise<SimAppLink> {
+    this.oneFileSession?.close();
+    const app = parseSingleFileApp(html);
+    const manifest = parseManifest(JSON.stringify({
+      package_id: app.packageId, name: app.title, version: app.version, entrypoint: ONE_FILE_ENTRYPOINT, permissions: app.rawPermissions,
+    }));
+    const session = new EvenHubSession(manifest, "", (message) => this.options.note(message), "");
+    this.oneFileSession = session;
+    session.attachWebView({ evaluateJs: page.evaluateJs, destroy: page.destroy });
+    await this.launchInProcessApp(ONE_FILE_WINDOW_ID, `window:${ONE_FILE_WINDOW_ID}`, (options) =>
+      createEvenHubWindow(ONE_FILE_WINDOW_ID, ONE_FILE_WINDOW_ID, session, options, page.showOnPhone, () => this.requestShellRender(), () => false));
+    this.options.note(`opened ${app.title} in a Faceclaw window`);
+    return {
+      call: (name, argsJson, id) => { if (!session.isClosed()) session.handleBridgeCall(name, argsJson, id); },
+      loaded: () => session.webViewLoaded(),
+      close: () => session.close(),
+      title: app.title,
+    };
   }
 
   /** Open a built-in app by its id, as choosing it in the launcher does. */
