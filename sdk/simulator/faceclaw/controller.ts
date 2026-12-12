@@ -51,9 +51,24 @@ export const SIM_MESSAGE_KEY = "faceclawSim";
 const SIM_TRANSPORT_SCRIPT = `
 (function () {
   if (window.__faceclawEvenHub) return;
+  // The bridge script that follows replaces the page's timers with queues that only run when the host calls
+  // window.__fcTick() (session.ts). On the phone the native host does that; here the page's real timers do,
+  // kept from before they are replaced. __fcTick answers how long until it next has work, or -1 for none.
+  var realSetTimeout = window.setTimeout.bind(window);
+  var realClearTimeout = window.clearTimeout.bind(window);
+  var pumpTimer = null;
+  function pump() {
+    pumpTimer = null;
+    if (!window.__fcTick) return;
+    var next = window.__fcTick();
+    if (next >= 0) pumpTimer = realSetTimeout(pump, next);
+  }
   window.__faceclawEvenHub = {
     postMessage: function (name, args, id) { parent.postMessage({ faceclawSim: "call", name: String(name), args: String(args), id: id }, "*"); },
-    wakeTimers: function () {}
+    wakeTimers: function () {
+      if (pumpTimer !== null) realClearTimeout(pumpTimer);
+      pumpTimer = realSetTimeout(pump, 0);
+    }
   };
   window.addEventListener("message", function (event) {
     var message = event.data;
