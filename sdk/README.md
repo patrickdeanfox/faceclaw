@@ -90,6 +90,7 @@ It is not a second implementation. The page holds the phone app's own code, comp
 | Assistant | The app's log, its state, the text screenshot, and a button for each tool the app registered |
 | Microphone | The Microphone tab feeds `sdk.mic` a test tone, a sound file, this computer's microphone or silence, at 16,000 samples a second. Audio stops while the app is hidden, as on the phone. An app without a microphone permission is refused. The size of each piece of audio is a guess |
 | Captions | The Captions tab plays a typed conversation to `sdk.captions`, a word at a time, with the wearer's lines louder. The lines and the speaker guess come from the phone's own caption code. A switch stands in for a phone with no speech engine. No sound is involved |
+| Faceclaw itself | "Faceclaw itself" in the side menu shows the phone app's own launcher, window frame, app switcher and built-in apps, compiled from the same files the phone runs. The input buttons drive it. Phone-only parts are replaced by stand-ins in `sdk/simulator/faceclaw/native/` and `platform.js`: settings are kept in this browser, icons and text are drawn by the browser. Apps that run in a worker (the games, Terminal, Navigate and others) do not open yet, and apps that read the phone (Files, Health) open with errors. A one-file app does not yet run inside this shell; that is the next step |
 | Clock and network | The Clock and network tab sets the time the app sees (it keeps running from there), the phone's time zone and language, an offline switch and a delay on every request. They reach the app's `Date`, its date and number formatting, `navigator.language`, `navigator.onLine`, `fetch`, `XMLHttpRequest` and `WebSocket`. Limits: a date written as text without a zone, and `toString`, still use the computer's zone |
 | Not simulated | Opening other apps, the home-board card, the network rule a one-file app runs under, and anything the firmware does |
 
@@ -97,7 +98,7 @@ An app's own requests leave from a sandboxed frame, so in the simulator they onl
 
 `sdk/examples/probe.html` prints every event the SDK sends it, which makes it the quickest way to try a control here or a gesture on the glasses.
 
-The page is built from `sdk/simulator/template.html` and `platform.js`: after changing those, an example, or any file under `app/` that it compiles in, run `node scripts/build-sdk-simulator.mjs`. A test fails while the built page is stale.
+The page is built from `sdk/simulator/template.html`, `platform.js` and `sdk/simulator/faceclaw/`: after changing those, an example, or any file under `app/` that it compiles in, run `node scripts/build-sdk-simulator.mjs`. A test fails while the built page is stale.
 
 ## Examples
 

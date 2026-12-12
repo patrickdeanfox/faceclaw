@@ -1,0 +1,231 @@
+/**
+ * The simulator's host for Faceclaw's own shell, launcher and windows: what
+ * app/g2/dashboard-controller.ts is on Android and ios-preview-controller.ts
+ * on iPhone, with no glasses, no Bluetooth and no native compositor. Windows
+ * and the shell paint with the phone's own code; this file only lays their
+ * pictures over each other and passes gestures in.
+ */
+import { shell } from "../../../app/ui/shell/shell";
+import { createLauncherWindow, LAUNCHER_SURFACE_ID } from "../../../app/apps/launcher/launcher-app";
+import { flattenPlanes, type Plane } from "../../../app/graphics/plane";
+import { GrayImage, G2_LENS_WIDTH, G2_LENS_HEIGHT } from "../../../app/graphics/image";
+import { appViewportRect } from "../../../app/ui/shell/geometry";
+import { makeInputEvent, type InputEventPayload, type InputSource } from "../../../app/ui/gestures";
+import { acceptInput } from "../../../app/ui/input-monitor";
+import { noopLayerActions, type LayerActions } from "../../../app/ui/layers";
+import type { ShellWindow } from "../../../app/ui/shell/shell";
+import { ALL_APPS } from "../../../app/apps/all-apps";
+import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
+import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
+
+/** Frames reach the page at most this often. */
+const FRAME_INTERVAL_MS = 33;
+
+type Surface = { image: GrayImage | null; visible: boolean; rect: { x: number; y: number; width: number; height: number } };
+
+export type SimControllerOptions = {
+  /** The built-in apps to offer in the launcher. */
+  apps: readonly AppDefinition[];
+  /** The composited display: one gray byte per pixel, row by row. */
+  onFrame: (pixels: Uint8Array, width: number, height: number) => void;
+  onError: (message: string) => void;
+  /** A line for the simulator's event list. */
+  note: (text: string) => void;
+};
+
+export class SimController {
+  private readonly surfaces = new Map<string, Surface>();
+  private readonly inProcessApps = new Map<string, InProcessWindow>();
+  private shellPlanes: Plane[] = [];
+  private frameTimer: ReturnType<typeof setTimeout> | null = null;
+  private inputQueue: Promise<void> = Promise.resolve();
+  private readonly actions: LayerActions = {
+    ...noopLayerActions,
+    requestRender: () => this.requestShellRender(),
+  };
+
+  constructor(private readonly options: SimControllerOptions) {
+    shell.configure({
+      actions: this.actions,
+      voiceInputEnabled: false,
+      getScreenTimeoutMs: () => null,
+      requestShellRender: () => this.requestShellRender(),
+      onWindowsChanged: () => this.requestShellRender(),
+      onSwitcherBarHeightChanged: () => {
+        this.relayout();
+        shell.foregroundWindow()?.requestRender();
+        this.requestShellRender();
+      },
+      onScreenStateChanged: () => this.requestShellRender(),
+    });
+    const launcher = createLauncherWindow({
+      actions: this.actions,
+      apps: () => options.apps
+        .filter((app) => app.showInLauncher !== false && app.isSupported?.() !== false)
+        .map((app) => ({ appId: app.appId, label: app.title, icon: app.icon, renderIcon: app.renderIcon })),
+      launchApp: (id) => this.launchApp(id),
+      uninstallApp: () => {},
+      submitFrame: (planes) => this.submit(LAUNCHER_SURFACE_ID, planes),
+      setSurfaceVisible: (visible) => this.setSurfaceVisible(LAUNCHER_SURFACE_ID, visible),
+    });
+    this.configureWindow(launcher);
+    shell.registerWindow(launcher);
+    shell.wake("window");
+    shell.focusWindow(launcher.windowId);
+    this.relayout();
+    launcher.requestRender();
+    this.requestShellRender();
+  }
+
+  /** A gesture by its input-event type ("click", "scroll-up", ...) and the device it came from. */
+  gesture(type: string, source: InputSource = "ring"): void {
+    this.inputQueue = this.inputQueue.then(async () => {
+      const event = makeInputEvent({ type, source } as InputEventPayload);
+      if (!acceptInput(event)) return;
+      await shell.receiveInput(event);
+      this.requestShellRender();
+      this.options.note(`${type}: ${shell.describeInputTarget()}`);
+    }).catch((error) => this.fail(error));
+  }
+
+  /** The windows open now, front first as the shell lists them. */
+  windows(): { id: string; title: string; foreground: boolean }[] {
+    const front = shell.foregroundWindow()?.windowId;
+    return shell.getWindows().map((window) => ({ id: window.windowId, title: window.title, foreground: window.windowId === front }));
+  }
+
+  /** Each window's picture as the simulator holds it, for the page's state view. */
+  surfaceStates(): { id: string; visible: boolean; painted: boolean; rect: Surface["rect"] }[] {
+    return [...this.surfaces].map(([id, surface]) => ({ id, visible: surface.visible, painted: surface.image !== null, rect: surface.rect }));
+  }
+
+  private fail(error: unknown): void {
+    this.options.onError(error instanceof Error ? error.stack ?? error.message : String(error));
+  }
+
+  // ---- windows ----
+
+  private configureWindow(window: ShellWindow): void {
+    const rect = appViewportRect(window.heightMode, window.appId);
+    // As on the phones: a window's picture shows while it is the one in front.
+    const visible = shell.foregroundWindow()?.windowId === window.windowId;
+    const surface = this.surfaces.get(window.surfaceId);
+    if (surface) { surface.rect = rect; surface.visible = visible; }
+    else this.surfaces.set(window.surfaceId, { image: null, visible, rect });
+  }
+
+  private relayout(): void {
+    for (const window of shell.getWindows()) this.configureWindow(window);
+    this.scheduleFrame();
+  }
+
+  private setSurfaceVisible(id: string, visible: boolean): void {
+    const surface = this.surfaces.get(id);
+    if (surface) surface.visible = visible;
+    this.scheduleFrame();
+  }
+
+  private async submit(id: string, planes: Plane[]): Promise<void> {
+    const surface = this.surfaces.get(id);
+    if (!surface) return;
+    surface.image = flattenPlanes(planes);
+    this.scheduleFrame();
+  }
+
+  /** Open a built-in app by its id, as choosing it in the launcher does. */
+  launch(id: string): Promise<void> {
+    return this.launchApp(id);
+  }
+
+  private async launchApp(id: string): Promise<void> {
+    const app = this.options.apps.find((candidate) => candidate.appId === id);
+    if (!app) { this.options.note(`no app "${id}" in the simulator`); return; }
+    try {
+      await app.launch(this.appContext(app));
+      this.options.note(`launched ${id}`);
+    } catch (error) { this.fail(error); }
+  }
+
+  private appContext(app: AppDefinition): AppContext {
+    return {
+      appId: app.appId, apps: this.options.apps, actions: this.actions,
+      launchApp: (id) => this.launchApp(id), uninstallApp: async () => {},
+      launchInProcessApp: (id, surface, create) => this.launchInProcessApp(id, surface, create),
+      openInProcessAppInBackground: (id, surface, create) => this.openInProcessApp(id, surface, create, false),
+      ensureWorkerHost: () => { throw new Error(`${app.appId} runs in a worker, which the simulator does not have yet`); },
+      submitWindowFrame: (id, planes) => this.submit(id, planes),
+      setWindowSurfaceVisible: (id, visible) => this.setSurfaceVisible(id, visible),
+      requestShellRender: () => this.requestShellRender(), appendLog: (message) => this.options.note(message),
+      setTextEditorHost: () => {},
+    };
+  }
+
+  private async launchInProcessApp(windowId: string, surfaceId: string, create: (options: InProcessAppOptions) => InProcessWindow): Promise<void> {
+    const { window } = this.openInProcessApp(windowId, surfaceId, create, true);
+    window.requestRender();
+    this.requestShellRender();
+  }
+
+  private openInProcessApp(windowId: string, surfaceId: string, create: (options: InProcessAppOptions) => InProcessWindow,
+    focus: boolean): { window: InProcessWindow; opened: boolean } {
+    const existing = this.inProcessApps.get(windowId);
+    if (existing) {
+      if (focus) shell.focusWindow(windowId);
+      return { window: existing, opened: false };
+    }
+    const app = create({
+      actions: this.actions,
+      submitFrame: (planes) => this.submit(surfaceId, planes),
+      setSurfaceVisible: (visible) => this.setSurfaceVisible(surfaceId, visible),
+      removeSurface: () => { this.surfaces.delete(surfaceId); this.scheduleFrame(); },
+      reconfigureSurface: () => {
+        const window = shell.getWindows().find((candidate) => candidate.windowId === windowId);
+        if (window) this.configureWindow(window);
+        this.requestShellRender();
+      },
+      onClosed: () => { this.inProcessApps.delete(windowId); },
+    });
+    this.inProcessApps.set(windowId, app);
+    this.configureWindow(app.window);
+    shell.registerWindow(app.window);
+    if (focus) shell.focusWindow(windowId);
+    this.relayout();
+    return { window: app, opened: true };
+  }
+
+  // ---- the picture ----
+
+  private requestShellRender(): void {
+    try {
+      this.shellPlanes = shell.paintSurface();
+    } catch (error) { this.fail(error); }
+    this.scheduleFrame();
+  }
+
+  private scheduleFrame(): void {
+    if (this.frameTimer !== null) return;
+    this.frameTimer = setTimeout(() => {
+      this.frameTimer = null;
+      try {
+        const frame = this.composite();
+        this.options.onFrame(frame.pixels, frame.width, frame.height);
+      } catch (error) { this.fail(error); }
+    }, FRAME_INTERVAL_MS);
+  }
+
+  /** Windows first, each in its place, then the shell's chrome over them (0 in the chrome is see-through). */
+  private composite(): GrayImage {
+    const screen = new GrayImage(G2_LENS_WIDTH, G2_LENS_HEIGHT, 0);
+    if (!shell.isScreenOn()) return screen;
+    for (const surface of this.surfaces.values()) {
+      if (surface.visible && surface.image) screen.bitBlt(surface.image, surface.rect.x, surface.rect.y);
+    }
+    screen.bitBlt(flattenPlanes(this.shellPlanes, { width: G2_LENS_WIDTH, height: G2_LENS_HEIGHT }), 0, 0, { transparentZero: true });
+    return screen;
+  }
+}
+
+/** The built-in apps the simulator offers. */
+export function simApps(): readonly AppDefinition[] {
+  return ALL_APPS;
+}

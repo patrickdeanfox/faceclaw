@@ -1,0 +1,91 @@
+// Compiles TypeScript modules of the phone app, and everything they import,
+// into one browser script that defines a loader function. Used by the
+// simulator builds. Each module keeps its own scope.
+//
+// A module is replaced when a stand-in exists for it: a file with the same
+// name in `standInDir` for anything under `standInFor`, or an entry of the
+// page's SIM_PLATFORM object (sdk/simulator/platform.js) by repo path or
+// package name.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join, relative, resolve } from "node:path";
+
+const require = createRequire(import.meta.url);
+/** Import prefix the app's tsconfig maps to app/. Keep in sync with tsconfig.json "paths". */
+const APP_ALIAS = "~/";
+const APP_DIR = "app";
+
+/** The repo path a relative or aliased import names, or null for a package. */
+function resolveImport(root, fromFile, name) {
+  const base = name.startsWith(APP_ALIAS) ? join(root, APP_DIR, name.slice(APP_ALIAS.length))
+    : name.startsWith(".") ? resolve(dirname(fromFile), name) : null;
+  if (!base) return null;
+  for (const candidate of [`${base}.ts`, join(base, "index.ts")]) {
+    if (existsSync(candidate) && statSync(candidate).isFile()) return relative(root, candidate).split("\\").join("/");
+  }
+  throw new Error(`${relative(root, fromFile)} imports ${name}, which is not a .ts file`);
+}
+
+/**
+ * @param {{ root: string, entries: string[], loaderName: string, platformIds: string[],
+ *   standInDir: string, standInFor: string, platformGlobal: object, packages: Record<string, string> }} options
+ *   `packages` maps a package name to its CommonJS file in the repo, for packages that run in a browser as they are.
+ *   `platformGlobalFor` (optional) gives named modules their own platform object in place of `platformGlobal`.
+ * @returns {{ script: string, modules: string[], standIns: string[] }}
+ */
+export function bundleModules(options) {
+  const ts = require("typescript");
+  const { root, entries, loaderName, platformIds, standInDir, standInFor, platformGlobal, packages, platformGlobalFor = {} } = options;
+  const modules = new Map();
+  const standIns = new Set();
+  /** The file that provides a module: its stand-in if there is one. */
+  const sourceOf = (id) => {
+    const standIn = join(standInDir, basename(id));
+    if (id.startsWith(standInFor) && existsSync(join(root, standIn))) { standIns.add(id); return standIn; }
+    return id;
+  };
+  const queue = [...entries];
+  while (queue.length) {
+    const id = queue.shift();
+    if (modules.has(id)) continue;
+    const file = join(root, sourceOf(id));
+    const source = readFileSync(file, "utf8");
+    const code = file.endsWith(".ts") ? ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText : source;
+    const imports = {};
+    for (const match of code.matchAll(/\brequire\("([^"]+)"\)/g)) {
+      const name = match[1];
+      // A package's sub-paths ("@nativescript/core/http") get the package's own stand-in.
+      const platformPackage = platformIds.find((id) => name.startsWith(`${id}/`));
+      const target = packages[name] ?? platformPackage ?? resolveImport(root, file, name) ?? name;
+      if (target === name && !platformIds.includes(name)) throw new Error(`${id} imports the package ${name}, which the simulator has no stand-in for`);
+      imports[name] = target;
+      if (!platformIds.includes(target)) queue.push(target);
+    }
+    modules.set(id, { code, imports });
+  }
+  const ids = [...modules.keys()].sort();
+  const parts = ids.map((id) => {
+    const { code, imports } = modules.get(id);
+    return `${JSON.stringify(id)}: { imports: ${JSON.stringify(imports)}, run: function (exports, require, global, module) {\n${code}\n} }`;
+  });
+  const script = `var ${loaderName} = (function () {
+  var modules = {\n${parts.join(",\n")}\n  };
+  var loaded = {};
+  // What phone code reads from the platform's global object.
+  var platformGlobal = ${JSON.stringify(platformGlobal)};
+  var platformGlobalFor = ${JSON.stringify(platformGlobalFor)};
+  function load(id) {
+    if (SIM_PLATFORM.hasOwnProperty(id)) return SIM_PLATFORM[id];
+    if (loaded.hasOwnProperty(id)) return loaded[id].exports;
+    var module = modules[id];
+    if (!module) throw new Error("simulator bundle has no module " + id);
+    var record = loaded[id] = { exports: {} };
+    module.run(record.exports, function (name) { return load(module.imports[name]); }, platformGlobalFor[id] || platformGlobal, record);
+    return record.exports;
+  }
+  return load;
+})();`;
+  return { script, modules: ids, standIns: [...standIns].sort() };
+}

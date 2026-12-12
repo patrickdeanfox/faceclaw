@@ -14,6 +14,8 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { bundleFaceclaw, faceclawFontsScript } from "./build-faceclaw-simulator.mjs";
+
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SHIM_SOURCE = join(root, "app/apps/evenhub/sdk/shim.ts");
@@ -124,9 +126,12 @@ export function buildSimulator() {
   const inScript = (text) => text.replace(/<\/script/gi, "<\\/script");
   const bundle = [
     `var SIM_FONT_BASE64 = "${readFileSync(FONT).toString("base64")}";`,
+    faceclawFontsScript(),
     readFileSync(TTF_METRICS, "utf8").replace(/^export /gm, ""),
     readFileSync(PLATFORM, "utf8"),
     bundlePhoneModules(),
+    // Faceclaw's own shell and apps, for "Faceclaw itself"; nothing in it runs until that is opened.
+    bundleFaceclaw().script,
   ].join("\n");
   // The example apps, so the page can load them when opened straight from a file.
   const examples = {};

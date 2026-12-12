@@ -165,6 +165,12 @@
       <nav class="nav" id="examples" aria-label="Example apps"></nav>
     </div>
     <div>
+      <div class="group-label">Faceclaw</div>
+      <nav class="nav" aria-label="Faceclaw">
+        <button id="faceclawMode" aria-current="false" title="Faceclaw's own launcher, window frame and built-in apps, running from the phone app's code">Faceclaw itself</button>
+      </nav>
+    </div>
+    <div>
       <div class="group-label">Your app</div>
       <div class="nav">
         <label for="file">Open an .html file…</label>
@@ -545,6 +551,10 @@ var CAPTION = { wordMs: 220, gapMs: 900, levelMs: 50, levels: { wearer: 0.75, ot
   script: "other: Did you see the launch last night?\nwearer: I missed it. How tall is that rocket?\nother: I think it is about a hundred and twenty meters.\nwearer: That sounds right.",
   refusal: "this phone has no speech engine set up" };
 var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is reading captions.", playing: "Playing the conversation.", deaf: "Played to nobody: the app has not started captions." };
+// "Faceclaw itself": the phone app's shell, launcher and built-in apps (sdk/simulator/faceclaw/controller.ts).
+var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
+var FACECLAW_TITLE = "Faceclaw";
+var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -582,6 +592,9 @@ var appName = "";
 var appFile = null;         // the File the wearer opened, read again on reload
 var exampleName = "";
 var host = null;
+var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
+var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
+var faceclawFrame = null;     // its newest picture: { pixels, width, height }
 var phone = null;
 var screen2d = null;
 var size = SIZES[0];
@@ -719,7 +732,7 @@ function showStatus() {
 function showCaption() {
   var box = el("caption");
   box.textContent = "";
-  [DISPLAY.width + " x " + DISPLAY.height + " display", size.width + " x " + size.height + " app window", DISPLAY_LEVELS + " levels",
+  [DISPLAY.width + " x " + DISPLAY.height + " display", faceclawOn ? FACECLAW_CAPTION : size.width + " x " + size.height + " app window", DISPLAY_LEVELS + " levels",
     "link " + linkDelay() + " ms"].forEach(function (text) { box.appendChild(make("span", "", text)); });
 }
 function showDeviceSummary() {
@@ -760,6 +773,11 @@ function paintNotice(image) {
 function composeDisplay() {
   var display = new imageModule.GrayImage(DISPLAY.width, DISPLAY.height, 0);
   if (!el("screenOn").checked) return display;
+  if (faceclawOn) {
+    if (faceclawFrame) display.pixels.set(faceclawFrame.pixels.subarray(0, display.pixels.length));
+    paintNotice(display);
+    return display.withDrawsBaked();
+  }
   if (host && !appClosed && el("inFront").checked) {
     var windowImage = host.paint({ width: size.width, height: size.height }).withDrawsBaked();
     for (var y = 0; y < size.height; y++) {
@@ -1077,7 +1095,33 @@ function showTools(list) {
     box.appendChild(button);
   });
 }
+// ---- Faceclaw itself ----
+// Show the phone app's own shell on the display. The controller is made on first use and kept, so its open windows survive a look at an app.
+function openFaceclaw() {
+  if (host && !appClosed) closeApp("Faceclaw itself was opened");
+  faceclawOn = true;
+  exampleName = "";
+  el("appTitle").textContent = FACECLAW_TITLE;
+  el("faceclawMode").setAttribute("aria-current", "true");
+  document.querySelectorAll("#examples button").forEach(function (button) { button.setAttribute("aria-current", "false"); });
+  if (!faceclaw) {
+    try {
+      var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+      faceclaw = new module.SimController({
+        apps: module.simApps(),
+        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) requestPaint(); },
+        onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
+        note: note
+      });
+    } catch (error) { note("Faceclaw could not start: " + error.message); }
+  }
+  showCaption();
+  note("showing Faceclaw itself");
+  requestPaint();
+}
 function startApp(html) {
+  faceclawOn = false;
+  el("faceclawMode").setAttribute("aria-current", "false");
   appHtml = html;
   appName = manifestTitle(appHtml);
   appClosed = false;
@@ -1394,6 +1438,7 @@ function onFrameMessage(event) {
 
 // ---- input ----
 function gesture(type, source) {
+  if (faceclawOn) { faceclaw.gesture(type, source); return; }
   if (!host || appClosed) return;
   if (!appVisible()) { note("ignored " + type + ": the app is not on the display"); return; }
   // As the app's window does (app/apps/evenhub/evenhub-window.ts): swipes stay swipes only for an app that asked.
@@ -1553,6 +1598,7 @@ function init() {
   el("worldNow").onclick = function () { el("worldTime").value = ""; sendWorld(""); };
   el("worldZone").onchange = function () { sendWorld(el("worldTime").value || undefined); };
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
+  el("faceclawMode").onclick = openFaceclaw;
   el("capScript").value = CAPTION.script;
   el("capState").textContent = CAPTION_STATE.off;
   el("capPlay").onclick = playCaptions;

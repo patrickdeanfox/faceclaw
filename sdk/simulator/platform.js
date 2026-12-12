@@ -3,10 +3,14 @@
 // (app/native/font-renderer.ts). Everything above these (the SDK host, the
 // drawing code, text layout) is the phone's own code, compiled into the page
 // by scripts/build-sdk-simulator.mjs. This file is inlined there; it sees
-// parseTtfMetrics (scripts/sdk-sim/ttf-metrics.mjs) and SIM_FONT_BASE64.
+// parseTtfMetrics (scripts/sdk-sim/ttf-metrics.mjs) and SIM_FONT_BASE64, and
+// SIM_EXTRA_FONTS when the page also runs Faceclaw's own shell
+// (scripts/build-faceclaw-simulator.mjs).
 
 // ---- config ----
 var SIM_FONT = { path: "Roboto-Regular.ttf", family: "Roboto", cssFamily: "FaceclawSimRoboto", weight: 400 };
+// Each font's name in the browser is this plus its place in the list.
+var SIM_FONT_CSS_PREFIX = "FaceclawSimFont";
 // Room around a glyph while it is drawn, before trimming to its ink; in units of the font size.
 var GLYPH_PAD_EMS = 1;
 var GLYPH_CELL_HEADER_BYTES = 10;
@@ -14,8 +18,8 @@ var ALPHA_CHANNEL = 3;
 var RGBA_BYTES = 4;
 
 // ---- state ----
-var simFontBytes = null;
-var simFontMetrics = null;
+// The fonts the page holds, by file name: { path, family, style, cssFamily, weight, metrics }. SDK text uses the first.
+var simFonts = {};
 var glyphCanvas = null;
 var glyphContext = null;
 
@@ -26,7 +30,10 @@ function base64Bytes(text) {
   for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
-function cssFont(sizePx) { return sizePx + "px " + SIM_FONT.cssFamily; }
+function fileName(path) { return String(path).split("/").pop(); }
+// The font a path names; phone code asks by full path, the page knows fonts by file name.
+function simFont(path) { return simFonts.hasOwnProperty(fileName(path)) ? simFonts[fileName(path)] : null; }
+function cssFont(font, sizePx) { return sizePx + "px " + font.cssFamily; }
 function glyphSurface(sizePx) {
   var side = Math.ceil(sizePx * (1 + 2 * GLYPH_PAD_EMS)) + 2;
   if (!glyphCanvas) {
@@ -39,53 +46,66 @@ function glyphSurface(sizePx) {
   }
   return side;
 }
-function measureContext(sizePx) {
+function measureContext(font, sizePx) {
   glyphSurface(sizePx);
-  glyphContext.font = cssFont(sizePx);
+  glyphContext.font = cssFont(font, sizePx);
   glyphContext.textBaseline = "alphabetic";
   glyphContext.fontKerning = "normal";
   return glyphContext;
 }
 
-// Loads the font for both uses: its tables for metrics, and the browser's
+// Loads each font for both uses: its tables for metrics, and the browser's
 // rasterizer for glyph shapes. Ligatures are off, as on the phone, so one
 // character is always one glyph.
-function loadSimFont() {
-  simFontBytes = base64Bytes(SIM_FONT_BASE64);
-  simFontMetrics = parseTtfMetrics(simFontBytes);
-  var face = new FontFace(SIM_FONT.cssFamily, simFontBytes.buffer, { featureSettings: "'liga' off, 'clig' off" });
+function loadOneSimFont(font, base64) {
+  var bytes = base64Bytes(base64);
+  font.metrics = parseTtfMetrics(bytes);
+  simFonts[font.path] = font;
+  var face = new FontFace(font.cssFamily, bytes.buffer, { featureSettings: "'liga' off, 'clig' off" });
   return face.load().then(function (loaded) { document.fonts.add(loaded); return true; });
+}
+function loadSimFont() {
+  var jobs = [loadOneSimFont({ path: SIM_FONT.path, family: SIM_FONT.family, style: "", cssFamily: SIM_FONT.cssFamily, weight: SIM_FONT.weight }, SIM_FONT_BASE64)];
+  var extra = typeof SIM_EXTRA_FONTS === "undefined" ? [] : SIM_EXTRA_FONTS;
+  extra.forEach(function (font, index) {
+    jobs.push(loadOneSimFont({ path: font.path, family: font.family, style: font.style, cssFamily: SIM_FONT_CSS_PREFIX + index, weight: font.weight }, font.base64));
+  });
+  return Promise.all(jobs).then(function () { return true; });
 }
 
 // The same four calls as app/native/font-renderer.ts, answered by the browser.
 var simFontRenderer = {
-  canLoadFont: function (path) { return path === SIM_FONT.path; },
-  getFontName: function () { return SIM_FONT.family; },
+  canLoadFont: function (path) { return !!simFont(path); },
+  // "Family\nStyle", as the phone's renderer answers (app/native/font-files.ts fontFileDisplayName).
+  getFontName: function (path) { var font = simFont(path); return font ? font.family + "\n" + font.style : ""; },
   getFontMetrics: function (path, sizePx) {
-    if (path !== SIM_FONT.path || !simFontMetrics) return "";
-    return simFontMetrics.ascent(sizePx) + " " + simFontMetrics.descent(sizePx) + " 0";
+    var font = simFont(path);
+    if (!font) return "";
+    return font.metrics.ascent(sizePx) + " " + font.metrics.descent(sizePx) + " 0";
   },
   // Advances come from the font's own table, so they are exact; only the
   // kerning between the characters is the browser's.
   measureTextExact: function (path, text, sizePx) {
-    var context = measureContext(sizePx);
+    var font = simFont(path);
+    var context = measureContext(font, sizePx);
     var kerning = context.measureText(text).width;
     var total = 0;
     var points = Array.from(text);
     for (var i = 0; i < points.length; i++) {
       kerning -= context.measureText(points[i]).width;
-      total += simFontMetrics.advance(points[i].codePointAt(0), sizePx);
+      total += font.metrics.advance(points[i].codePointAt(0), sizePx);
     }
     return total + kerning;
   },
   // One character as the phone's glyph cell: advance (26.6), ink left from
   // the pen, ink top from the line top, width, height, then coverage bytes.
   renderGlyphCell: function (path, sizePx, codePoint) {
+    var font = simFont(path);
     var side = glyphSurface(sizePx);
-    var context = measureContext(sizePx);
+    var context = measureContext(font, sizePx);
     var pad = Math.ceil(sizePx * GLYPH_PAD_EMS);
     var penX = pad;
-    var baselineY = pad + simFontMetrics.ascent(sizePx);
+    var baselineY = pad + font.metrics.ascent(sizePx);
     var width = side * 2;
     context.clearRect(0, 0, width, side);
     context.fillStyle = "#fff";
@@ -105,7 +125,7 @@ var simFontRenderer = {
     var inkHeight = bottom < top ? 0 : bottom - top + 1;
     var cell = new Uint8Array(GLYPH_CELL_HEADER_BYTES + inkWidth * inkHeight);
     var view = new DataView(cell.buffer);
-    view.setUint16(0, Math.min(0xffff, simFontMetrics.advanceFixed(codePoint, sizePx)), true);
+    view.setUint16(0, Math.min(0xffff, font.metrics.advanceFixed(codePoint, sizePx)), true);
     if (!inkWidth) return cell;
     view.setInt16(2, left - penX, true);
     view.setInt16(4, top - pad, true);
@@ -125,10 +145,23 @@ var simFontRenderer = {
 var SIM_PLATFORM = {
   "@nativescript/core": { knownFolders: {}, File: {}, Folder: {}, path: {} },
   "app/native/font-renderer.ts": { fontRenderer: simFontRenderer },
+  // The installed-font list is the fonts built into the page; none can be added or removed here.
   "app/graphics/installed-fonts.ts": {
     listInstalledFonts: function () {
-      return [{ path: SIM_FONT.path, fileName: SIM_FONT.path, family: SIM_FONT.family, style: "", weightOrder: SIM_FONT.weight, monospace: false }];
-    }
+      return Object.keys(simFonts).map(function (name) {
+        var font = simFonts[name];
+        return { path: font.path, fileName: font.path, family: font.family, style: font.style, weightOrder: font.weight, monospace: false };
+      });
+    },
+    getInstalledFont: function (name) {
+      return SIM_PLATFORM["app/graphics/installed-fonts.ts"].listInstalledFonts().filter(function (font) { return font.fileName === name; })[0] || null;
+    },
+    installedFontsDir: function () { return ""; },
+    installedFontPath: function (name) { return name; },
+    isPreinstalledFont: function (name) { return simFonts.hasOwnProperty(name); },
+    ensurePreinstalledFonts: function () {},
+    installFontFile: function () { return null; },
+    isFontInstalled: function (path) { return !!simFont(path); }
   },
   // The stock firmware font is what a container with no font spec uses; SDK text always names a size, so it is never reached.
   "app/graphics/evenhub-font.ts": { EvenHubFont: { get: function () { throw new Error("the simulator has no stock firmware font"); } } }
