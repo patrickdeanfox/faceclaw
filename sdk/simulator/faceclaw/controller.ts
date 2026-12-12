@@ -22,7 +22,9 @@ import { parseSingleFileApp } from "../../../app/apps/evenhub/sdk/single-file";
 import { FACECLAW_SDK_SCRIPT } from "../../../app/apps/evenhub/sdk/shim";
 import type { EvenHubDeviceStatusSource } from "../../../app/apps/evenhub/device-status";
 
-export { simWorld } from "./world";
+import { voiceControlBridge } from "../../../app/native/voice-control";
+
+export { simWorld, simVoice } from "./world";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
 import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
 
@@ -104,9 +106,19 @@ export class SimController {
   private frameTimer: ReturnType<typeof setTimeout> | null = null;
   private oneFileSession: EvenHubSession | null = null;
   private inputQueue: Promise<void> = Promise.resolve();
+  /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
+  private readonly continuousClients = new Set<string>();
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     requestRender: () => this.requestShellRender(),
+    startContinuousVoiceCapture: (client) => {
+      this.continuousClients.add(client);
+      // The phone passes the glasses link and the engine's settings; the simulator's speech stand-in reads neither.
+      voiceControlBridge.startContinuousCapture({} as Parameters<typeof voiceControlBridge.startContinuousCapture>[0]);
+    },
+    stopContinuousVoiceCapture: (client) => {
+      if (this.continuousClients.delete(client) && this.continuousClients.size === 0) voiceControlBridge.stopContinuousCapture();
+    },
   };
 
   constructor(private readonly options: SimControllerOptions) {

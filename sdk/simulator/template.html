@@ -599,6 +599,8 @@ var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself"
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
 var faceclawDeviceListeners = [];   // told when the Glasses tab changes
+var faceclawVoice = null;      // where the Microphone and Captions tabs send sound and words in this mode (world.ts simVoice)
+var faceclawListens = false;   // Faceclaw's speech-to-text is running
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
@@ -1123,6 +1125,9 @@ function openFaceclaw() {
       module.simWorld.location = locationFixNow;
       module.simWorld.gravity = motionGravity;
       module.simWorld.heading = function () { return Number(el("heading").value); };
+      module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
+      module.simWorld.onVoiceWanted = faceclawVoiceWanted;
+      faceclawVoice = module.simVoice;
       module.simWorld.askModel = function (request) {
         note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
         return Promise.resolve(el("modelReply").value);
@@ -1326,7 +1331,16 @@ function sendMicFrame() {
     var value = Math.round(Math.max(-1, Math.min(1, samples[i])) * MIC.sampleMax);
     bytes.push(value & 0xff, (value >> 8) & 0xff);
   }
+  if (faceclawOn) { faceclawVoice.feedPcm(new Uint8Array(bytes)); return; }
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "audioEvent", jsonData: { audioPcm: bytes, direction: null, speakerRole: "unknown" } } } });
+}
+// Faceclaw's speech stand-in says what it wants: raw sound opens the Microphone tab's feed, speech-to-text arms the Captions tab.
+function faceclawVoiceWanted(wanted) {
+  if (!faceclawOn) return;
+  setMicOpen(wanted.raw, wanted.raw ? MIC_STATE.on : MIC_STATE.off);
+  if (wanted.transcript !== faceclawListens) note(wanted.transcript ? "Faceclaw is listening for speech" : "Faceclaw stopped listening for speech");
+  faceclawListens = wanted.transcript;
+  el("capState").textContent = faceclawListens ? CAPTION_STATE.on : CAPTION_STATE.off;
 }
 function setMicOpen(open, stateText) {
   if (micTimer !== null) clearInterval(micTimer);
@@ -1348,6 +1362,13 @@ function captionPhrases() {
 function stopCaptionPlay() { captionTimers.forEach(clearTimeout); captionTimers = []; }
 // One word of one phrase: its share of level readings, then the phrase so far.
 function sayCaptionWord(phrase, count) {
+  if (faceclawOn) {
+    // Inside Faceclaw the words and loudness go in at the speech engine's end, and the phone's own caption code makes the lines.
+    for (var reading = 0; reading < CAPTION.wordMs / CAPTION.levelMs; reading++) faceclawVoice.feedLevel(CAPTION.levels[phrase.speaker]);
+    var done = count === phrase.words.length;
+    faceclawVoice.feedTranscript({ text: phrase.words.slice(0, count).join(" "), isFinal: done, paragraphBreakAfter: done });
+    return;
+  }
   if (!captionSink) return;
   for (var i = 0; i < CAPTION.wordMs / CAPTION.levelMs; i++) captionTracker.level(CAPTION.levels[phrase.speaker]);
   var last = count === phrase.words.length;
@@ -1356,7 +1377,7 @@ function sayCaptionWord(phrase, count) {
 }
 function playCaptions() {
   stopCaptionPlay();
-  if (!captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
+  if (faceclawOn ? !faceclawListens : !captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
   var at = 0;
   captionPhrases().forEach(function (phrase) {
     phrase.words.forEach(function (word, index) {
@@ -1366,7 +1387,7 @@ function playCaptions() {
     at += CAPTION.gapMs;
   });
   el("capState").textContent = CAPTION_STATE.playing;
-  captionTimers.push(setTimeout(function () { el("capState").textContent = captionSink ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
+  captionTimers.push(setTimeout(function () { el("capState").textContent = (faceclawOn ? faceclawListens : captionSink) ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
   note("conversation playing");
 }
 function micControl(data) {

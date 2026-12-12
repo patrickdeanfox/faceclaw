@@ -20,7 +20,26 @@ export type SimWorld = {
   askModel: (request: { prompt: string; system: string; maxTokens: number }) => Promise<string>;
   /** A line for the simulator's event list. */
   note: (text: string) => void;
+  /** Whether this phone has a speech engine to turn sound into text. */
+  canTranscribe: () => boolean;
+  /** Told when Faceclaw starts or stops wanting the microphone's raw sound, or continuous speech-to-text. */
+  onVoiceWanted: (wanted: { raw: boolean; transcript: boolean }) => void;
 };
+
+/**
+ * The other direction: what the page hands to Faceclaw's speech stand-in
+ * (native/voice-control.ts), which fills these in when it loads.
+ */
+export type SimVoice = {
+  /** A piece of microphone sound: 16 kHz mono, signed 16-bit little-endian. */
+  feedPcm: (pcm: Uint8Array) => void;
+  /** A microphone level in [0,1], where there is no sound behind it (the Captions tab). */
+  feedLevel: (level: number) => void;
+  /** Words from the speech engine: the whole current phrase, replaced until final. */
+  feedTranscript: (event: { text: string; isFinal: boolean; paragraphBreakAfter?: boolean }) => void;
+};
+
+export const simVoice: SimVoice = { feedPcm: () => {}, feedLevel: () => {}, feedTranscript: () => {} };
 
 export const simWorld: SimWorld = {
   locationAllowed: () => false,
@@ -29,4 +48,6 @@ export const simWorld: SimWorld = {
   heading: () => 0,
   askModel: () => Promise.reject(new Error("the simulator has no model")),
   note: () => {},
+  canTranscribe: () => false,
+  onVoiceWanted: () => {},
 };

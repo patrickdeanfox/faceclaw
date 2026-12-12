@@ -63806,127 +63806,6 @@ function normalizeEvent(value) {
 }
 
 } },
-"app/native/capture-restart.ts": { imports: {}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.CaptureRestartBackoff = void 0;
-// A capture that ended by itself while someone still holds it is started again
-// after these delays (the last one repeats).
-const RESTART_BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
-// A capture that then ran this long had recovered: its next failure is a new one.
-const RESTART_STABLE_MS = 30000;
-/**
- * How long to wait before starting a mic capture again after it ended by
- * itself: the glasses refused or dropped the mic, the recognizer gave up. The
- * wait grows while the capture keeps failing, so a cause that will not go away
- * (the glasses in their case, a rejected API key) costs a try every half
- * minute rather than a busy loop, and one that passes (the display path
- * coming up after a reconnect) is over in a second or two.
- */
-class CaptureRestartBackoff {
-    constructor() {
-        this.attempt = 0;
-        this.startedAtMs = 0;
-    }
-    /** A capture was started at `nowMs`. */
-    started(nowMs) {
-        this.startedAtMs = nowMs;
-    }
-    /** The capture ended by itself at `nowMs`: the wait before the next start, in ms. */
-    nextDelay(nowMs) {
-        // Judged once per start: a retry that never got as far as starting must
-        // not count the last capture's long run again.
-        if (this.startedAtMs !== 0 && nowMs - this.startedAtMs >= RESTART_STABLE_MS)
-            this.attempt = 0;
-        this.startedAtMs = 0;
-        const delay = RESTART_BACKOFF_MS[Math.min(this.attempt, RESTART_BACKOFF_MS.length - 1)];
-        this.attempt += 1;
-        return delay;
-    }
-    /** The next failure is a new one: the holder let go, or there is a new session to capture from. */
-    reset() {
-        this.attempt = 0;
-    }
-}
-exports.CaptureRestartBackoff = CaptureRestartBackoff;
-
-} },
-"app/native/cloud-stt-provider.ts": { imports: {"./elevenlabs-stt":"app/native/elevenlabs-stt.ts","./openai-stt":"app/native/openai-stt.ts","./reconnecting-stt":"app/native/reconnecting-stt.ts","./soniox-stt":"app/native/soniox-stt.ts","./whisper-server-stt":"app/native/whisper-server-stt.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.createCloudSttClient = exports.usesCloudStt = exports.transcriptionKey = void 0;
-const elevenlabs_stt_1 = require("./elevenlabs-stt");
-const openai_stt_1 = require("./openai-stt");
-const reconnecting_stt_1 = require("./reconnecting-stt");
-const soniox_stt_1 = require("./soniox-stt");
-const whisper_server_stt_1 = require("./whisper-server-stt");
-// Providers absent here ("onboard", "onboard-whisper") transcribe on-device.
-const CLOUD_PROVIDERS = {
-    elevenlabs: {
-        name: "ElevenLabs",
-        apiKey: (selection) => selection.elevenLabsApiKey,
-        create: (options) => new elevenlabs_stt_1.ElevenLabsSttClient(options),
-    },
-    soniox: {
-        name: "Soniox",
-        apiKey: (selection) => selection.sonioxApiKey,
-        create: (options) => new soniox_stt_1.SonioxSttClient(options),
-    },
-    whisper: {
-        name: "OpenAI",
-        apiKey: (selection) => selection.openAiApiKey,
-        create: (options) => new openai_stt_1.OpenAiRealtimeSttClient(options),
-    },
-    "whisper-server": {
-        name: "Whisper server",
-        apiKey: (selection) => selection.whisperServerApiKey ?? "",
-        configured: (selection) => Boolean((0, whisper_server_stt_1.normalizeWhisperServerUrl)(selection.whisperServerUrl ?? "")),
-        missing: "No Whisper server URL set; using on-device voice.",
-        create: (options, selection) => new whisper_server_stt_1.WhisperServerSttClient(options, {
-            baseUrl: selection.whisperServerUrl ?? "",
-            model: selection.whisperServerModel ?? "",
-            language: selection.language ?? "",
-        }),
-        finalTimeoutMs: whisper_server_stt_1.WHISPER_SERVER_FINAL_TIMEOUT_MS,
-    },
-};
-function isConfigured(provider, selection) {
-    return provider.configured ? provider.configured(selection) : Boolean(provider.apiKey(selection).trim());
-}
-/**
- * What a capture transcribes with: the provider and the language it is told
- * to expect. A running capture is shared only by holders asking for the same.
- */
-function transcriptionKey(selection) {
-    return `${selection.provider}:${(selection.language ?? "").trim().toLowerCase()}`;
-}
-exports.transcriptionKey = transcriptionKey;
-/** Whether createCloudSttClient would return a cloud client for this selection. */
-function usesCloudStt(selection) {
-    const provider = CLOUD_PROVIDERS[selection.provider];
-    return Boolean(provider && isConfigured(provider, selection));
-}
-exports.usesCloudStt = usesCloudStt;
-/**
- * The cloud provider for a capture, or null to transcribe on-device. A cloud
- * provider whose API key is missing falls back to on-device (reported via
- * onStatus) rather than failing the capture outright. `continuous` says
- * whether the capture is open-ended (Transcribe), where pauses commit segments.
- */
-function createCloudSttClient(selection, options, continuous) {
-    const provider = CLOUD_PROVIDERS[selection.provider];
-    if (!provider)
-        return null;
-    if (!isConfigured(provider, selection)) {
-        options.onStatus(provider.missing ?? `No ${provider.name} key set; using on-device voice.`);
-        return null;
-    }
-    const apiKey = provider.apiKey(selection).trim();
-    return new reconnecting_stt_1.ReconnectingSttClient((clientOptions) => provider.create(clientOptions, selection), { ...options, apiKey, language: (selection.language ?? "").trim() }, continuous, provider.finalTimeoutMs);
-}
-exports.createCloudSttClient = createCloudSttClient;
-
-} },
 "app/native/cloud-stt.ts": { imports: {}, run: function (exports, require, global, module) {
 "use strict";
 /**
@@ -64059,183 +63938,6 @@ async function getCurrentDeclination() {
     return { ...location, degrees };
 }
 exports.getCurrentDeclination = getCurrentDeclination;
-
-} },
-"app/native/elevenlabs-stt.ts": { imports: {"./cloud-stt":"app/native/cloud-stt.ts","./socket":"app/native/socket.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ElevenLabsSttClient = void 0;
-const cloud_stt_1 = require("./cloud-stt");
-const socket_1 = require("./socket");
-/**
- * ElevenLabs realtime speech-to-text over WebSocket.
- * https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime
- *
- * We push 16 kHz signed-16-bit-LE PCM (base64) as it arrives from the G2 mic
- * and, because push-to-talk gives us the utterance boundary, use manual commit:
- * commit=true is sent when the button is released, which finalizes the
- * transcript. Partial transcripts stream in the meantime.
- */
-const WS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
-// The only model the realtime endpoint accepts (verified against the live API;
-// it rejects "scribe_v1" with an explicit message naming this one).
-const MODEL_ID = "scribe_v2_realtime";
-const SAMPLE_RATE = 16000;
-class ElevenLabsSttClient {
-    constructor(options) {
-        this.options = options;
-        this.ws = null;
-        this.open = false;
-        this.closed = false;
-        // PCM that arrived before the socket finished opening; flushed on open.
-        this.pendingChunks = [];
-        this.latestText = "";
-        this.commits = [];
-    }
-    start() {
-        if (this.closed || this.ws)
-            return;
-        // Without language_code the model detects the language, which can go
-        // badly wrong on short or noisy segments (Japanese heard as Russian).
-        const language = this.options.language ? `&language_code=${encodeURIComponent(this.options.language)}` : "";
-        const url = `${WS_URL}?model_id=${MODEL_ID}&audio_format=pcm_${SAMPLE_RATE}&commit_strategy=manual${language}`;
-        const listener = {
-            onOpen: () => {
-                if (this.closed)
-                    return;
-                this.open = true;
-                for (const chunk of this.pendingChunks.splice(0)) {
-                    this.sendChunk(chunk);
-                }
-                if (!this.closed)
-                    this.options.onReady?.();
-            },
-            onTextMessage: (message) => {
-                if (!this.closed)
-                    this.handleMessage(String(message));
-            },
-            onClosed: () => {
-                this.open = false;
-                if (!this.closed)
-                    this.options.onDisconnected?.("ElevenLabs connection closed.");
-            },
-            onFailure: (message) => {
-                if (this.closed)
-                    return;
-                this.options.onDisconnected?.(`ElevenLabs connection failed: ${String(message)}`);
-            },
-        };
-        try {
-            // The API key rides an xi-api-key header on the handshake.
-            const key = this.options.apiKey;
-            console.log(`[elevenlabs] connecting; apiKey length=${key.length} prefix=${key.slice(0, 4)}`);
-            this.ws = (0, socket_1.openSocket)(url, listener, { name: "xi-api-key", value: key });
-            this.options.onStatus("Connecting to ElevenLabs...");
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`ElevenLabs connection failed: ${String(error?.message ?? error)}`);
-        }
-    }
-    /** Feed PCM (16 kHz signed-16-bit LE). */
-    acceptPcm(pcm) {
-        if (this.closed || pcm.length === 0)
-            return;
-        const base64 = (0, cloud_stt_1.encodeBase64)(pcm);
-        if (this.open) {
-            this.sendChunk(base64);
-        }
-        else {
-            this.pendingChunks.push(base64);
-        }
-    }
-    commitSegment() {
-        this.commit(true);
-    }
-    /** End of utterance: flush and commit for a final transcript. */
-    finish() {
-        this.commit(false);
-    }
-    commit(paragraphBreakAfter) {
-        if (this.closed)
-            return;
-        this.commits.push(paragraphBreakAfter);
-        if (this.open)
-            this.sendChunk("__commit__");
-        else
-            this.pendingChunks.push("__commit__");
-    }
-    stop() {
-        this.closed = true;
-        this.open = false;
-        if (this.ws) {
-            try {
-                this.ws.close(1000, "bye");
-            }
-            catch {
-                // ignore
-            }
-            this.ws = null;
-        }
-        this.pendingChunks.length = 0;
-    }
-    sendChunk(base64OrCommit) {
-        const commit = base64OrCommit === "__commit__";
-        this.trySend(JSON.stringify({
-            message_type: "input_audio_chunk",
-            audio_base_64: commit ? "" : base64OrCommit,
-            commit,
-            sample_rate: SAMPLE_RATE,
-        }));
-    }
-    trySend(message) {
-        try {
-            if (this.ws?.sendText(message) === false) {
-                this.options.onDisconnected?.("ElevenLabs send failed.");
-            }
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`ElevenLabs send failed: ${String(error)}`);
-        }
-    }
-    handleMessage(text) {
-        let message;
-        try {
-            message = JSON.parse(text);
-        }
-        catch {
-            return;
-        }
-        switch (message?.message_type) {
-            case "session_started":
-                this.options.onStatus("Listening (ElevenLabs)...");
-                return;
-            case "partial_transcript":
-                this.latestText = String(message.text ?? "");
-                this.options.onTranscript({ text: this.latestText, isFinal: false });
-                return;
-            case "committed_transcript":
-                this.latestText = String(message.text ?? this.latestText);
-                this.options.onTranscript({ text: this.latestText, isFinal: true, paragraphBreakAfter: this.commits.shift() ?? false });
-                this.latestText = "";
-                return;
-            case "committed_transcript_with_timestamps":
-                // The timestamp event follows the plain commit; do not append twice.
-                return;
-            case "rate_limited":
-                this.options.onDisconnected?.("ElevenLabs rate limited.");
-                return;
-            case "error":
-            case "auth_error":
-            case "quota_exceeded":
-            case "input_error":
-                this.options.onError(`ElevenLabs: ${String(message.error ?? message.message_type)}`);
-                return;
-            default:
-                return;
-        }
-    }
-}
-exports.ElevenLabsSttClient = ElevenLabsSttClient;
 
 } },
 "app/native/file-access.ts": { imports: {"@nativescript/core":"@nativescript/core","./java-direct-buffer":"app/native/java-direct-buffer.ts"}, run: function (exports, require, global, module) {
@@ -67868,272 +67570,6 @@ function describeHttpError(code, body) {
 }
 
 } },
-"app/native/openai-stt.ts": { imports: {"./cloud-stt":"app/native/cloud-stt.ts","./socket":"app/native/socket.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.OpenAiRealtimeSttClient = void 0;
-const cloud_stt_1 = require("./cloud-stt");
-const socket_1 = require("./socket");
-/**
- * OpenAI realtime speech-to-text over WebSocket (a transcription-only session
- * on the Realtime API, with the streaming gpt-realtime-whisper model).
- * https://developers.openai.com/api/docs/guides/realtime-transcription
- *
- * Like the ElevenLabs client, push-to-talk defines the utterance boundary:
- * turn detection is disabled and input_audio_buffer.commit is sent on button
- * release. Two impedance mismatches with our pipeline, both handled here:
- * the endpoint only accepts 24 kHz PCM (the G2 mic path is 16 kHz, so chunks
- * pass through a 2:3 linear-interpolation upsampler), and transcripts arrive
- * as DELTAS, which are accumulated into the full text our replace-semantics
- * listeners expect.
- */
-const WS_URL = "wss://api.openai.com/v1/realtime?intent=transcription";
-const MODEL_ID = "gpt-realtime-whisper";
-const TARGET_SAMPLE_RATE = 24000;
-class OpenAiRealtimeSttClient {
-    constructor(options) {
-        this.options = options;
-        this.ws = null;
-        this.open = false;
-        this.closed = false;
-        // Base64 audio (or the commit sentinel) queued until the socket opens.
-        this.pendingChunks = [];
-        this.upsampler = new PcmUpsampler();
-        this.items = new Map();
-        this.commits = [];
-        this.committed = false;
-    }
-    start() {
-        if (this.closed || this.ws)
-            return;
-        const listener = {
-            onOpen: () => {
-                if (this.closed)
-                    return;
-                this.open = true;
-                this.trySend(JSON.stringify(sessionConfig(this.options.language ?? "")));
-                for (const chunk of this.pendingChunks.splice(0)) {
-                    this.sendChunk(chunk);
-                }
-                if (!this.closed)
-                    this.options.onReady?.();
-            },
-            onTextMessage: (message) => {
-                if (!this.closed)
-                    this.handleMessage(String(message));
-            },
-            onClosed: () => {
-                this.open = false;
-                if (!this.closed)
-                    this.options.onDisconnected?.("OpenAI connection closed.");
-            },
-            onFailure: (message) => {
-                if (this.closed)
-                    return;
-                this.options.onDisconnected?.(`OpenAI connection failed: ${String(message)}`);
-            },
-        };
-        try {
-            this.ws = (0, socket_1.openSocket)(WS_URL, listener, { name: "Authorization", value: `Bearer ${this.options.apiKey}` });
-            this.options.onStatus("Connecting to OpenAI...");
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`OpenAI connection failed: ${String(error?.message ?? error)}`);
-        }
-    }
-    /** Feed PCM (16 kHz signed-16-bit LE); upsampled to 24 kHz for the API. */
-    acceptPcm(pcm) {
-        if (this.closed || pcm.length === 0)
-            return;
-        const resampled = this.upsampler.process(pcm);
-        if (resampled.length === 0)
-            return;
-        const base64 = (0, cloud_stt_1.encodeBase64)(resampled);
-        if (this.open) {
-            this.sendChunk(base64);
-        }
-        else {
-            this.pendingChunks.push(base64);
-        }
-    }
-    commitSegment() {
-        this.commit(true);
-    }
-    /** End of utterance: commit the buffer for a final transcript. */
-    finish() {
-        this.committed = true;
-        this.commit(false);
-    }
-    commit(paragraphBreakAfter) {
-        if (this.closed)
-            return;
-        this.commits.push(paragraphBreakAfter);
-        if (this.open) {
-            this.sendChunk("__commit__");
-        }
-        else {
-            this.pendingChunks.push("__commit__");
-        }
-    }
-    stop() {
-        this.closed = true;
-        this.open = false;
-        if (this.ws) {
-            try {
-                this.ws.close(1000, "bye");
-            }
-            catch {
-                // ignore
-            }
-            this.ws = null;
-        }
-        this.pendingChunks.length = 0;
-    }
-    sendChunk(base64OrCommit) {
-        if (base64OrCommit === "__commit__") {
-            this.trySend(JSON.stringify({ type: "input_audio_buffer.commit" }));
-            return;
-        }
-        this.trySend(JSON.stringify({ type: "input_audio_buffer.append", audio: base64OrCommit }));
-    }
-    trySend(message) {
-        try {
-            if (this.ws?.sendText(message) === false) {
-                this.options.onDisconnected?.("OpenAI send failed.");
-            }
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`OpenAI send failed: ${String(error)}`);
-        }
-    }
-    handleMessage(text) {
-        let message;
-        try {
-            message = JSON.parse(text);
-        }
-        catch {
-            return;
-        }
-        switch (message?.type) {
-            case "session.created":
-            case "session.updated":
-                this.options.onStatus("Listening (OpenAI)...");
-                return;
-            case "input_audio_buffer.committed": {
-                this.item(String(message.item_id)).paragraphBreakAfter = this.commits.shift() ?? false;
-                return;
-            }
-            case "conversation.item.input_audio_transcription.delta": {
-                this.item(String(message.item_id)).text += String(message.delta ?? "");
-                this.emitItems();
-                return;
-            }
-            case "conversation.item.input_audio_transcription.completed": {
-                const item = this.item(String(message.item_id));
-                item.text = String(message.transcript ?? item.text);
-                item.final = true;
-                this.emitItems();
-                if (this.committed && !this.items.size && !this.commits.length)
-                    this.stop();
-                return;
-            }
-            case "error":
-                if (message.error?.code === "rate_limit_exceeded" || message.error?.type === "server_error") {
-                    this.options.onDisconnected?.(`OpenAI: ${String(message.error?.message)}`);
-                    return;
-                }
-                this.options.onError(`OpenAI: ${String(message.error?.message ?? "unknown error")}`);
-                return;
-            default:
-                return;
-        }
-    }
-    item(id) {
-        let item = this.items.get(id);
-        if (!item) {
-            item = { text: "", final: false, paragraphBreakAfter: false };
-            this.items.set(id, item);
-        }
-        return item;
-    }
-    emitItems() {
-        // Committed notifications precede transcription events, so Map insertion
-        // order is audio order even when completion events arrive out of order.
-        for (const [id, item] of this.items) {
-            if (!item.final)
-                break;
-            this.items.delete(id);
-            this.options.onTranscript({ text: item.text, isFinal: true, paragraphBreakAfter: item.paragraphBreakAfter });
-        }
-        if (this.items.size) {
-            const items = [...this.items.values()];
-            const text = items.map((item) => item.text.trim()).filter(Boolean).join(" ");
-            const transcribeText = items.map((item, index) => (index && items[index - 1].paragraphBreakAfter ? "\n" : index ? " " : "") + item.text.trim()).join("");
-            this.options.onTranscript({ text, transcribeText, isFinal: false });
-        }
-    }
-}
-exports.OpenAiRealtimeSttClient = OpenAiRealtimeSttClient;
-function sessionConfig(language) {
-    return {
-        type: "session.update",
-        session: {
-            type: "transcription",
-            audio: {
-                input: {
-                    format: { type: "audio/pcm", rate: TARGET_SAMPLE_RATE },
-                    transcription: { model: MODEL_ID, ...(language ? { language } : {}) },
-                    // Push-to-talk owns the utterance boundary; no server VAD.
-                    turn_detection: null,
-                },
-            },
-        },
-    };
-}
-/**
- * Streaming 16 kHz -> 24 kHz PCM16LE upsampler (linear interpolation, exact
- * 2:3 ratio). Keeps the last sample and fractional phase across chunks so
- * chunk boundaries don't glitch. Linear interpolation adds a little imaging
- * noise above 8 kHz, which is irrelevant to speech recognition.
- */
-class PcmUpsampler {
-    constructor() {
-        this.prev = 0;
-        this.havePrev = false;
-        // Output position between prev and the next input sample, in input-sample
-        // units; advances by inputRate/outputRate per emitted sample.
-        this.phase = 0;
-    }
-    process(bytes) {
-        const sampleCount = bytes.length >> 1;
-        const step = cloud_stt_1.CLOUD_STT_SAMPLE_RATE / TARGET_SAMPLE_RATE;
-        // Phase starts each input interval at < 1 and advances by 2/3, so the
-        // inner loop emits at most 2 outputs per input sample.
-        const out = new Uint8Array(sampleCount * 2 * 2);
-        let outBytes = 0;
-        for (let i = 0; i < sampleCount; i++) {
-            let sample = bytes[2 * i] | (bytes[2 * i + 1] << 8);
-            if (sample >= 0x8000)
-                sample -= 0x10000;
-            if (!this.havePrev) {
-                this.havePrev = true;
-                this.prev = sample;
-                continue;
-            }
-            while (this.phase < 1) {
-                const value = Math.round(this.prev + this.phase * (sample - this.prev));
-                out[outBytes++] = value & 0xff;
-                out[outBytes++] = (value >> 8) & 0xff;
-                this.phase += step;
-            }
-            this.phase -= 1;
-            this.prev = sample;
-        }
-        return out.subarray(0, outBytes);
-    }
-}
-
-} },
 "app/native/openai.ts": { imports: {"./sse":"app/native/sse.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -68659,167 +68095,6 @@ function scanWithIntent(activity) {
 }
 
 } },
-"app/native/reconnecting-stt.ts": { imports: {"./speech-pause":"app/native/speech-pause.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ReconnectingSttClient = void 0;
-const speech_pause_1 = require("./speech-pause");
-// Ten seconds of unsent PCM. Never replay audio already sent: that would
-// duplicate words already shown. An extended outage drops the oldest audio.
-const MAX_PENDING_BYTES = 16000 * 2 * 10;
-/** Owns retries and audio buffering independently of the provider protocol. */
-class ReconnectingSttClient {
-    constructor(create, options, continuous, 
-    /** How long finish() waits for the provider's final transcript. */
-    finalTimeoutMs = 5000) {
-        this.create = create;
-        this.options = options;
-        this.continuous = continuous;
-        this.finalTimeoutMs = finalTimeoutMs;
-        this.client = null;
-        this.generation = 0;
-        this.stopped = false;
-        this.finishing = false;
-        this.ready = false;
-        this.retry = null;
-        this.finishTimeout = null;
-        this.attempt = 0;
-        this.pending = [];
-        this.pendingBytes = 0;
-        this.latest = null;
-        this.pause = new speech_pause_1.SpeechPauseDetector();
-    }
-    start() {
-        if (this.stopped || this.client || this.retry !== null)
-            return;
-        const generation = ++this.generation;
-        const current = () => !this.stopped && generation === this.generation;
-        this.client = this.create({
-            ...this.options,
-            onReady: () => {
-                if (!current())
-                    return;
-                this.ready = true;
-                const chunks = this.pending;
-                this.pending = [];
-                this.pendingBytes = 0;
-                for (const chunk of chunks)
-                    this.acceptPcm(chunk);
-                if (this.finishing)
-                    this.client?.finish();
-            },
-            onTranscript: (event) => {
-                if (!current())
-                    return;
-                // A handshake alone can immediately be followed by another failure.
-                this.attempt = 0;
-                this.latest = event.isFinal ? null : event;
-                this.options.onTranscript(event);
-            },
-            onStatus: (status) => { if (current())
-                this.options.onStatus(status); },
-            onError: (message) => {
-                if (!current())
-                    return;
-                this.stop();
-                this.options.onError(message);
-            },
-            onDisconnected: (message) => {
-                if (current())
-                    this.disconnected(message);
-            },
-        });
-        try {
-            this.client.start();
-        }
-        catch (error) {
-            this.disconnected(`Transcription connection failed: ${String(error)}`);
-        }
-    }
-    acceptPcm(pcm) {
-        if (this.stopped || !pcm.length)
-            return;
-        if (!this.ready) {
-            const copy = pcm.slice(-MAX_PENDING_BYTES);
-            this.pending.push(copy);
-            this.pendingBytes += copy.length;
-            while (this.pendingBytes > MAX_PENDING_BYTES)
-                this.pendingBytes -= this.pending.shift().length;
-            return;
-        }
-        this.client?.acceptPcm(pcm);
-        // A rejected send synchronously reports disconnection. Keep that packet
-        // with the unsent audio instead of losing it at the outage boundary.
-        if (!this.ready && !this.stopped)
-            this.acceptPcm(pcm);
-        if (this.ready && !this.finishing && this.continuous() && this.pause.accept(pcm))
-            this.client?.commitSegment?.();
-    }
-    finish() {
-        if (this.stopped || this.finishing)
-            return;
-        this.finishing = true;
-        // Releasing the last mic holder must not leave a reconnect loop alive.
-        if (this.retry !== null) {
-            this.preservePartial();
-            this.stop();
-            return;
-        }
-        this.finishTimeout = setTimeout(() => this.stop(), this.finalTimeoutMs);
-        if (this.ready)
-            this.client?.finish();
-    }
-    stop() {
-        this.stopped = true;
-        ++this.generation;
-        if (this.retry !== null)
-            clearTimeout(this.retry);
-        if (this.finishTimeout !== null)
-            clearTimeout(this.finishTimeout);
-        this.retry = this.finishTimeout = null;
-        this.client?.stop();
-        this.client = null;
-        this.ready = false;
-        this.pending = [];
-        this.pendingBytes = 0;
-        this.latest = null;
-    }
-    preservePartial() {
-        if (this.latest?.text.trim())
-            this.options.onTranscript({ ...this.latest, isFinal: true });
-        this.latest = null;
-    }
-    disconnected(message) {
-        if (this.stopped)
-            return;
-        ++this.generation; // Ignore late finals / closes from the abandoned socket.
-        this.ready = false;
-        this.client?.stop();
-        this.client = null;
-        this.pause.reset();
-        this.preservePartial();
-        if (this.stopped)
-            return; // A transcript listener can release capture.
-        if (/\b(401|402|403)\b/.test(message)) {
-            this.stop();
-            this.options.onError(message);
-            return;
-        }
-        if (this.finishing) {
-            this.stop();
-            return;
-        }
-        const delay = Math.min(1000 * 2 ** Math.min(this.attempt++, 5), 30000);
-        this.options.onStatus(`Connection lost. Reconnecting in ${delay / 1000}s...`);
-        this.retry = setTimeout(() => {
-            this.retry = null;
-            this.start();
-        }, delay);
-    }
-}
-exports.ReconnectingSttClient = ReconnectingSttClient;
-
-} },
 "app/native/remote-input.ts": { imports: {"../remote/listeners":"app/remote/listeners.ts","@nativescript/core":"@nativescript/core"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -69133,266 +68408,6 @@ function openSocket(url, listener, header) {
     return connection;
 }
 exports.openSocket = openSocket;
-
-} },
-"app/native/soniox-stt.ts": { imports: {"./cloud-stt":"app/native/cloud-stt.ts","./socket":"app/native/socket.ts","./transcript-format":"app/native/transcript-format.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.SonioxSttClient = void 0;
-const cloud_stt_1 = require("./cloud-stt");
-const socket_1 = require("./socket");
-const transcript_format_1 = require("./transcript-format");
-/**
- * Soniox realtime speech-to-text over WebSocket.
- * https://soniox.com/docs/stt/rt/real-time-transcription
- *
- * Unlike the other cloud providers, Soniox authenticates with an api_key field
- * in the first (JSON) message rather than an HTTP header, and audio is sent as
- * raw binary frames rather than base64-in-JSON. Push-to-talk defines the
- * utterance boundary: an empty text frame is the end-of-audio signal, after
- * which the server finalizes all tokens and replies with finished=true.
- *
- * Transcripts arrive as TOKENS: final tokens are delivered exactly once and
- * are accumulated here; non-final tokens repeat (revised) in every message and
- * are appended for display only. Listeners get full replace-semantics text.
- */
-const WS_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
-const MODEL_ID = "stt-rt-v5";
-class SonioxSttClient {
-    constructor(options) {
-        this.options = options;
-        this.ws = null;
-        this.open = false;
-        this.closed = false;
-        // PCM queued until the socket opens and the config message is sent.
-        this.pendingPcm = [];
-        this.pendingFinish = false;
-        this.finishing = false;
-        // Concatenation of all final tokens so far.
-        this.finalText = "";
-        this.formatted = new transcript_format_1.TimedTranscript();
-    }
-    start() {
-        if (this.closed || this.ws)
-            return;
-        const listener = {
-            onOpen: () => {
-                if (this.closed)
-                    return;
-                // The API key rides in the config message; there is no auth header.
-                this.trySendText(JSON.stringify({
-                    api_key: this.options.apiKey,
-                    model: MODEL_ID,
-                    audio_format: "pcm_s16le",
-                    sample_rate: cloud_stt_1.CLOUD_STT_SAMPLE_RATE,
-                    num_channels: 1,
-                    enable_speaker_diarization: true,
-                    // A hint, not a restriction: other languages are still recognized.
-                    ...(this.options.language ? { language_hints: [this.options.language] } : {}),
-                }));
-                if (this.closed)
-                    return;
-                this.open = true;
-                for (const chunk of this.pendingPcm.splice(0)) {
-                    this.sendPcm(chunk);
-                }
-                if (this.pendingFinish) {
-                    this.pendingFinish = false;
-                    this.finish();
-                }
-                this.options.onStatus("Listening (Soniox)...");
-                this.options.onReady?.();
-            },
-            onTextMessage: (message) => {
-                if (!this.closed)
-                    this.handleMessage(String(message));
-            },
-            onClosed: () => {
-                this.open = false;
-                if (!this.closed)
-                    this.options.onDisconnected?.("Soniox connection closed.");
-            },
-            onFailure: (message) => {
-                if (this.closed)
-                    return;
-                this.options.onDisconnected?.(`Soniox connection failed: ${String(message)}`);
-            },
-        };
-        try {
-            this.ws = (0, socket_1.openSocket)(WS_URL, listener);
-            this.options.onStatus("Connecting to Soniox...");
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`Soniox connection failed: ${String(error?.message ?? error)}`);
-        }
-    }
-    /** Feed PCM (16 kHz signed-16-bit LE), as raw binary frames. */
-    acceptPcm(pcm) {
-        if (this.closed || pcm.length === 0)
-            return;
-        if (this.open) {
-            this.sendPcm(pcm);
-        }
-        else {
-            this.pendingPcm.push(pcm);
-        }
-    }
-    /** End of utterance: an empty text frame tells Soniox the audio is done. */
-    finish() {
-        if (this.closed)
-            return;
-        this.finishing = true;
-        if (this.open) {
-            this.trySendText("");
-        }
-        else {
-            this.pendingFinish = true;
-        }
-    }
-    commitSegment() {
-        if (!this.closed && this.open)
-            this.trySendText(JSON.stringify({ type: "finalize" }));
-    }
-    stop() {
-        this.closed = true;
-        this.open = false;
-        if (this.ws) {
-            try {
-                this.ws.close(1000, "bye");
-            }
-            catch {
-                // ignore
-            }
-            this.ws = null;
-        }
-        this.pendingPcm.length = 0;
-    }
-    sendPcm(pcm) {
-        try {
-            if (this.ws?.sendBinary(pcm) === false) {
-                this.options.onDisconnected?.("Soniox audio send failed.");
-            }
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`Soniox send failed: ${String(error)}`);
-        }
-    }
-    trySendText(message) {
-        try {
-            if (this.ws?.sendText(message) === false) {
-                this.options.onDisconnected?.("Soniox send failed.");
-            }
-        }
-        catch (error) {
-            this.options.onDisconnected?.(`Soniox send failed: ${String(error)}`);
-        }
-    }
-    handleMessage(text) {
-        let message;
-        try {
-            message = JSON.parse(text);
-        }
-        catch {
-            return;
-        }
-        if (message?.error_code != null) {
-            const error = `Soniox: ${String(message.error_message ?? message.error_code)}`;
-            if (Number(message.error_code) === 429 || Number(message.error_code) >= 500)
-                this.options.onDisconnected?.(error);
-            else
-                this.options.onError(error);
-            return;
-        }
-        const tokens = Array.isArray(message?.tokens) ? message.tokens : [];
-        let nonFinal = "";
-        let preview = null;
-        for (const token of tokens) {
-            const tokenText = String(token?.text ?? "");
-            // Markers emitted by endpoint detection / manual finalize; not speech.
-            if (tokenText === "<end>" || tokenText === "<fin>") {
-                if (token?.is_final && this.finalText) {
-                    this.options.onTranscript({ text: this.finalText, transcribeText: this.formatted.text, isFinal: true, paragraphBreakAfter: true });
-                    this.finalText = "";
-                    this.formatted = new transcript_format_1.TimedTranscript();
-                }
-                continue;
-            }
-            if (token?.is_final) {
-                this.finalText += tokenText;
-                this.formatted.append({ ...token, text: tokenText });
-            }
-            else {
-                nonFinal += tokenText;
-                preview ?? (preview = this.formatted.copy());
-                preview.append({ ...token, text: tokenText });
-            }
-        }
-        if (message?.finished) {
-            this.options.onTranscript({ text: this.finalText, transcribeText: this.formatted.text, isFinal: true });
-            if (this.finishing)
-                this.stop();
-            else
-                this.options.onDisconnected?.("Soniox session ended; restarting transcription.");
-            return;
-        }
-        if (tokens.length > 0) {
-            this.options.onTranscript({ text: this.finalText + nonFinal, transcribeText: (preview ?? this.formatted).text, isFinal: false });
-        }
-    }
-}
-exports.SonioxSttClient = SonioxSttClient;
-
-} },
-"app/native/speech-pause.ts": { imports: {}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.SpeechPauseDetector = exports.TRANSCRIPT_PAUSE_MS = void 0;
-/** Sample-clock pause detection: BLE/network delivery timing is not speech timing. */
-exports.TRANSCRIPT_PAUSE_MS = 1500;
-class SpeechPauseDetector {
-    constructor() {
-        this.noiseFloor = 220;
-        this.speaking = false;
-        this.quietSamples = 0;
-    }
-    reset() {
-        this.noiseFloor = 220;
-        this.speaking = false;
-        this.quietSamples = 0;
-    }
-    /** PCM16LE, 16 kHz. Returns true once per pause after speech. */
-    accept(pcm) {
-        const count = pcm.length >> 1;
-        if (!count)
-            return false;
-        let squares = 0;
-        for (let i = 0; i < count; i++) {
-            const unsigned = pcm[i * 2] | (pcm[i * 2 + 1] << 8);
-            const sample = unsigned >= 32768 ? unsigned - 65536 : unsigned;
-            squares += sample * sample;
-        }
-        const rms = Math.sqrt(squares / count);
-        const threshold = this.noiseFloor * (this.speaking ? 1.8 : 3);
-        if (rms >= threshold) {
-            this.speaking = true;
-            this.quietSamples = 0;
-        }
-        else {
-            // Slowly follow background levels without learning speech as noise.
-            this.noiseFloor = Math.max(220, this.noiseFloor * 0.98 + rms * 0.02);
-            if (this.speaking) {
-                this.quietSamples += count;
-                if (this.quietSamples >= 16 * exports.TRANSCRIPT_PAUSE_MS) {
-                    this.speaking = false;
-                    this.quietSamples = 0;
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-}
-exports.SpeechPauseDetector = SpeechPauseDetector;
 
 } },
 "app/native/spotify-auth.ts": { imports: {"./settings-store":"app/native/settings-store.ts","./spotify-web-api":"app/native/spotify-web-api.ts"}, run: function (exports, require, global, module) {
@@ -71124,43 +70139,6 @@ function textureImageId(key, width, height, pixels) {
 exports.textureImageId = textureImageId;
 
 } },
-"app/native/transcript-format.ts": { imports: {"./speech-pause":"app/native/speech-pause.ts"}, run: function (exports, require, global, module) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.TimedTranscript = void 0;
-const speech_pause_1 = require("./speech-pause");
-/** A separate presentation buffer keeps paragraph breaks out of dictation. */
-class TimedTranscript {
-    constructor() {
-        this.text = "";
-    }
-    copy() {
-        const copy = new TimedTranscript();
-        copy.text = this.text;
-        copy.endMs = this.endMs;
-        copy.speaker = this.speaker;
-        return copy;
-    }
-    append(token) {
-        const changedSpeaker = token.speaker != null && this.speaker != null && token.speaker !== this.speaker;
-        const paused = token.start_ms != null && this.endMs != null && token.start_ms - this.endMs >= speech_pause_1.TRANSCRIPT_PAUSE_MS;
-        if (token.text.trim() && this.text && (changedSpeaker || paused)) {
-            this.text = `${this.text.trimEnd()}\n${token.text.trimStart()}`;
-        }
-        else {
-            this.text += token.text;
-        }
-        if (token.text.trim()) {
-            if (token.end_ms != null)
-                this.endMs = token.end_ms;
-            if (token.speaker != null)
-                this.speaker = token.speaker;
-        }
-    }
-}
-exports.TimedTranscript = TimedTranscript;
-
-} },
 "app/native/video-player.ts": { imports: {"@nativescript/core":"@nativescript/core","../graphics/image":"app/graphics/image.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -71263,919 +70241,158 @@ class VideoPlayer {
 exports.VideoPlayer = VideoPlayer;
 
 } },
-"app/native/voice-control.ts": { imports: {"@nativescript/core":"@nativescript/core","./capture-restart":"app/native/capture-restart.ts","./cloud-stt":"app/native/cloud-stt.ts","./cloud-stt-provider":"app/native/cloud-stt-provider.ts","./mic-recording":"app/native/mic-recording.ts","./speech-pause":"app/native/speech-pause.ts","../util/array-util":"app/util/array-util.ts","../util/audio-level":"app/util/audio-level.ts"}, run: function (exports, require, global, module) {
+"app/native/voice-control.ts": { imports: {"../../../../app/util/audio-level":"app/util/audio-level.ts","../world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.VoiceReplay = exports.voiceControlBridge = exports.FaceclawVoiceControlBridge = void 0;
-const core_1 = require("@nativescript/core");
-const capture_restart_1 = require("./capture-restart");
-const cloud_stt_1 = require("./cloud-stt");
-const cloud_stt_provider_1 = require("./cloud-stt-provider");
-const mic_recording_1 = require("./mic-recording");
-const speech_pause_1 = require("./speech-pause");
-const array_util_1 = require("../util/array-util");
-const audio_level_1 = require("../util/audio-level");
+const audio_level_1 = require("../../../../app/util/audio-level");
+const world_1 = require("../world");
+const STATUS = {
+    idle: "",
+    listening: "Listening...",
+    noEngine: "This phone has no speech engine set up.",
+    noReplay: "The simulator cannot replay a recording.",
+};
+function subscribe(listeners, listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
 class FaceclawVoiceControlBridge {
     constructor() {
         this.statusListeners = new Set();
         this.transcriptListeners = new Set();
-        this.speechPauseListeners = new Set();
-        this.speechPause = new speech_pause_1.SpeechPauseDetector();
         this.speechEndListeners = new Set();
-        this.controller = null;
-        this.listenerProxy = null;
-        this.status = "Voice control stopped.";
-        this.listening = false;
-        this.detail = "";
-        this.started = false;
-        this.nativeCaptureFinished = Promise.resolve();
-        this.nextNativeCaptureId = 1;
-        this.nativeCaptureResolvers = new Map();
-        // The mic is a single shared stream; these are the reasons it is running.
-        // The first holder starts capture (choosing the provider); the mic stops
-        // when the last one releases. Transcript events broadcast to every
-        // listener, so push-to-talk and the Transcribe window both receive text.
-        this.captureHolders = new Set();
-        // Holders whose stream died with the glasses session (transport drop,
-        // charging case, EvenHub suspend). They still want the mic, so the next
-        // session restarts it for them; see handleSessionEnded/resumeCapture.
-        this.suspendedHolders = new Set();
-        this.suspendedRaw = false;
-        // Endpointing of the live capture, replayed when it is resumed.
-        this.captureEndpointing = false;
-        // Non-null while a cloud provider owns the transcript; Java only decodes PCM.
-        this.cloudClient = null;
-        // What the running STT stream captures from and transcribes with
-        // (streamKey); a holder asking for something else restarts the stream
-        // rather than sharing it.
-        this.streamProvider = null;
-        // The options of the running stream, for the description of a recording of it.
-        this.streamOptions = null;
-        this.replayListeners = new Set();
-        // Raw-PCM tap (EvenHub mic apps, the Microphones app): when active, the
-        // controller runs in the decode-only "cloud" mode and every decoded PCM
-        // frame is broadcast to these listeners. STT capture preempts it — a live
-        // assistant/transcribe session owns the single G2 mic and the raw tap is
-        // stopped for its duration.
+        this.speechPauseListeners = new Set();
         this.rawPcmListeners = new Set();
-        this.frameMetaListeners = new Set();
         this.micLevelListeners = new Set();
-        this.rawActive = false;
-        // Who wants the raw tap. It runs while any owner does, so one owner letting
-        // go (an EvenHub app backgrounding) doesn't silence another.
-        this.rawOwners = new Set();
-        // Set when the current capture session runs "my voice only" verification;
-        // a non-wearer verdict arrives just before the final transcript and makes
-        // the bridge swallow it.
-        this.verificationActive = false;
-        this.verificationRejected = false;
-        // Continuous captures' audio goes to Downloads/<recordingName>.mka while it is
-        // set: every source's chunks as they arrive, before any processing, written
-        // by the controller. The file outlives a capture, so a restarted one keeps
-        // adding to it, and it is created by the first audio, so a failed start
-        // leaves no file.
-        this.recordingName = "";
-        // The file is open in the controller.
-        this.recordingOpen = false;
-        // The file could not be created: one attempt per recording, not one per packet.
-        this.recordingFailure = false;
+        this.frameMetaListeners = new Set();
         this.recordingListeners = new Set();
-        // The native capture this bridge started and has not stopped (0: none). One
-        // that reports it stopped while it is still this one ended by itself: the
-        // glasses refused or dropped the mic, the model is missing, the worker threw.
-        this.liveCaptureId = 0;
-        // Pending restart of a capture that ended by itself; see handleCaptureDied.
-        this.restartTimer = null;
-        this.restartBackoff = new capture_restart_1.CaptureRestartBackoff();
-        this.restartOptions = null;
-        // The session the raw tap last ran on, for restarting it.
-        this.rawCommunicator = null;
+        this.replayListeners = new Set();
+        this.captureHolders = new Set();
+        this.rawOwners = new Set();
+        this.state = { status: STATUS.idle, listening: false, detail: "" };
+        this.recording = false;
+        this.recordingFailed = false;
     }
-    onStatus(listener) {
-        this.statusListeners.add(listener);
-        listener(this.state());
-        return () => this.statusListeners.delete(listener);
-    }
-    onTranscript(listener) {
-        this.transcriptListeners.add(listener);
-        return () => this.transcriptListeners.delete(listener);
-    }
-    /**
-     * The speaker stopped, in a hands-free session. Only fires when the capture
-     * was started with `endpointing: true`.
-     */
-    onSpeechEnd(listener) {
-        this.speechEndListeners.add(listener);
-        return () => this.speechEndListeners.delete(listener);
-    }
-    /** Pauses in on-device recognition, for Transcribe's presentation only. */
-    onSpeechPause(listener) {
-        this.speechPauseListeners.add(listener);
-        return () => this.speechPauseListeners.delete(listener);
-    }
-    /**
-     * The capture is blocked on the phone's system microphone-permission
-     * prompt. Reported by the controller before it asks Android, so the dialog
-     * on the glasses can send the user to the phone instead of claiming to
-     * listen; the next status (from the capture start, or reportPermissionDenied)
-     * replaces it.
-     */
-    reportPermissionPrompt() {
-        this.setStatus("Waiting for microphone permission...", "Allow microphone access in the prompt on your phone.");
-    }
-    /** The user declined the microphone permission (or the prompt could not be shown). */
-    reportPermissionDenied() {
-        this.setStatus("Microphone access denied.", "Enable the microphone for Faceclaw in the phone's app settings, then try again.");
-    }
-    /**
-     * Capture could not be started for a reason other than a denied permission.
-     * Without this the dialog keeps showing the idle "Voice control stopped."
-     */
-    reportStartFailed(reason) {
-        this.setStatus("Voice input couldn't start.", reason);
-    }
-    /**
-     * Where a held capture that ended by itself gets the options to start again
-     * with: the current connection and settings, or null while there is nothing
-     * to capture from. Without one it restarts with the options it last had.
-     */
-    setRestartOptions(provider) {
-        this.restartOptions = provider;
-    }
-    /** Begin push-to-talk capture (momentary; released with stopPushToTalk). */
-    startPushToTalk(options) {
-        this.acquireCapture("ptt", options);
-    }
-    /** End push-to-talk: for cloud, commit for a final result if it was the last holder. */
-    stopPushToTalk() {
-        // Shared continuous capture keeps running; cloud providers finalize via
-        // their own callbacks. Only a stopped native recognizer must be awaited.
-        const finished = !this.cloudClient && this.captureHolders.has("ptt") && this.captureHolders.size === 1
-            ? this.nativeCaptureFinished : undefined;
-        this.releaseCapture("ptt", true);
-        return finished;
-    }
-    /**
-     * The voice dialog went away. Nothing to do here: its stop already released
-     * the capture, and a commit still awaiting its final ends by itself. (iOS
-     * has a drain of its own to cancel.)
-     */
-    cancelPushToTalk() { }
-    /** Begin continuous capture (Transcribe): the mic stays on until released. */
-    startContinuousCapture(options) {
-        this.acquireCapture("continuous", options);
-    }
-    stopContinuousCapture() {
-        this.releaseCapture("continuous", false);
-    }
-    /**
-     * Restart the running continuous capture when it transcribes with another
-     * provider than `options` asks for (a window that needs a multilingual one
-     * opened or closed), keeping every holder on the new stream. A parked
-     * capture is left alone: it takes the options when it resumes.
-     */
-    retargetContinuousCapture(options) {
-        if (!this.captureHolders.has("continuous") || !this.micIsLive())
-            return;
-        this.acquireCapture("continuous", options);
-    }
-    /**
-     * End the continuous capture as an utterance: stop it and have the
-     * transcript of its last audio come as a final. For a capture whose audio
-     * ran out by itself (a replay).
-     */
-    finishContinuousCapture() {
-        this.releaseCapture("continuous", true);
-    }
-    /** Progress of a capture that replays a recording (PushToTalkOptions.replay). */
-    onReplay(listener) {
-        this.replayListeners.add(listener);
-        return () => this.replayListeners.delete(listener);
-    }
-    /** Continue the running replay from `positionMs` into its recording. */
-    seekReplay(positionMs) {
-        this.controller?.seekReplay(Math.max(0, Math.round(positionMs)));
-    }
-    /** Hold the running replay where it is, or let it go on. */
-    setReplayPaused(paused) {
-        this.controller?.setReplayPaused(paused);
-    }
-    /** Whether a capture is running and still has audio coming (a replay stops being so at its end). */
-    isCaptureLive() {
-        return this.micIsLive();
-    }
-    /**
-     * Record continuous captures' audio to Downloads/<name>.mka, across restarts,
-     * until called with another name or "".
-     */
-    recordTo(name) {
-        if (name === this.recordingName)
-            return;
-        this.closeRecording();
-        this.setRecording(name, false);
-    }
-    closeRecording() {
-        if (!this.recordingOpen)
-            return;
-        this.recordingOpen = false;
-        try {
-            this.controller?.stopRecording();
-        }
-        catch (error) {
-            console.warn(`Voice: closing the recording failed: ${error}`);
-        }
-    }
-    /** Whether continuous captures' audio is being saved (see recordTo). */
-    get recording() {
-        return this.recordingName !== "" && !this.recordingFailure;
-    }
-    /** Whether the recording asked for could not be saved (its file could not be created). */
-    get recordingFailed() {
-        return this.recordingFailure;
-    }
-    /** `recording` or `recordingFailed` changed. */
-    onRecordingChange(listener) {
-        this.recordingListeners.add(listener);
-        return () => this.recordingListeners.delete(listener);
-    }
-    setRecording(name, failed) {
-        const wasRecording = this.recording;
-        const hadFailed = this.recordingFailure;
-        this.recordingName = name;
-        this.recordingFailure = failed;
-        if (wasRecording === this.recording && hadFailed === failed)
-            return;
-        for (const listener of Array.from(this.recordingListeners))
-            listener();
-    }
-    /**
-     * Audio arrived for a continuous capture: open the recording asked for, if
-     * it isn't open yet. The controller writes it from then on, as the audio
-     * arrives on its own thread.
-     */
-    ensureRecording() {
-        if (!this.recording || this.recordingOpen)
-            return;
-        const path = (0, mic_recording_1.newRecordingPath)(this.recordingName);
-        let opened = false;
-        try {
-            opened = path !== null && Boolean(this.controller?.startRecording(path, JSON.stringify(this.describeCapture())));
-        }
-        catch (error) {
-            console.warn(`Voice: could not create the recording: ${error}`);
-        }
-        if (!opened) {
-            this.setRecording(this.recordingName, true);
-            return;
-        }
-        this.recordingOpen = true;
-        console.log(`Voice: recording audio to ${path}`);
-    }
-    /** Only captures a continuous holder has a part in are recorded: push-to-talk on its own is not. */
-    syncRecordingEnabled() {
-        this.controller?.setRecordingEnabled(this.captureHolders.has("continuous"));
-    }
-    /** The running capture, as the JSON stored in a recording of it. */
-    describeCapture() {
-        const options = this.streamOptions;
-        return {
-            recording: this.recordingName,
-            startedAt: new Date().toISOString(),
-            source: options?.usePhoneMic ? "phone" : "glasses",
-            micArray: Boolean(options?.micArray) && !options?.usePhoneMic,
-            transcription: { provider: options?.provider ?? "", language: options?.language ?? "" },
-            processing: {
-                noiseSuppression: Boolean(options?.noiseSuppression),
-                beamFilter: options?.beamFilter ?? null,
-            },
-            ...options?.captureInfo,
-        };
-    }
-    /** Subscribe to decoded raw mic PCM (16 kHz mono S16LE). */
-    onRawPcm(listener) {
-        this.rawPcmListeners.add(listener);
-        return () => this.rawPcmListeners.delete(listener);
-    }
-    /**
-     * Subscribe to the mic level (meter position in [0,1], see pcmLevel) of
-     * each decoded audio chunk, about every 50 ms, from any capture: STT in
-     * every mode, or the raw tap.
-     */
-    onMicLevel(listener) {
-        this.micLevelListeners.add(listener);
-        return () => this.micLevelListeners.delete(listener);
-    }
-    /** Subscribe to per-packet firmware DSP metadata (DOA angle + SSR). */
-    onFrameMeta(listener) {
-        this.frameMetaListeners.add(listener);
-        return () => this.frameMetaListeners.delete(listener);
-    }
-    /**
-     * Start the decode-only raw-PCM tap on behalf of `owner`. Fails (returns
-     * false) if an STT capture already owns the mic; the owner stays registered
-     * and re-tries later (the EvenHub router when eligibility is re-evaluated,
-     * the Microphones app from its capture check). Idempotent while already
-     * running.
-     */
-    startRawCapture(options) {
-        if (!global.isAndroid)
-            return false;
-        this.rawOwners.add(options.owner);
-        return this.startRawTap(options.communicator);
-    }
-    /** `owner` no longer wants the raw tap; it stops once no owner does. */
-    stopRawCapture(owner) {
-        this.rawOwners.delete(owner);
-        if (this.rawOwners.size === 0)
-            this.endRawTap();
-    }
-    /**
-     * Whether the raw tap is running and its glasses mic enable still holds
-     * (or is still coming up). False after an STT preemption or a session drop.
-     */
-    isRawCaptureLive() {
-        return this.rawActive && this.micIsLive();
-    }
-    startRawTap(communicator) {
-        if (!global.isAndroid)
-            return false;
-        if (this.rawActive && this.micIsLive())
-            return true;
-        // An STT holder owns the mic even while its stream waits on a new glasses
-        // session; the tap re-tries when the app's eligibility is re-evaluated.
-        if (this.captureHolders.size > 0 || this.suspendedHolders.size > 0)
-            return false;
-        // A tap left over from a dead session is not something to share.
-        if (this.started || this.rawActive)
-            this.teardownCapture();
-        this.cancelRestart();
-        this.suspendedRaw = false;
-        this.rawCommunicator = communicator;
-        this.ensureController();
-        this.controller?.setCommunicator(communicator);
-        // The raw tap is strictly the G2 stream; clear any phone-mic flag a
-        // preview-mode capture may have left on the shared controller.
-        this.controller?.setUsePhoneMic(false);
-        this.controller?.setEndpointing(false);
-        this.controller?.setMicArray(null);
-        this.controller?.setReplay(null, 0);
-        // Raw means raw: the Microphones session (and EvenHub apps) get the
-        // unprocessed stream and run their own beam/suppression processing.
-        this.controller?.setNoiseSuppression(false);
-        this.controller?.setBeamFilter(false, 0, 180);
-        this.controller?.clearSpeakerVerification();
-        this.cloudClient = null;
-        this.rawActive = true;
-        // "cloud" mode decodes LC3 to PCM and emits it via onPcm without loading
-        // any recognizer; with no cloudClient the frames reach only the raw tap.
-        this.startNative("cloud");
-        return true;
-    }
-    endRawTap() {
-        this.suspendedRaw = false;
-        if (!this.rawActive)
-            return;
-        this.rawActive = false;
-        this.cancelRestart();
-        this.stopNative();
-    }
-    acquireCapture(holder, options) {
-        if (!global.isAndroid)
-            return;
-        // STT preempts the raw-PCM tap: a live transcription session owns the mic,
-        // and an EvenHub app gets no audio for its duration.
-        if (this.rawActive)
-            this.endRawTap();
-        // Whether the mic is already running is a question about the stream, not
-        // about this set: a holder whose capture died with the glasses session
-        // (or whose mic enable was refused) is still in it. Trusting the set here
-        // let one stale holder silently swallow every later request for the
-        // process's lifetime.
-        const micLive = this.micIsLive();
-        this.suspendedHolders.delete(holder);
-        this.captureHolders.add(holder);
-        if (micLive && this.streamProvider === streamKey(options)) {
-            // Mic already running; the new holder just shares the existing stream
-            // (transcripts are already broadcast to its listeners).
-            this.syncRecordingEnabled();
-            return;
-        }
-        this.startStream(options);
-    }
-    /** Start the capture that every current holder shares, in place of whatever was running. */
-    startStream(options) {
-        // Any leftover capture is dead, or captures or transcribes otherwise than
-        // its holders need; drop it before starting the new one.
-        if (this.started)
-            this.teardownCapture();
-        this.cancelRestart();
-        this.streamProvider = streamKey(options);
-        this.streamOptions = options;
-        this.ensureController();
-        this.syncRecordingEnabled();
-        // A recording under way carries on into this capture: note what changed.
-        if (this.recordingOpen) {
-            try {
-                this.controller?.noteRecordingEvent(JSON.stringify({ event: "capture", ...this.describeCapture() }));
-            }
-            catch (error) {
-                console.warn(`Voice: recording event failed: ${error}`);
-            }
-        }
-        this.controller?.setCommunicator(options.communicator);
-        this.controller?.setUsePhoneMic(Boolean(options.usePhoneMic));
-        this.controller?.setMicArray(options.micArray && !options.usePhoneMic && !options.replay ? (0, cloud_stt_1.toJavaBytes)(options.micArray.configure) : null);
-        this.controller?.setReplay(options.replay?.path ?? null, Math.max(0, Math.round(options.replay?.startMs ?? 0)));
-        this.controller?.setEndpointing(Boolean(options.endpointing));
-        this.captureEndpointing = Boolean(options.endpointing);
-        this.controller?.setNoiseSuppression(Boolean(options.noiseSuppression));
-        if (options.beamFilter) {
-            this.controller?.setBeamFilter(true, Math.round(options.beamFilter.centerDeg), Math.round(options.beamFilter.halfWidthDeg));
-        }
-        else {
-            this.controller?.setBeamFilter(false, 0, 180);
-        }
-        this.verificationRejected = false;
-        if (options.speakerVerification) {
-            this.verificationActive = true;
-            this.controller?.setSpeakerVerification(options.speakerVerification.speakerModelPath, toJavaFloats(options.speakerVerification.wearerEmbedding), options.speakerVerification.threshold);
-        }
-        else {
-            this.verificationActive = false;
-            this.controller?.clearSpeakerVerification();
-        }
-        this.speechPause.reset();
-        // Replaces whatever the last capture left behind ("Listening...", an
-        // error, the permission prompt) until the controller reports progress.
-        this.setStatus(options.replay ? "Opening the recording..." : "Starting microphone...");
-        // A previous push-to-talk commit may still be awaiting its final result.
-        this.cloudClient?.stop();
-        const cloudClient = this.createCloudClient(options);
-        if (cloudClient) {
-            this.cloudClient = cloudClient;
-            cloudClient.start();
-            // It failed outright: handleCaptureDied has the restart in hand.
-            if (this.cloudClient !== cloudClient)
-                return;
-            this.startNative("cloud");
-            return;
-        }
-        this.cloudClient = null;
-        // Which on-device model to load; a no-op setter for every provider except
-        // "onboard-whisper" (FaceclawVoiceController defaults to Moonshine).
-        this.controller?.setOnboardModelKind(options.provider === "onboard-whisper" ? "whisper" : "moonshine");
-        this.startNative("onboard");
-    }
-    /** Start the controller on a capture of its own id, so its end can be told from an earlier one's. */
-    startNative(mode) {
-        const captureId = this.nextNativeCaptureId++;
-        this.liveCaptureId = captureId;
-        this.started = true;
-        this.restartBackoff.started(Date.now());
-        if (mode === "onboard") {
-            this.nativeCaptureFinished = new Promise((resolve) => { this.nativeCaptureResolvers.set(captureId, resolve); });
-        }
-        this.controller?.start(mode, captureId);
-    }
-    /** Stop the controller's capture as this bridge's own doing (not a capture that died). */
-    stopNative() {
-        this.liveCaptureId = 0;
-        if (global.isAndroid)
-            this.controller?.stop();
-        this.started = false;
-    }
-    /**
-     * The running capture ended without this bridge stopping it: the glasses
-     * refused or dropped the mic, the native worker gave up, or the cloud
-     * provider reported an error it does not come back from. Whoever holds the
-     * capture still wants it, so clear away what is left and start it again
-     * after a delay that grows while it keeps failing. Left as it was, the
-     * holders would stay registered on a stream that no longer exists, and
-     * push-to-talk would join it.
-     */
-    handleCaptureDied() {
-        this.stopNative();
-        this.cloudClient?.stop();
-        this.cloudClient = null;
-        this.streamProvider = null;
-        // A replay that ended or could not be opened is not something to retry.
-        const sttWanted = this.captureHolders.size > 0 && !this.streamOptions?.replay;
-        const rawWanted = this.rawActive && this.rawOwners.size > 0;
-        if ((!sttWanted && !rawWanted) || this.restartTimer !== null)
-            return;
-        const delay = this.restartBackoff.nextDelay(Date.now());
-        console.log(`Voice: capture ended by itself; starting it again in ${delay} ms`);
-        this.restartTimer = setTimeout(() => {
-            this.restartTimer = null;
-            this.restartDeadCapture();
-        }, delay);
-    }
-    restartDeadCapture() {
-        // Something else brought the mic back in the meantime.
-        if (this.started)
-            return;
-        if (this.captureHolders.size > 0) {
-            const options = this.restartOptions ? this.restartOptions() : this.streamOptions;
-            if (!options) {
-                // Nothing to capture from right now; look again later.
-                this.handleCaptureDied();
-                return;
-            }
-            this.startStream({ ...options, endpointing: this.captureEndpointing });
-        }
-        else if (this.rawActive && this.rawOwners.size > 0) {
-            this.startRawTap(this.rawCommunicator);
-        }
-    }
-    cancelRestart() {
-        if (this.restartTimer === null)
-            return;
-        clearTimeout(this.restartTimer);
-        this.restartTimer = null;
-    }
-    /**
-     * The cloud provider for this session, or null to transcribe on-device.
-     * A cloud provider whose API key is missing falls back to on-device rather
-     * than failing the capture outright.
-     */
-    createCloudClient(options) {
-        const client = (0, cloud_stt_provider_1.createCloudSttClient)(options, {
-            onTranscript: (event) => this.emitTranscript(event.text, event.isFinal, event),
-            onStatus: (status) => this.setStatus(status),
-            onError: (message) => {
-                this.setStatus(message);
-                // The client has stopped itself. While it is the running capture's,
-                // nothing transcribes the audio any more.
-                if (client !== null && this.cloudClient === client)
-                    this.handleCaptureDied();
-            },
-        }, () => this.captureHolders.has("continuous"));
-        return client;
-    }
-    releaseCapture(holder, commit) {
-        // A holder that gives up while its capture is parked must not be resumed
-        // by the next session.
-        this.suspendedHolders.delete(holder);
-        if (!this.captureHolders.delete(holder)) {
-            // Never held; still finish a dangling cloud commit if one is pending,
-            // but not the client the remaining holders are transcribing with (it
-            // would stop itself once the commit's final came).
-            if (commit && this.captureHolders.size === 0)
-                this.cloudClient?.finish();
-            return;
-        }
-        this.syncRecordingEnabled();
-        if (this.captureHolders.size > 0) {
-            // Another holder still wants the mic; keep it running.
-            return;
-        }
-        // Nobody is left to bring a dead capture back for.
-        this.cancelRestart();
-        this.restartBackoff.reset();
-        if (!this.started) {
-            this.cloudClient?.finish();
-            return;
-        }
-        // Order matters for cloud: stopping the Java controller flushes any final
-        // decode/PCM; then commit so the provider finalizes the transcript.
-        this.stopNative();
-        if (commit) {
-            this.cloudClient?.finish();
-        }
-        else {
-            this.cloudClient?.stop();
-            this.cloudClient = null;
-        }
-    }
+    onStatus(listener) { return subscribe(this.statusListeners, listener); }
+    onTranscript(listener) { return subscribe(this.transcriptListeners, listener); }
+    onSpeechEnd(listener) { return subscribe(this.speechEndListeners, listener); }
+    onSpeechPause(listener) { return subscribe(this.speechPauseListeners, listener); }
+    onRawPcm(listener) { return subscribe(this.rawPcmListeners, listener); }
+    onMicLevel(listener) { return subscribe(this.micLevelListeners, listener); }
+    onFrameMeta(listener) { return subscribe(this.frameMetaListeners, listener); }
+    onRecordingChange(listener) { return subscribe(this.recordingListeners, listener); }
+    onReplay(listener) { return subscribe(this.replayListeners, listener); }
+    // ---- speech-to-text ----
+    startPushToTalk(_options) { this.hold("ptt"); }
+    stopPushToTalk() { this.release("ptt"); }
+    cancelPushToTalk() { this.release("ptt"); }
+    startContinuousCapture(_options) { this.hold("continuous"); }
+    stopContinuousCapture() { this.release("continuous"); }
+    /** The engine's settings changed; there is one engine here, so nothing moves. */
+    retargetContinuousCapture(_options) { }
+    finishContinuousCapture() { this.release("continuous"); }
+    resumeCapture(_options) { }
+    setRestartOptions(_provider) { }
+    holdsCapture(holder) { return this.captureHolders.has(holder); }
+    isCaptureHeld() { return this.captureHolders.size > 0; }
+    isCaptureLive() { return this.state.listening; }
+    hasSuspendedCapture() { return false; }
+    handleSessionEnded() { }
     stop() {
         this.captureHolders.clear();
-        this.suspendedHolders.clear();
-        this.suspendedRaw = false;
-        this.restartBackoff.reset();
-        this.syncRecordingEnabled();
-        this.teardownCapture();
-        this.setStatus("Voice control stopped.");
+        this.sync();
     }
-    /**
-     * The glasses session ended under a live capture (transport drop, charging
-     * case, EvenHub suspend). Its mic enable did not survive, so drop the local
-     * capture state — leaving it in place would make the holder set claim a
-     * stream that no longer exists — and remember who was holding so
-     * resumeCapture() can bring the mic back on the next session.
-     */
-    handleSessionEnded() {
-        if (this.captureHolders.size === 0 && !this.started && !this.rawActive)
+    reportPermissionPrompt() { }
+    reportPermissionDenied() { }
+    reportStartFailed(reason) { this.setState({ status: reason, listening: false, detail: "" }); }
+    recordTo(_name) { }
+    seekReplay(_positionMs) { }
+    setReplayPaused(_paused) { }
+    // ---- raw sound ----
+    /** Unlike the phone's, the tap and speech-to-text can run together here: the page has both to give. */
+    startRawCapture(options) {
+        this.rawOwners.add(options.owner);
+        this.sync();
+        return true;
+    }
+    stopRawCapture(owner) {
+        this.rawOwners.delete(owner);
+        this.sync();
+    }
+    isRawCaptureLive() { return this.rawOwners.size > 0; }
+    // ---- from the page ----
+    acceptPcm(pcm) {
+        if (this.rawOwners.size > 0)
+            for (const listener of Array.from(this.rawPcmListeners))
+                listener(pcm);
+        if (this.micLevelListeners.size > 0) {
+            const level = (0, audio_level_1.pcmLevel)(pcm);
+            for (const listener of Array.from(this.micLevelListeners))
+                listener(level);
+        }
+    }
+    acceptLevel(level) {
+        for (const listener of Array.from(this.micLevelListeners))
+            listener(level);
+    }
+    acceptTranscript(event) {
+        if (!this.state.listening)
             return;
-        for (const holder of this.captureHolders) {
-            this.suspendedHolders.add(holder);
-        }
-        this.captureHolders.clear();
-        this.syncRecordingEnabled();
-        this.suspendedRaw = this.rawActive;
-        // The next session is a fresh start, not another try at a failing one.
-        this.restartBackoff.reset();
-        this.teardownCapture();
-        if (this.suspendedHolders.size > 0) {
-            this.setStatus("Waiting for the glasses...");
-        }
-    }
-    /** Whether a capture is parked waiting for a session to come back. */
-    hasSuspendedCapture() {
-        return this.suspendedHolders.size > 0 || this.suspendedRaw;
-    }
-    /** Whether `holder` holds the mic, including across a session outage. */
-    holdsCapture(holder) {
-        return this.captureHolders.has(holder) || this.suspendedHolders.has(holder);
-    }
-    /** Whether anyone holds the mic, including across a session outage. */
-    isCaptureHeld() {
-        return this.captureHolders.size > 0 || this.suspendedHolders.size > 0;
-    }
-    /**
-     * A fresh glasses session is ready (its display path warmed up, so a mic
-     * enable will be accepted): restart the mic for every holder that was
-     * capturing when the last session ended. Mic permission was granted for the
-     * original capture and cannot be revoked without restarting the process, so
-     * this does not ask again.
-     */
-    resumeCapture(options) {
-        const holders = Array.from(this.suspendedHolders);
-        const resumeRaw = this.suspendedRaw;
-        this.suspendedHolders.clear();
-        this.suspendedRaw = false;
-        for (const holder of holders) {
-            this.acquireCapture(holder, { ...options, endpointing: this.captureEndpointing });
-        }
-        if (resumeRaw && !holders.length && this.rawOwners.size > 0) {
-            this.startRawTap(options.communicator);
-        }
-    }
-    /**
-     * Whether the glasses mic is actually streaming. The holder set and
-     * `started` are phone-side bookkeeping; the enable itself lives in the
-     * glasses session, so the controller (via the communicator) is the only
-     * authority on whether audio is still flowing.
-     */
-    micIsLive() {
-        if (!global.isAndroid || !this.started)
-            return false;
-        return Boolean(this.controller?.isCapturing());
-    }
-    /** Stop the native capture and any cloud client; leaves holders alone. */
-    teardownCapture() {
-        this.cancelRestart();
-        this.rawActive = false;
-        this.streamProvider = null;
-        this.streamOptions = null;
-        this.stopNative();
-        this.cloudClient?.stop();
-        this.cloudClient = null;
-    }
-    ensureController() {
-        if (!global.isAndroid || this.controller)
-            return;
-        const context = core_1.Utils.android.getApplicationContext();
-        if (!context) {
-            throw new Error("Android application context unavailable");
-        }
-        this.controller = new com.faceclaw.app.FaceclawVoiceController(context);
-        this.listenerProxy = new com.faceclaw.app.FaceclawVoiceControllerListener({
-            onStatus: (status) => {
-                // The raw tap runs silently; its "Listening (cloud)..." chatter must
-                // not surface on the glasses voice status.
-                if (this.rawActive)
-                    return;
-                this.setStatus(String(status));
-            },
-            onTranscript: (text, isFinal) => {
-                this.emitTranscript(String(text), Boolean(isFinal));
-            },
-            onStopped: (captureId) => {
-                this.nativeCaptureResolvers.get(captureId)?.();
-                this.nativeCaptureResolvers.delete(captureId);
-                // Not stopped from here, so it ended by itself.
-                if (this.liveCaptureId !== 0 && Number(captureId) === this.liveCaptureId)
-                    this.handleCaptureDied();
-            },
-            onPcm: (pcm) => {
-                const bytes = (0, array_util_1.toUint8Array)(pcm);
-                this.cloudClient?.acceptPcm(bytes);
-                // Push-to-talk on a capture of its own is not recorded.
-                if (this.captureHolders.has("continuous"))
-                    this.ensureRecording();
-                if (!this.cloudClient && this.captureHolders.has("continuous") && this.speechPause.accept(bytes)) {
-                    for (const listener of this.speechPauseListeners)
-                        listener();
-                }
-                if (this.rawPcmListeners.size > 0) {
-                    this.rawPcmListeners.forEach((listener) => listener(bytes));
-                }
-                if (this.micLevelListeners.size > 0) {
-                    const level = (0, audio_level_1.pcmLevel)(bytes);
-                    this.micLevelListeners.forEach((listener) => listener(level));
-                }
-            },
-            onFrameMeta: (angleDegrees, ssr) => {
-                if (this.frameMetaListeners.size === 0)
-                    return;
-                const meta = { angleDegrees: Number(angleDegrees), ssr: Number(ssr) };
-                this.frameMetaListeners.forEach((listener) => listener(meta));
-            },
-            onSpeechEnd: () => {
-                for (const listener of this.speechEndListeners) {
-                    listener();
-                }
-            },
-            onSpeakerVerified: (isWearer, similarity) => {
-                if (!this.verificationActive)
-                    return;
-                this.verificationRejected = !isWearer;
-                if (!isWearer) {
-                    this.setStatus(`Ignored — not your enrolled voice (match ${Math.round(Number(similarity) * 100)}%).`);
-                }
-            },
-            onReplay: (kind, positionMs, durationMs) => {
-                const event = { kind: String(kind), positionMs: Number(positionMs), durationMs: Number(durationMs) };
-                for (const listener of Array.from(this.replayListeners))
-                    listener(event);
-            },
-        });
-        this.controller.setListener(this.listenerProxy);
-    }
-    emitTranscript(text, isFinal, metadata) {
-        // "My voice only": a rejected session's final transcript is emptied so
-        // nothing downstream (assistant, dictation) acts on another speaker's
-        // words. The verification verdict is posted before the final, and cloud
-        // finals arrive over the network later still, so the flag is settled.
-        if (isFinal && this.verificationActive && this.verificationRejected) {
-            text = "";
-            metadata = undefined;
-        }
-        const event = { ...metadata, text, isFinal };
-        for (const listener of this.transcriptListeners) {
+        for (const listener of Array.from(this.transcriptListeners))
             listener(event);
+        if (event.isFinal) {
+            for (const listener of Array.from(this.speechPauseListeners))
+                listener();
+            if (this.captureHolders.has("ptt"))
+                for (const listener of Array.from(this.speechEndListeners))
+                    listener();
         }
     }
-    setStatus(status, detail = "") {
-        this.status = status;
-        this.detail = detail;
-        // Every "audio is flowing" report — from the Java controller and from the
-        // cloud providers — is phrased "Listening..." / "Listening (X)...".
-        this.listening = status.startsWith("Listening");
-        const state = this.state();
-        for (const listener of this.statusListeners) {
+    hold(holder) {
+        this.captureHolders.add(holder);
+        this.sync();
+    }
+    release(holder) {
+        this.captureHolders.delete(holder);
+        this.sync();
+    }
+    /** Tell the page what is wanted now, and listeners whether anything is listening. */
+    sync() {
+        const wanted = this.captureHolders.size > 0;
+        const listening = wanted && world_1.simWorld.canTranscribe();
+        world_1.simWorld.onVoiceWanted({ raw: this.rawOwners.size > 0, transcript: listening });
+        this.setState({ status: !wanted ? STATUS.idle : listening ? STATUS.listening : STATUS.noEngine, listening, detail: "" });
+    }
+    setState(state) {
+        if (state.status === this.state.status && state.listening === this.state.listening && state.detail === this.state.detail)
+            return;
+        this.state = state;
+        for (const listener of Array.from(this.statusListeners))
             listener(state);
-        }
-    }
-    state() {
-        return { status: this.status, listening: this.listening, detail: this.detail };
     }
 }
 exports.FaceclawVoiceControlBridge = FaceclawVoiceControlBridge;
-/**
- * What a capture reads and transcribes with. A running capture is shared only
- * by holders asking for the same: the provider and language, the microphones
- * (the mixed stream, or the temples' own under a given configuration), or the
- * recording it replays.
- */
-function streamKey(options) {
-    const source = options.replay
-        ? `replay:${options.replay.path}`
-        : options.micArray && !options.usePhoneMic
-            ? `array:${Array.from(options.micArray.configure).join(",")}`
-            : "mixed";
-    return `${(0, cloud_stt_provider_1.transcriptionKey)(options)}|${source}`;
-}
-function toJavaFloats(values) {
-    const javaFloats = Array.create("float", values.length);
-    for (let i = 0; i < values.length; i++) {
-        javaFloats[i] = values[i];
-    }
-    return javaFloats;
-}
 exports.voiceControlBridge = new FaceclawVoiceControlBridge();
-/**
- * A recording played back as a capture of its own: transcribed by the same
- * pipeline as the microphone, with the same settings, on a bridge and native
- * controller separate from the microphone's. Nothing here touches the mic,
- * so voice input and a live Transcribe window carry on beside a replay.
- */
+// The page's Microphone and Captions tabs feed the one bridge that stands for the glasses' microphone.
+world_1.simVoice.feedPcm = (pcm) => exports.voiceControlBridge.acceptPcm(pcm);
+world_1.simVoice.feedLevel = (level) => exports.voiceControlBridge.acceptLevel(level);
+world_1.simVoice.feedTranscript = (event) => exports.voiceControlBridge.acceptTranscript(event);
+/** A recording played through speech-to-text. Not simulated: opening one fails at once, as a missing file does on the phone. */
 class VoiceReplay {
-    /**
-     * `options` gives the capture options (provider, keys, processing) each
-     * time the replay starts, so a restart picks up changed settings.
-     */
-    constructor(path, options) {
+    constructor(path, _options) {
         this.path = path;
-        this.options = options;
-        this.bridge = new FaceclawVoiceControlBridge();
-        this.listeners = new Set();
-        this.position = 0;
-        this.duration = 0;
-        this.current = "opening";
-        this.closed = false;
-        this.offReplay = this.bridge.onReplay((event) => this.handle(event));
+        this.events = exports.voiceControlBridge;
+        this.state = "failed";
+        this.positionMs = 0;
+        this.durationMs = 0;
+        this.status = STATUS.noReplay;
     }
-    /** The replay's status, transcript and level events. */
-    get events() {
-        return this.bridge;
-    }
-    /** Milliseconds into the recording. */
-    get positionMs() {
-        return this.position;
-    }
-    /** The recording's length in ms; 0 until it has been opened. */
-    get durationMs() {
-        return this.duration;
-    }
-    get state() {
-        return this.current;
-    }
-    /**
-     * The position, duration or state changed. `jumpedToMs` is given when
-     * playback moved there other than by playing on: a jump, or a start
-     * part-way in. It comes after the transcript of what played before.
-     */
-    onChange(listener) {
-        this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
-    }
-    /** Play from `positionMs` into the recording. */
-    start(positionMs = 0) {
-        if (this.closed)
-            return;
-        this.position = Math.max(0, positionMs);
-        this.set("opening");
-        this.bridge.startContinuousCapture({
-            ...this.options(),
-            communicator: null,
-            usePhoneMic: false,
-            micArray: null,
-            replay: { path: this.path, startMs: this.position },
-        });
-    }
-    /** Continue from `positionMs`: a jump while playing, a fresh start once the replay has ended. */
-    jumpTo(positionMs) {
-        if (this.closed)
-            return;
-        const target = Math.max(0, this.duration > 0 ? Math.min(positionMs, this.duration) : positionMs);
-        if ((this.current === "playing" || this.current === "paused") && this.bridge.isCaptureLive()) {
-            this.bridge.seekReplay(target);
-            this.position = target;
-            this.notify();
-            return;
-        }
-        this.start(target);
-    }
-    setPaused(paused) {
-        if (this.closed || (this.current !== "playing" && this.current !== "paused"))
-            return;
-        this.bridge.setReplayPaused(paused);
-        this.set(paused ? "paused" : "playing");
-    }
-    /** Stop for good and release the capture. */
-    close() {
-        if (this.closed)
-            return;
-        this.closed = true;
-        this.offReplay();
-        this.listeners.clear();
-        this.bridge.stop();
-    }
-    handle(event) {
-        this.duration = event.durationMs;
-        switch (event.kind) {
-            case "start":
-                this.position = event.positionMs;
-                this.current = "playing";
-                this.notify(event.positionMs > 0 ? event.positionMs : undefined);
-                return;
-            case "seek":
-                this.position = event.positionMs;
-                this.notify(event.positionMs);
-                return;
-            case "end":
-                this.position = event.durationMs;
-                // Its last audio is still to be transcribed (a cloud provider's final).
-                this.bridge.finishContinuousCapture();
-                this.set("ended");
-                return;
-            case "error":
-                this.set("failed");
-                return;
-            default:
-                this.position = event.positionMs;
-                this.notify();
-        }
-    }
-    set(state) {
-        this.current = state;
-        this.notify();
-    }
-    notify(jumpedToMs) {
-        for (const listener of Array.from(this.listeners))
-            listener(jumpedToMs);
-    }
+    onChange(_listener) { return () => { }; }
+    start(_positionMs = 0) { }
+    jumpTo(_positionMs) { }
+    setPaused(_paused) { }
+    close() { }
 }
 exports.VoiceReplay = VoiceReplay;
 
@@ -96178,10 +94395,10 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","./world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","./world":"sdk/simulator/faceclaw/world.ts"}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simWorld = void 0;
+exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simVoice = exports.simWorld = void 0;
 /**
  * The simulator's host for Faceclaw's own shell, launcher and windows: what
  * app/g2/dashboard-controller.ts is on Android and ios-preview-controller.ts
@@ -96203,8 +94420,10 @@ const evenhub_window_1 = require("../../../app/apps/evenhub/evenhub-window");
 const ehpk_1 = require("../../../app/apps/evenhub/ehpk");
 const single_file_1 = require("../../../app/apps/evenhub/sdk/single-file");
 const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
+const voice_control_1 = require("../../../app/native/voice-control");
 var world_1 = require("./world");
 Object.defineProperty(exports, "simWorld", { enumerable: true, get: function () { return world_1.simWorld; } });
+Object.defineProperty(exports, "simVoice", { enumerable: true, get: function () { return world_1.simVoice; } });
 /** Frames reach the page at most this often. */
 const FRAME_INTERVAL_MS = 33;
 /** What a one-file app's page reports as the host's version (webview.ts sends "Faceclaw/" and the app's). */
@@ -96248,9 +94467,20 @@ class SimController {
         this.frameTimer = null;
         this.oneFileSession = null;
         this.inputQueue = Promise.resolve();
+        /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
+        this.continuousClients = new Set();
         this.actions = {
             ...layers_1.noopLayerActions,
             requestRender: () => this.requestShellRender(),
+            startContinuousVoiceCapture: (client) => {
+                this.continuousClients.add(client);
+                // The phone passes the glasses link and the engine's settings; the simulator's speech stand-in reads neither.
+                voice_control_1.voiceControlBridge.startContinuousCapture({});
+            },
+            stopContinuousVoiceCapture: (client) => {
+                if (this.continuousClients.delete(client) && this.continuousClients.size === 0)
+                    voice_control_1.voiceControlBridge.stopContinuousCapture();
+            },
         };
         shell_1.shell.configure({
             actions: this.actions,
@@ -96473,7 +94703,8 @@ exports.simApps = simApps;
 "sdk/simulator/faceclaw/world.ts": { imports: {}, run: function (exports, require, global, module) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simWorld = void 0;
+exports.simWorld = exports.simVoice = void 0;
+exports.simVoice = { feedPcm: () => { }, feedLevel: () => { }, feedTranscript: () => { } };
 exports.simWorld = {
     locationAllowed: () => false,
     location: () => null,
@@ -96481,6 +94712,8 @@ exports.simWorld = {
     heading: () => 0,
     askModel: () => Promise.reject(new Error("the simulator has no model")),
     note: () => { },
+    canTranscribe: () => false,
+    onVoiceWanted: () => { },
 };
 
 } }
@@ -96521,6 +94754,8 @@ var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself"
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
 var faceclawDeviceListeners = [];   // told when the Glasses tab changes
+var faceclawVoice = null;      // where the Microphone and Captions tabs send sound and words in this mode (world.ts simVoice)
+var faceclawListens = false;   // Faceclaw's speech-to-text is running
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
 var phone = null;
 var screen2d = null;
@@ -97045,6 +95280,9 @@ function openFaceclaw() {
       module.simWorld.location = locationFixNow;
       module.simWorld.gravity = motionGravity;
       module.simWorld.heading = function () { return Number(el("heading").value); };
+      module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
+      module.simWorld.onVoiceWanted = faceclawVoiceWanted;
+      faceclawVoice = module.simVoice;
       module.simWorld.askModel = function (request) {
         note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
         return Promise.resolve(el("modelReply").value);
@@ -97248,7 +95486,16 @@ function sendMicFrame() {
     var value = Math.round(Math.max(-1, Math.min(1, samples[i])) * MIC.sampleMax);
     bytes.push(value & 0xff, (value >> 8) & 0xff);
   }
+  if (faceclawOn) { faceclawVoice.feedPcm(new Uint8Array(bytes)); return; }
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "audioEvent", jsonData: { audioPcm: bytes, direction: null, speakerRole: "unknown" } } } });
+}
+// Faceclaw's speech stand-in says what it wants: raw sound opens the Microphone tab's feed, speech-to-text arms the Captions tab.
+function faceclawVoiceWanted(wanted) {
+  if (!faceclawOn) return;
+  setMicOpen(wanted.raw, wanted.raw ? MIC_STATE.on : MIC_STATE.off);
+  if (wanted.transcript !== faceclawListens) note(wanted.transcript ? "Faceclaw is listening for speech" : "Faceclaw stopped listening for speech");
+  faceclawListens = wanted.transcript;
+  el("capState").textContent = faceclawListens ? CAPTION_STATE.on : CAPTION_STATE.off;
 }
 function setMicOpen(open, stateText) {
   if (micTimer !== null) clearInterval(micTimer);
@@ -97270,6 +95517,13 @@ function captionPhrases() {
 function stopCaptionPlay() { captionTimers.forEach(clearTimeout); captionTimers = []; }
 // One word of one phrase: its share of level readings, then the phrase so far.
 function sayCaptionWord(phrase, count) {
+  if (faceclawOn) {
+    // Inside Faceclaw the words and loudness go in at the speech engine's end, and the phone's own caption code makes the lines.
+    for (var reading = 0; reading < CAPTION.wordMs / CAPTION.levelMs; reading++) faceclawVoice.feedLevel(CAPTION.levels[phrase.speaker]);
+    var done = count === phrase.words.length;
+    faceclawVoice.feedTranscript({ text: phrase.words.slice(0, count).join(" "), isFinal: done, paragraphBreakAfter: done });
+    return;
+  }
   if (!captionSink) return;
   for (var i = 0; i < CAPTION.wordMs / CAPTION.levelMs; i++) captionTracker.level(CAPTION.levels[phrase.speaker]);
   var last = count === phrase.words.length;
@@ -97278,7 +95532,7 @@ function sayCaptionWord(phrase, count) {
 }
 function playCaptions() {
   stopCaptionPlay();
-  if (!captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
+  if (faceclawOn ? !faceclawListens : !captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
   var at = 0;
   captionPhrases().forEach(function (phrase) {
     phrase.words.forEach(function (word, index) {
@@ -97288,7 +95542,7 @@ function playCaptions() {
     at += CAPTION.gapMs;
   });
   el("capState").textContent = CAPTION_STATE.playing;
-  captionTimers.push(setTimeout(function () { el("capState").textContent = captionSink ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
+  captionTimers.push(setTimeout(function () { el("capState").textContent = (faceclawOn ? faceclawListens : captionSink) ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
   note("conversation playing");
 }
 function micControl(data) {
