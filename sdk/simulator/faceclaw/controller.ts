@@ -138,6 +138,7 @@ export class SimController {
   private inputQueue: Promise<void> = Promise.resolve();
   /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
   private readonly continuousClients = new Set<string>();
+  private launcherWindowId = "";
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     requestRender: () => this.requestShellRender(),
@@ -183,6 +184,7 @@ export class SimController {
       submitFrame: (planes) => this.submit(LAUNCHER_SURFACE_ID, planes),
       setSurfaceVisible: (visible) => this.setSurfaceVisible(LAUNCHER_SURFACE_ID, visible),
     });
+    this.launcherWindowId = launcher.windowId;
     this.configureWindow(launcher);
     shell.registerWindow(launcher);
     shell.wake("window");
@@ -201,6 +203,30 @@ export class SimController {
       this.requestShellRender();
       this.options.note(`${type}: ${shell.describeInputTarget()}`);
     }).catch((error) => this.fail(error));
+  }
+
+  /** Turn the display off as the idle timeout does, or on as a wake gesture does. */
+  setScreenOn(on: boolean): void {
+    if (on) shell.wake(shell.userWakeFocus());
+    else shell.sleep();
+    this.requestShellRender();
+  }
+
+  screenOn(): boolean {
+    return shell.isScreenOn();
+  }
+
+  /** Put the one-file app's window in front, or the launcher instead, as the wearer switching apps does. */
+  setOneFileAppInFront(front: boolean): void {
+    shell.focusWindow(front ? ONE_FILE_WINDOW_ID : this.launcherWindowId);
+    this.relayout();
+    shell.foregroundWindow()?.requestRender();
+    this.requestShellRender();
+  }
+
+  /** Whether the one-file app's window is the one in front. */
+  oneFileAppInFront(): boolean {
+    return shell.foregroundWindow()?.windowId === ONE_FILE_WINDOW_ID;
   }
 
   /** The windows open now, front first as the shell lists them. */

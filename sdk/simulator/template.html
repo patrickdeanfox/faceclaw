@@ -1144,7 +1144,7 @@ function openFaceclaw() {
         deviceStatus: { read: faceclawDeviceStatus, subscribe: function (listener) { faceclawDeviceListeners.push(listener); return function () {
           faceclawDeviceListeners = faceclawDeviceListeners.filter(function (other) { return other !== listener; }); }; } },
         apps: module.simApps(),
-        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) requestPaint(); },
+        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) { showFaceclawLifecycle(); requestPaint(); } },
         onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
         note: note
       });
@@ -1563,6 +1563,18 @@ function lifecycleChanged(wasVisible, wasFront) {
   showDeviceSummary();
   requestPaint();
 }
+// Inside Faceclaw the two switches drive the shell itself: its sleep and wake, and which window is in front.
+function faceclawLifecycle(id) {
+  if (id === "screenOn") faceclaw.setScreenOn(el("screenOn").checked);
+  else if (faceclawLink) faceclaw.setOneFileAppInFront(el("inFront").checked);
+  showDeviceSummary();
+}
+// The shell changes both by itself too (a gesture wakes the display, the switcher changes the window): show what it has.
+function showFaceclawLifecycle() {
+  el("screenOn").checked = faceclaw.screenOn();
+  if (faceclawLink) el("inFront").checked = faceclaw.oneFileAppInFront();
+  showDeviceSummary();
+}
 function showState() {
   var box = el("state");
   box.textContent = "";
@@ -1648,7 +1660,11 @@ function init() {
   var wasVisible = appVisible();
   var wasFront = el("inFront").checked;
   ["screenOn", "inFront"].forEach(function (id) {
-    el(id).onchange = function () { lifecycleChanged(wasVisible, wasFront); wasVisible = appVisible(); wasFront = el("inFront").checked; };
+    el(id).onchange = function () {
+      if (faceclawOn) faceclawLifecycle(id);
+      else lifecycleChanged(wasVisible, wasFront);
+      wasVisible = appVisible(); wasFront = el("inFront").checked;
+    };
   });
   ["connected", "worn", "charging", "battery"].forEach(function (id) {
     el(id).onchange = function () {

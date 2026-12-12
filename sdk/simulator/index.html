@@ -111909,6 +111909,7 @@ class SimController {
         this.inputQueue = Promise.resolve();
         /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
         this.continuousClients = new Set();
+        this.launcherWindowId = "";
         this.actions = {
             ...layers_1.noopLayerActions,
             requestRender: () => this.requestShellRender(),
@@ -111954,6 +111955,7 @@ class SimController {
             submitFrame: (planes) => this.submit(launcher_app_1.LAUNCHER_SURFACE_ID, planes),
             setSurfaceVisible: (visible) => this.setSurfaceVisible(launcher_app_1.LAUNCHER_SURFACE_ID, visible),
         });
+        this.launcherWindowId = launcher.windowId;
         this.configureWindow(launcher);
         shell_1.shell.registerWindow(launcher);
         shell_1.shell.wake("window");
@@ -111972,6 +111974,28 @@ class SimController {
             this.requestShellRender();
             this.options.note(`${type}: ${shell_1.shell.describeInputTarget()}`);
         }).catch((error) => this.fail(error));
+    }
+    /** Turn the display off as the idle timeout does, or on as a wake gesture does. */
+    setScreenOn(on) {
+        if (on)
+            shell_1.shell.wake(shell_1.shell.userWakeFocus());
+        else
+            shell_1.shell.sleep();
+        this.requestShellRender();
+    }
+    screenOn() {
+        return shell_1.shell.isScreenOn();
+    }
+    /** Put the one-file app's window in front, or the launcher instead, as the wearer switching apps does. */
+    setOneFileAppInFront(front) {
+        shell_1.shell.focusWindow(front ? ONE_FILE_WINDOW_ID : this.launcherWindowId);
+        this.relayout();
+        shell_1.shell.foregroundWindow()?.requestRender();
+        this.requestShellRender();
+    }
+    /** Whether the one-file app's window is the one in front. */
+    oneFileAppInFront() {
+        return shell_1.shell.foregroundWindow()?.windowId === ONE_FILE_WINDOW_ID;
     }
     /** The windows open now, front first as the shell lists them. */
     windows() {
@@ -112825,7 +112849,7 @@ function openFaceclaw() {
         deviceStatus: { read: faceclawDeviceStatus, subscribe: function (listener) { faceclawDeviceListeners.push(listener); return function () {
           faceclawDeviceListeners = faceclawDeviceListeners.filter(function (other) { return other !== listener; }); }; } },
         apps: module.simApps(),
-        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) requestPaint(); },
+        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) { showFaceclawLifecycle(); requestPaint(); } },
         onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
         note: note
       });
@@ -113244,6 +113268,18 @@ function lifecycleChanged(wasVisible, wasFront) {
   showDeviceSummary();
   requestPaint();
 }
+// Inside Faceclaw the two switches drive the shell itself: its sleep and wake, and which window is in front.
+function faceclawLifecycle(id) {
+  if (id === "screenOn") faceclaw.setScreenOn(el("screenOn").checked);
+  else if (faceclawLink) faceclaw.setOneFileAppInFront(el("inFront").checked);
+  showDeviceSummary();
+}
+// The shell changes both by itself too (a gesture wakes the display, the switcher changes the window): show what it has.
+function showFaceclawLifecycle() {
+  el("screenOn").checked = faceclaw.screenOn();
+  if (faceclawLink) el("inFront").checked = faceclaw.oneFileAppInFront();
+  showDeviceSummary();
+}
 function showState() {
   var box = el("state");
   box.textContent = "";
@@ -113329,7 +113365,11 @@ function init() {
   var wasVisible = appVisible();
   var wasFront = el("inFront").checked;
   ["screenOn", "inFront"].forEach(function (id) {
-    el(id).onchange = function () { lifecycleChanged(wasVisible, wasFront); wasVisible = appVisible(); wasFront = el("inFront").checked; };
+    el(id).onchange = function () {
+      if (faceclawOn) faceclawLifecycle(id);
+      else lifecycleChanged(wasVisible, wasFront);
+      wasVisible = appVisible(); wasFront = el("inFront").checked;
+    };
   });
   ["connected", "worn", "charging", "battery"].forEach(function (id) {
     el(id).onchange = function () {
