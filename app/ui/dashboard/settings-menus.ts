@@ -323,7 +323,7 @@ function settingsSections(): SettingsSection[] {
   if (!global.isIOS) return sections;
   return sections.map(section => {
     if (section.label === "Developer") return { ...section, items: [enumSettingMenuItem(ringConnectionModeSetting),
-      toggleSettingMenuItem(showBleBandwidthSetting)] };
+      toggleSettingMenuItem(firmwareDebugFlagsSetting), toggleSettingMenuItem(showBleBandwidthSetting)] };
     if (section.label === "Display") return { ...section, items: section.items.filter(item =>
       item.label !== screenTimeoutSetting.label) };
     return section;

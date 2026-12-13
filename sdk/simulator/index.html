@@ -90831,7 +90831,7 @@ function settingsSections() {
     return sections.map(section => {
         if (section.label === "Developer")
             return { ...section, items: [(0, dashboard_settings_1.enumSettingMenuItem)(dashboard_settings_1.ringConnectionModeSetting),
-                    (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.showBleBandwidthSetting)] };
+                    (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.firmwareDebugFlagsSetting), (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.showBleBandwidthSetting)] };
         if (section.label === "Display")
             return { ...section, items: section.items.filter(item => item.label !== dashboard_settings_1.screenTimeoutSetting.label) };
         return section;
