@@ -89,6 +89,7 @@ import { parseFontSpec } from "./font-spec";
 import { SDK_FONT_SIZES } from "./sdk/canvas";
 import { SDK_BRIDGE_HANDLER, SdkHost } from "./sdk/host";
 import { askAssistantModel } from "./sdk/ai";
+import { sdkPhoneData } from "./sdk/phone-data";
 import { appendSdkLog } from "./sdk/log-store";
 import { singleFilePackageId } from "./sdk/package-id";
 import { registerRunningSdkApp, unregisterRunningSdkApp } from "./sdk/running";
@@ -1323,6 +1324,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
         fonts: (index) => containerFace({ size: SDK_FONT_SIZES[index] }),
         askModel: askAssistantModel,
         confirmModelUse: () => this.confirmModelUse(),
+        phoneData: sdkPhoneData,
         now: Date.now,
         });
         registerRunningSdkApp(this.manifest.packageId, this.sdk);

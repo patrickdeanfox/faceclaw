@@ -25,6 +25,56 @@ interface FaceclawPhoto {
   pixels: Uint8Array;
 }
 
+/** The weather where the phone is, from `sdk.weather.get()`. Temperatures are Fahrenheit. */
+interface FaceclawWeather {
+  place: string;
+  temperatureF: number | null;
+  description: string;
+  /** A coarse sky name: "clear", "partly-cloudy", "cloudy", "fog", "wind", "drizzle", "showers", "rain", "thunderstorm", "snow" or "sleet"; null when unknown. */
+  condition: string | null;
+  humidityPercent: number | null;
+  windSpeedMph: number | null;
+  windDirection: string;
+  daytime: boolean;
+  /** When the phone last got this, as a Date.now() value. */
+  updatedMs: number | null;
+  /** The periods after now, soonest first. */
+  forecast: { name: string; startMs: number; temperatureF: number | null; description: string; condition: string | null; precipitationPercent: number | null; daytime: boolean }[];
+}
+
+/** One coming event, from `sdk.calendar.upcoming()`. Times are Date.now() values. */
+interface FaceclawCalendarEvent {
+  title: string;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+  location: string;
+  /** The name of the calendar it is in. */
+  calendar: string;
+}
+
+/** One of the phone's notifications, from `sdk.notifications.list()`. */
+interface FaceclawNotification {
+  app: string;
+  title: string;
+  text: string;
+  postedMs: number;
+}
+
+/** The phone's music player, from `sdk.media.now()`. With `available` false no player is open and the rest is empty. */
+interface FaceclawMedia {
+  available: boolean;
+  app: string;
+  /** "playing", "paused", "buffering", "stopped", "idle" or "unknown". */
+  state: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** Milliseconds, or -1 when the player does not say. */
+  positionMs: number;
+  durationMs: number;
+}
+
 /** One change to the phrase being spoken, from `sdk.captions`. */
 interface FaceclawCaptionLine {
   /** The whole phrase so far. It replaces the line before until `final` is true. */
@@ -233,6 +283,28 @@ interface FaceclawSdk {
     start(): Promise<true>;
     stop(): Promise<true>;
     onLine(listener: (line: FaceclawCaptionLine) => void): () => void;
+  };
+  /** The weather where the phone is, as Faceclaw's Weather app has it. Needs the `location` permission. Test `sdk.supports("weather")` first. */
+  weather: {
+    /** Rejects without the permission, when the wearer has not allowed the position, or when the weather service cannot be reached. */
+    get(): Promise<FaceclawWeather>;
+  };
+  /** The phone's calendar. Needs the `calendar` permission. Test `sdk.supports("calendar")` first. */
+  calendar: {
+    /** Coming events, soonest first: 10 over 7 days unless given, at most 50 over 14 days. Rejects without the permission or when the phone refuses the calendar. */
+    upcoming(options?: { max?: number; days?: number }): Promise<FaceclawCalendarEvent[]>;
+  };
+  /** The phone's notifications, newest first. Needs the `notifications` permission. Test `sdk.supports("notifications")` first. */
+  notifications: {
+    /** 20 unless given, at most 50. Apps the wearer keeps off the glasses are left out. */
+    list(max?: number): Promise<FaceclawNotification[]>;
+  };
+  /** The phone's music player. Needs the `media` permission. Test `sdk.supports("media")` first. */
+  media: {
+    now(): Promise<FaceclawMedia>;
+    playPause(): Promise<true>;
+    next(): Promise<true>;
+    previous(): Promise<true>;
   };
   /** Head tilt from the glasses' accelerometer. Not available on every phone: start() rejects where it is not. */
   motion: {

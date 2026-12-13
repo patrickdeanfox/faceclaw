@@ -438,7 +438,7 @@
                 </div>
               </div>
               <div data-pane="phoneData" hidden>
-                <p class="help">What the phone knows and Faceclaw's own apps show. Used when Faceclaw itself is on the display; an app running alone does not see it.</p>
+                <p class="help">What the phone knows: Faceclaw's own apps show it, and an app reads it with sdk.weather, sdk.calendar, sdk.notifications and sdk.media.</p>
                 <div class="divider"></div>
                 <div class="switch-row"><div><div class="label">Weather service answers</div><p class="help">Off is a phone that cannot reach it. The weather also needs the position allowed on the Location tab.</p></div><input class="switch" id="wxOn" type="checkbox" checked aria-label="Weather service answers"></div>
                 <div class="field">
@@ -627,6 +627,10 @@ var PHONE_MUSIC = { appName: "Player", queue: "First Light | The Examples | Demo
 var PHONE_NOTES = { list: "Messages | Sam | Running ten minutes late\nMail | Weekly report | The numbers are in", fresh: "Messages | Alex | Are you free at three?",
   packagePrefix: "simulator.", keyPrefix: "sim:" };
 var MINUTE_MS = 60000;
+var DAY_MS = 86400000;
+// Why the phone refuses, for an app running alone. Keep in sync with the messages in app/apps/evenhub/sdk/phone-data.ts and sdk/simulator/faceclaw/native/weather.ts.
+var PHONE_REFUSED = { location: "Location permission is required for local weather.", weather: "Couldn't reach the weather service. Check the phone's connection and retry.",
+  calendar: "the phone has not allowed Faceclaw to read the calendar" };
 var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -1156,6 +1160,7 @@ function makeHost() {
       return Promise.resolve(el("modelReply").value);
     },
     confirmModelUse: function () { return Promise.resolve(el("allowModel").checked); },
+    phoneData: shortcutPhoneData(),
     now: Date.now
   });
 }
@@ -1498,6 +1503,41 @@ function postNotification() {
   el("noteList").value = [line].concat(phoneLines("noteList").filter(function (other) { return other.trim() !== line; })).join("\n");
   note("notification posted: " + line);
   if (faceclawPhoneData) faceclawPhoneData.notifications(PHONE_NOTES.keyPrefix + line);
+}
+// The same tab for an app running alone: the shapes app/apps/evenhub/sdk/phone-data.ts makes from Faceclaw's own readers
+// (keep in sync), made here straight from the tab.
+function shortcutPhoneData() {
+  function refuse(message) { return Promise.reject(new Error(message)); }
+  return {
+    weather: function () {
+      var weather = phoneWeather();
+      if (!el("locAllowed").checked) return refuse("weather: " + PHONE_REFUSED.location);
+      if (!weather) return refuse("weather: " + PHONE_REFUSED.weather);
+      var nowMs = Date.now();
+      return Promise.resolve({ place: weather.place, temperatureF: weather.temperatureF, description: weather.description, condition: weather.condition,
+        humidityPercent: weather.humidityPercent, windSpeedMph: weather.windSpeedMph, windDirection: weather.windDirection, daytime: weather.daytime, updatedMs: nowMs,
+        forecast: weather.forecast.map(function (period) {
+          return { name: period.name, startMs: nowMs, temperatureF: period.temperatureF, description: period.description, condition: period.condition, precipitationPercent: null, daytime: period.daytime };
+        }) });
+    },
+    calendar: function (maxEvents, days) {
+      if (!el("calOn").checked) return refuse("calendar: " + PHONE_REFUSED.calendar);
+      var untilMs = Date.now() + days * DAY_MS;
+      return Promise.resolve(phoneCalendar().filter(function (event) { return event.startMs < untilMs; }).sort(function (a, b) { return a.startMs - b.startMs; }).slice(0, maxEvents)
+        .map(function (event) { return { title: event.title, startMs: event.startMs, endMs: event.endMs, allDay: event.allDay, location: event.location, calendar: event.calendarName }; }));
+    },
+    notifications: function (max) {
+      return Promise.resolve(phoneNotifications().slice(0, max).map(function (item) { return { app: item.appName, title: item.title, text: item.text, postedMs: item.postTime }; }));
+    },
+    media: function () {
+      var media = phoneMedia();
+      var track = media && media.queue[media.current];
+      if (!track) return Promise.resolve({ available: false, app: "", state: "idle", title: "", artist: "", album: "", positionMs: -1, durationMs: -1 });
+      return Promise.resolve({ available: true, app: media.appName, state: media.playing ? "playing" : "paused", title: track.title, artist: track.artist, album: track.album,
+        positionMs: media.positionMs, durationMs: media.durationMs });
+    },
+    mediaCommand: function (command) { phoneMediaCommand({ kind: command }); return Promise.resolve(); }
+  };
 }
 function initPhoneData() {
   el("calEvents").value = PHONE_CALENDAR.events;

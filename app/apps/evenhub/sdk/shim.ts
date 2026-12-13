@@ -608,6 +608,19 @@ export const FACECLAW_SDK_SCRIPT = `
     stop: function () { return call("captionsStop"); },
     onLine: function (cb) { return on("caption", cb); }
   };
+  // ---- the phone's own data ----
+  // What Faceclaw's Weather, Calendar, Notifications and Music apps show. Each needs its manifest permission
+  // (location for the weather, then calendar, notifications, media) and rejects with the reason when it cannot answer.
+  sdk.weather = { get: function () { return call("weatherGet"); } };
+  // options: { max, days }, both optional.
+  sdk.calendar = { upcoming: function (options) { return call("calendarUpcoming", [options || {}]); } };
+  sdk.notifications = { list: function (max) { return call("notificationsList", max ? [max] : []); } };
+  sdk.media = {
+    now: function () { return call("mediaNow"); },
+    playPause: function () { return call("mediaCommand", ["playPause"]); },
+    next: function () { return call("mediaCommand", ["next"]); },
+    previous: function () { return call("mediaCommand", ["previous"]); }
+  };
   // ---- motion ----
   sdk.motion = {
     start: function () {
@@ -797,7 +810,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

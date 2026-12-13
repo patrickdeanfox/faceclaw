@@ -38,6 +38,11 @@ export const SDK_METHOD = {
   photoRequest: "photoRequest",
   captionsStart: "captionsStart",
   captionsStop: "captionsStop",
+  weatherGet: "weatherGet",
+  calendarUpcoming: "calendarUpcoming",
+  notificationsList: "notificationsList",
+  mediaNow: "mediaNow",
+  mediaCommand: "mediaCommand",
 } as const;
 
 /** The manifest permission a photo from the phone needs (apps/evenhub/permissions.ts). */
@@ -45,6 +50,73 @@ export const SDK_PHOTO_PERMISSION = "album";
 
 /** Live captions listen through a microphone, so they need one of the manifest's microphone permissions. */
 export const SDK_CAPTIONS_PERMISSIONS = ["g2-microphone", "phone-microphone", "microphone"] as const;
+
+/**
+ * The manifest permissions the phone's own data needs. The weather is for
+ * where the phone is, so it goes with location. Keep in sync with the labels
+ * in apps/evenhub/permissions.ts and the text in sdk/guide.ts.
+ */
+export const SDK_WEATHER_PERMISSION = "location";
+export const SDK_CALENDAR_PERMISSION = "calendar";
+export const SDK_NOTIFICATIONS_PERMISSION = "notifications";
+export const SDK_MEDIA_PERMISSION = "media";
+
+/** How many calendar events, days ahead and notifications one call returns: when the app names none, and at most. Keep in sync with sdk/guide.ts. */
+export const SDK_CALENDAR_DEFAULT_EVENTS = 10;
+export const SDK_CALENDAR_MAX_EVENTS = 50;
+export const SDK_CALENDAR_DEFAULT_DAYS = 7;
+export const SDK_CALENDAR_MAX_DAYS = 14;
+export const SDK_NOTIFICATIONS_DEFAULT = 20;
+export const SDK_NOTIFICATIONS_MAX = 50;
+
+/** The music player's buttons an app may press. Keep in sync with sdk.media in sdk/shim.ts. */
+export const SDK_MEDIA_COMMANDS = ["playPause", "next", "previous"] as const;
+export type SdkMediaCommand = (typeof SDK_MEDIA_COMMANDS)[number];
+
+/** The weather where the phone is. */
+export type SdkWeather = {
+  place: string;
+  temperatureF: number | null;
+  description: string;
+  /** A coarse sky name such as "clear" or "rain" (native/weather.ts WeatherCondition); null when unknown. */
+  condition: string | null;
+  humidityPercent: number | null;
+  windSpeedMph: number | null;
+  windDirection: string;
+  daytime: boolean;
+  updatedMs: number | null;
+  forecast: { name: string; startMs: number; temperatureF: number | null; description: string; condition: string | null; precipitationPercent: number | null; daytime: boolean }[];
+};
+
+export type SdkCalendarEvent = { title: string; startMs: number; endMs: number; allDay: boolean; location: string; calendar: string };
+
+export type SdkNotification = { app: string; title: string; text: string; postedMs: number };
+
+/** What the phone's music player has. With `available` false nothing is open and the rest is empty. */
+export type SdkMedia = {
+  available: boolean;
+  app: string;
+  /** "playing", "paused" or another of native/media-types.ts MediaPlaybackState. */
+  state: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** -1 when the player does not say. */
+  positionMs: number;
+  durationMs: number;
+};
+
+/**
+ * The phone's own data, read through the code Faceclaw's built-in apps use
+ * (sdk/phone-data.ts). Each rejects with a message fit for the app.
+ */
+export type SdkPhoneData = {
+  weather: () => Promise<SdkWeather>;
+  calendar: (maxEvents: number, days: number) => Promise<SdkCalendarEvent[]>;
+  notifications: (max: number) => Promise<SdkNotification[]>;
+  media: () => Promise<SdkMedia>;
+  mediaCommand: (command: SdkMediaCommand) => Promise<void>;
+};
 
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 export const SDK_NOTIFY_MAX_LENGTH = 200;
@@ -139,8 +211,14 @@ export type SdkHostDeps = {
   askModel: (request: SdkModelRequest) => Promise<string>;
   /** Ask the wearer, once, whether this app may use their model. */
   confirmModelUse: () => Promise<boolean>;
+  phoneData: SdkPhoneData;
   now: () => number;
 };
+
+/** A whole number from 1 to `most` the app asked for, or `fallback` when it named none. */
+function count(asked: unknown, fallback: number, most: number): number {
+  return typeof asked === "number" && asked >= 1 ? Math.min(most, Math.floor(asked)) : fallback;
+}
 
 export class SdkHost {
   private started = false;
@@ -231,6 +309,27 @@ export class SdkHost {
       case SDK_METHOD.captionsStop:
         this.deps.stopCaptions();
         return true;
+      case SDK_METHOD.weatherGet:
+        this.needs(SDK_WEATHER_PERMISSION, "the weather");
+        return this.deps.phoneData.weather();
+      case SDK_METHOD.calendarUpcoming: {
+        this.needs(SDK_CALENDAR_PERMISSION, "the calendar");
+        const options = typeof params[0] === "object" && params[0] !== null ? (params[0] as Record<string, unknown>) : {};
+        return this.deps.phoneData.calendar(
+          count(options.max, SDK_CALENDAR_DEFAULT_EVENTS, SDK_CALENDAR_MAX_EVENTS), count(options.days, SDK_CALENDAR_DEFAULT_DAYS, SDK_CALENDAR_MAX_DAYS));
+      }
+      case SDK_METHOD.notificationsList:
+        this.needs(SDK_NOTIFICATIONS_PERMISSION, "notifications");
+        return this.deps.phoneData.notifications(count(params[0], SDK_NOTIFICATIONS_DEFAULT, SDK_NOTIFICATIONS_MAX));
+      case SDK_METHOD.mediaNow:
+        this.needs(SDK_MEDIA_PERMISSION, "the music player");
+        return this.deps.phoneData.media();
+      case SDK_METHOD.mediaCommand: {
+        this.needs(SDK_MEDIA_PERMISSION, "the music player");
+        const command = SDK_MEDIA_COMMANDS.find((known) => known === params[0]);
+        if (!command) throw new Error(`media: unknown command; use one of ${SDK_MEDIA_COMMANDS.join(", ")}`);
+        return this.deps.phoneData.mediaCommand(command).then(() => true);
+      }
       case SDK_METHOD.error:
         this.reportError(typeof params[0] === "string" ? params[0] : "unknown error");
         return null;
@@ -253,6 +352,11 @@ export class SdkHost {
       default:
         throw new Error(`unknown SDK method ${method}`);
     }
+  }
+
+  /** Refuse a call whose manifest permission the app did not declare. */
+  private needs(permission: string, what: string): void {
+    if (!this.deps.declares(permission)) throw new Error(`${what} needs { "name": "${permission}" } in the manifest permissions`);
   }
 
   private async aiAsk(raw: unknown): Promise<string> {

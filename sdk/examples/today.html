@@ -1,0 +1,133 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Today", "sdk": 1, "permissions": [{ "name": "location" }, { "name": "calendar" }, { "name": "notifications" }, { "name": "media" }] }</script>
+  <title>Today</title>
+</head>
+<body>
+  <main>
+    <h1>Today</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 24;
+    var ROW = { top: 92, step: 62, titleHeight: 34, detailHeight: 26, max: 5 };
+    var GRAY = { title: 15, value: 13, label: 8, hint: 7 };
+    var REFRESH_MS = 30000;
+    var CALENDAR = { max: ROW.max, days: 7 };
+    var PAGES = ["Weather", "Calendar", "Notifications", "Music"];
+    var MUSIC_PAGE = 3;
+    var TEXT = { loading: "Loading...", none: "Nothing here.", nothingPlaying: "Nothing is playing.", allDay: "all day",
+      hint: "scroll for the next page, tap to read again", musicHint: "scroll for the next page, tap to play or pause" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var page = 0;
+    var rows = [];
+    var message = TEXT.loading;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function twoDigits(value) { return (value < 10 ? "0" : "") + value; }
+    function clock(ms) { var time = new Date(ms); return time.getHours() + ":" + twoDigits(time.getMinutes()); }
+    function degrees(value) { return value === null ? "" : Math.round(value) + " F"; }
+    function weatherRows(weather) {
+      return [[degrees(weather.temperatureF) + "  " + weather.description, weather.place]].concat(
+        weather.forecast.map(function (period) { return [period.name + "  " + degrees(period.temperatureF), period.description]; }));
+    }
+    function calendarRows(events) {
+      return events.map(function (event) {
+        return [event.title, (event.allDay ? TEXT.allDay : clock(event.startMs)) + (event.location ? "  " + event.location : "")];
+      });
+    }
+    function notificationRows(list) {
+      return list.map(function (item) { return [item.app + (item.title ? ": " + item.title : ""), item.text]; });
+    }
+    function mediaRows(media) {
+      if (!media.available) return [[TEXT.nothingPlaying, ""]];
+      return [[media.title, media.artist], [media.state, media.app]];
+    }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas;
+      var width = canvas.width - 2 * MARGIN;
+      sdk.begin();
+      sdk.text(MARGIN, 28, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.LEFT, 0, PAGES[page]);
+      sdk.text(MARGIN, 40, width, 30, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.RIGHT, 0, (page + 1) + " of " + PAGES.length);
+      rows.slice(0, ROW.max).forEach(function (row, index) {
+        var y = ROW.top + index * ROW.step;
+        sdk.text(MARGIN, y, width, ROW.titleHeight, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.LEFT, 0, row[0]);
+        sdk.text(MARGIN, y + ROW.titleHeight, width, ROW.detailHeight, GRAY.label, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, row[1]);
+      });
+      if (message) sdk.text(MARGIN, ROW.top, width, 120, GRAY.value, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
+      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, page === MUSIC_PAGE ? TEXT.musicHint : TEXT.hint);
+      sdk.present();
+    }
+
+    // ---- the phone's data ----
+    function read(wanted) {
+      if (wanted === 0) return sdk.weather.get().then(weatherRows);
+      if (wanted === 1) return sdk.calendar.upcoming(CALENDAR).then(calendarRows);
+      if (wanted === 2) return sdk.notifications.list(ROW.max).then(notificationRows);
+      return sdk.media.now().then(mediaRows);
+    }
+    function load() {
+      var wanted = page;
+      read(wanted).then(function (found) {
+        // The wearer may have scrolled on while the phone was answering.
+        if (wanted !== page) return;
+        rows = found;
+        message = found.length ? "" : TEXT.none;
+        draw();
+      }, function (error) {
+        if (wanted !== page) return;
+        rows = [];
+        message = String(error && error.message || error).replace("faceclawSdk: ", "");
+        log("read failed", message);
+        draw();
+      });
+    }
+    function turn(step) {
+      page = (page + step + PAGES.length) % PAGES.length;
+      rows = [];
+      message = TEXT.loading;
+      draw();
+      load();
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      if (!sdk.supports("weather")) {
+        document.getElementById("status").textContent = "This Faceclaw is too old for this app.";
+        return;
+      }
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.setInterval(REFRESH_MS);
+          sdk.onResize(draw);
+          draw();
+          load();
+        },
+        render: load,
+        event: function (event) {
+          if (event === sdk.EVENT.NEXT) turn(1);
+          else if (event === sdk.EVENT.PREVIOUS) turn(-1);
+          else if (event === sdk.EVENT.TAP && page === MUSIC_PAGE) sdk.media.playPause().then(load, load);
+          else if (event === sdk.EVENT.TAP) load();
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

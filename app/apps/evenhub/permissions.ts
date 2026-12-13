@@ -54,6 +54,13 @@ export function permissionLabel(name: EvenHubPermissionName): string {
       return "Camera";
     case "fs":
       return "Bundled files";
+    // The app SDK's own (sdk/host.ts SDK_CALENDAR_PERMISSION and its neighbours).
+    case "calendar":
+      return "Calendar";
+    case "notifications":
+      return "Notifications";
+    case "media":
+      return "Music player";
     default:
       return name;
   }
@@ -82,6 +89,12 @@ export function permissionDetail(permission: EvenHubPermission): string {
       return "Read photos from your album";
     case "camera":
       return "Capture photos from the camera";
+    case "calendar":
+      return "Read your coming calendar events";
+    case "notifications":
+      return "Read the phone's notifications";
+    case "media":
+      return "See what is playing and press play, next and previous";
     default:
       return "";
   }

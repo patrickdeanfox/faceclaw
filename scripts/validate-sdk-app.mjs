@@ -24,6 +24,16 @@ const DATA_SCRIPT_TYPES = new Set(["application/faceclaw-manifest+json", "applic
 const CANVAS = { width: 576, height: 452 };
 /** The position a dry run gives an app that declares the location permission. */
 const VALIDATOR_PLACE = { latitude: 51.5007, longitude: -0.1246, accuracy: 5 };
+/** What a dry run gives an app that reads the phone's own data: one of each, with text long enough to need fitting. */
+const VALIDATOR_PHONE_DATA = {
+  weather: async () => ({ place: "Validator Town", temperatureF: 58, description: "Partly cloudy with a light breeze", condition: "partly-cloudy", humidityPercent: 70,
+    windSpeedMph: 6, windDirection: "NW", daytime: true, updatedMs: Date.now(),
+    forecast: [{ name: "Tonight", startMs: Date.now(), temperatureF: 49, description: "Cloudy", condition: "cloudy", precipitationPercent: 20, daytime: false }] }),
+  calendar: async () => [{ title: "A meeting with a fairly long name", startMs: Date.now() + 1800000, endMs: Date.now() + 3600000, allDay: false, location: "Room 2", calendar: "Validator" }],
+  notifications: async () => [{ app: "Messages", title: "Sam", text: "A message long enough to need wrapping across lines on the glasses.", postedMs: Date.now() }],
+  media: async () => ({ available: true, app: "Player", state: "playing", title: "A Track With A Long Title", artist: "The Examples", album: "Demo Tape", positionMs: 30000, durationMs: 215000 }),
+  mediaCommand: async () => {},
+};
 /** The font the phone draws SDK text with; its real widths and line heights are used, without kerning. */
 const FONT_FILE = "app/fonts/ttf/Roboto-Regular.ttf";
 /** Where a character's bar starts and how tall it is, as shares of the line's ascent. */
@@ -184,7 +194,7 @@ async function dryRun(scripts, modules, appName, permissions) {
     closeApp() {}, appName, fonts: font,
     showNotice: (text) => result.log.push(`info: notice shown: ${text}`), openApp: () => false,
     askModel: async () => "(validator) a stand-in answer from the model, long enough to need wrapping across lines.",
-    confirmModelUse: async () => true, now: Date.now,
+    confirmModelUse: async () => true, now: Date.now, phoneData: VALIDATOR_PHONE_DATA,
   });
   win.__faceclawEvenHub = { postMessage(handler, argsJson, id) {
     const args = JSON.parse(argsJson);
