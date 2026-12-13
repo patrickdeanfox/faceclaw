@@ -6,6 +6,7 @@
  * the map bitmap (left pane) refreshes on a slow staleness policy, while the
  * guidance text (right pane) updates per GPS fix and ships as small deltas.
  */
+import { haloStyle } from "../../ui/halo/halo";
 import "@nativescript/core/globals";
 import { finishWorkerShutdown } from "../../ui/shell/worker-lifecycle";
 import { GrayImage } from "../../graphics/image";
@@ -1514,7 +1515,8 @@ function paintEdit(image: GrayImage, win: NavWindow, edit: DestinationEdit): voi
 function paintIdle(image: GrayImage, win: NavWindow): void {
   const { padding } = win.viewport;
   const text = pageText(win.viewport);
-  image.drawText(mediumFont, text.x, padding.top, "Navigate", 245);
+  // Halo's top row already says Navigate.
+  if (!haloStyle()) image.drawText(mediumFont, text.x, padding.top, "Navigate", 245);
   const busy = phase !== "idle";
   const entries = busy ? [] : idleEntries();
   const configured = isMapboxConfigured();
@@ -1542,7 +1544,7 @@ function paintIdle(image: GrayImage, win: NavWindow): void {
     drawFooter(
       image,
       win.viewport,
-      `${GESTURE_SCROLL} select   ${GESTURE_CLICK} ${configured ? "go" : "choose"}   ${GESTURE_SHORT_THEN_LONG_PRESS} menu   ${GESTURE_DOUBLE_CLICK} back`,
+      gestureHints([[GESTURE_SCROLL, "select"], [GESTURE_CLICK, configured ? "go" : "choose"], [GESTURE_SHORT_THEN_LONG_PRESS, "menu"], [GESTURE_DOUBLE_CLICK, "back"]]),
     );
   } else {
     drawFooter(image, win.viewport, gestureHints([[GESTURE_SHORT_THEN_LONG_PRESS, "menu"], [GESTURE_DOUBLE_CLICK, "back"]]));
@@ -1682,7 +1684,7 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
     image.drawText(smallFont, x, statusY, truncateText(smallFont, statusMessage, textWidth), 200);
   }
   const modeHint = mapMode === "follow" ? "overview" : "follow";
-  drawFooter(image, win.viewport, `${GESTURE_SCROLL} zoom   ${GESTURE_CLICK} ${modeHint}   ${GESTURE_DOUBLE_CLICK} back`, x);
+  drawFooter(image, win.viewport, gestureHints([[GESTURE_SCROLL, "zoom"], [GESTURE_CLICK, modeHint], [GESTURE_DOUBLE_CLICK, "back"]]), x);
 }
 
 /** Clear space under the text of the map-mode status banner. */

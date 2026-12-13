@@ -2021,7 +2021,7 @@ function threadFooterHint(): { text: string; value: number } {
   if (error) return { text: error, value: 150 };
   const pending = view.handle.model.pendingRequests()[0];
   if (pending) {
-    return { text: `${GESTURE_CLICK} ${pending.kind === "approval" ? "respond to approval" : "answer question"}`, value: 255 };
+    return { text: gestureHints([[GESTURE_CLICK, pending.kind === "approval" ? "respond to approval" : "answer question"]]), value: 255 };
   }
   if (view.firstLine !== null) return { text: gestureHints([[GESTURE_CLICK, "reply   (scrolled back)"]]), value: 120 };
   return { text: gestureHints([[GESTURE_CLICK, "reply"]]), value: 110 };

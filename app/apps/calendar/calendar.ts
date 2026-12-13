@@ -1,3 +1,4 @@
+import { fillHaloPill, haloFont, haloStyle, HALO_BRIGHT, HALO_DIM } from "../../ui/halo/halo";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
@@ -31,6 +32,9 @@ const MESSAGE_INDENT = 6;
 const MESSAGE_OFFSET_Y = 64;
 
 /** Height of the day header band above a row that starts a new day. */
+/** Halo: the corner radius of a chosen event, which can be several lines tall. */
+const HALO_CARD_ROW_RADIUS = 14;
+
 function dayHeaderHeight(font: UiFont): number {
   return font.lineHeight + 4;
 }
@@ -65,14 +69,14 @@ export class CalendarLayer implements Layer {
     const titleY = padding.top + TITLE_OFFSET_Y;
 
     if (!hasCalendarPermission()) {
-      image.drawText(font, titleX, titleY, "Calendar", 220);
+      if (!haloStyle()) image.drawText(font, titleX, titleY, "Calendar", 220);
       this.paintPermissionPrompt(image, font, viewport);
       return image;
     }
 
     const events = readUpcomingEvents(MAX_EVENTS);
     if (!events.length) {
-      image.drawText(font, titleX, titleY, "Calendar", 220);
+      if (!haloStyle()) image.drawText(font, titleX, titleY, "Calendar", 220);
       const state = getCalendarReadState();
       image.drawText(font, titleX + MESSAGE_INDENT, padding.top + MESSAGE_OFFSET_Y, state === "loading" ? "Loading calendar..."
         : state === "error" ? "Calendar unavailable. Try again shortly." : "No upcoming events.", 190);
@@ -86,12 +90,13 @@ export class CalendarLayer implements Layer {
     // and rows scrolled past an end are cut off right at the edge. The
     // padding suggested for those edges is inside the scrolled content
     // instead: above the title and below the last row.
-    const listTop = titleY + TITLE_BAND;
+    // Halo's top row already says Calendar: the list starts at the top.
+    const listTop = haloStyle() ? padding.top : titleY + TITLE_BAND;
     const scrollY = scrollForSelected(rows, this.selectedIndex, height - listTop, padding.bottom);
     // The title scrolls away with the list; row text is deferred glyphs
     // (composited above raster fills), so a fixed title would show through
     // rows scrolled over it.
-    if (titleY - scrollY + font.lineHeight > 0) {
+    if (!haloStyle() && titleY - scrollY + font.lineHeight > 0) {
       image.drawText(font, titleX, titleY - scrollY, "Calendar", 220);
     }
     const rowWidth = width - padding.left - padding.right;
@@ -181,11 +186,21 @@ function drawEventRow(
 ): void {
   const textX = x + ROW_TEXT_INSET;
   let cursorY = y;
+  const halo = haloStyle();
   if (row.dayHeader) {
-    image.drawText(font, textX, cursorY + 2, row.dayHeader, 150);
+    // Halo: the day is a small dim label over its events.
+    if (halo) image.drawText(haloFont("caption"), textX, cursorY + 2 + font.lineHeight - haloFont("caption").lineHeight, row.dayHeader, HALO_DIM);
+    else image.drawText(font, textX, cursorY + 2, row.dayHeader, 150);
     cursorY += dayHeaderHeight(font);
   }
   const bodyHeight = row.lines.length * lineStep(font) + 4;
+  if (halo) {
+    // The event's time and title bright, its details dim; the chosen one filled.
+    const maxWidth = width - 2 * ROW_TEXT_INSET;
+    row.lines.forEach((line, index) => image.drawText(font, textX, cursorY + 3 + index * lineStep(font), truncateText(font, line, maxWidth), index === 0 ? HALO_BRIGHT : HALO_DIM));
+    if (selected) fillHaloPill(image, x, cursorY, width, bodyHeight, HALO_CARD_ROW_RADIUS);
+    return;
+  }
   if (selected) {
     image.fillRoundedRect(x, cursorY, width, bodyHeight, 15, 6);
     image.drawRoundedRect(x, cursorY, width, bodyHeight, 90, 6);

@@ -73,11 +73,12 @@ const GLYPH_WORDS: Record<string, { gesture: string; menu?: boolean }> = {
   "\u25bc": { gesture: "Swipe down" },
   "\u2014": { gesture: "Hold" },
   "\u25cf\u2014": { gesture: "Tap and hold", menu: true },
+  "\u25cf / \u25cf\u25cf": { gesture: "Tap or double tap" },
 };
 /** Actions that read better with their own words than "to <action>". */
 const ACTION_WORDS: Record<string, string> = {
   back: "go back", done: "finish", size: "change the size", duration: "set the duration", gamma: "change gamma",
-  menu: "open the menu", "hold to talk": "talk", move: "move", rotate: "rotate", pick: "pick", row: "move", power: "set the power",
+  menu: "open the menu", "hold to talk": "talk", "+2": "turn up", "-2": "turn down", move: "move", rotate: "rotate", pick: "pick", row: "move", power: "set the power",
 };
 
 /**
@@ -89,7 +90,7 @@ export function haloGlyphHint(pairs: ReadonlyArray<readonly [string, string]>): 
   return pairs.map(([glyph, action]) => {
     const words = GLYPH_WORDS[glyph];
     if (!words) return `${glyph} ${action}`;
-    return `${words.gesture} ${words.menu ? "for" : "to"} ${ACTION_WORDS[action] ?? action}`;
+    return words.menu ? `${words.gesture} for ${action}` : `${words.gesture} to ${ACTION_WORDS[action] ?? action}`;
   }).join(" · ");
 }
 

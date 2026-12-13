@@ -167,3 +167,40 @@ test("every built-in app opens in Faceclaw's shell without an error", { skip: SK
     assert.deepEqual(failures, [], "an app reported an error");
   });
 });
+
+/** Lit pixels in a rectangle given in the glasses' 640 x 480 pixels, whatever size the page draws the display at. */
+const litIn = (page, rect) => page.evaluate((box) => {
+  const screen = document.getElementById("screen");
+  const scaleX = screen.width / 640, scaleY = screen.height / 480;
+  const data = screen.getContext("2d").getImageData(Math.round(box.x * scaleX), Math.round(box.y * scaleY),
+    Math.round(box.width * scaleX), Math.round(box.height * scaleY)).data;
+  let lit = 0;
+  for (let at = 1; at < data.length; at += 4) if (data[at] > 0) lit++;
+  return lit;
+}, rect);
+/** Halo's band below its top row, left of the wheel's strip (the middle that stays empty at rest), and the strip. */
+const HALO_MIDDLE = { x: 20, y: 140, width: 480, height: 230 };
+const HALO_STRIP = { x: 576, y: 96, width: 64, height: 288 };
+const gesture = async (page, type) => {
+  await page.evaluate((name) => faceclaw.gesture(name, "ring"), type);
+  await page.waitForTimeout(STEP_MS);
+};
+
+test("Halo: the middle is empty at rest, a swipe opens the picker on the wheel, and the switcher names the open apps", { skip: SKIP, timeout: TEST_TIMEOUT_MS }, async () => {
+  await withPage("?in=faceclaw", async (page) => {
+    assert.ok(await litIn(page, HALO_STRIP) > 0, "the wheel's hairline is drawn");
+    assert.equal(await litIn(page, HALO_MIDDLE), 0, "nothing sits in the middle at rest");
+    await gesture(page, "scroll-down");
+    assert.ok(await litIn(page, HALO_MIDDLE) > 0, "the picker's names show beside the wheel");
+    await gesture(page, "double-click");
+    assert.equal(await litIn(page, HALO_MIDDLE), 0, "a double tap folds the picker away");
+    await page.evaluate(() => faceclaw.launch("timer"));
+    await page.waitForTimeout(STEP_MS);
+    await gesture(page, "double-click");
+    const switcher = await litIn(page, HALO_MIDDLE);
+    assert.ok(switcher > 0, "the switcher names the open apps");
+    await gesture(page, "scroll-up");
+    await gesture(page, "click");
+    assert.ok(await litIn(page, HALO_MIDDLE) > 0, "choosing Apps opens the picker");
+  });
+});

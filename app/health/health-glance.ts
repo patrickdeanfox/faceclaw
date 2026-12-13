@@ -450,7 +450,7 @@ function drawMetricDetail(
     );
   }
 
-  drawFooter(image, size, fonts, `${GESTURE_SCROLL} ${pageHint(metric)}`);
+  drawFooter(image, size, fonts, gestureHints([[GESTURE_SCROLL, pageHint(metric)]]));
 }
 
 function summaryFor(metric: SampleMetric, summary: DailySummary | null): MetricSummary {

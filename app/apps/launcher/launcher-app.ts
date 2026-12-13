@@ -151,6 +151,8 @@ class LauncherGridLayer implements Layer {
   onFocus(lastInput: InputEvent | null): void {
     this.grid.onFocus(lastInput);
     this.folder?.onFocus(lastInput);
+    // Halo: choosing Apps on the switcher's wheel opens the picker on it.
+    if (haloChrome() && lastInput?.type === "click") this.picker.show();
   }
 
   /** The picker's wheel for the shell to show, or null at rest. */
@@ -445,6 +447,12 @@ class HaloPicker {
     this.open = false;
     this.folder = null;
     this.clearIdle();
+  }
+
+  /** Open the wheel where it was, as a first swipe would. */
+  show(): void {
+    this.open = true;
+    this.armIdle();
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {

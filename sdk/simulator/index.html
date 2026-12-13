@@ -15027,10 +15027,11 @@ function renderCalendarDateIcon(size) {
 exports.renderCalendarDateIcon = renderCalendarDateIcon;
 
 } },
-"app/apps/calendar/calendar.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../util/numeric-util":"app/util/numeric-util.ts","../../native/calendar":"app/native/calendar.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/gestures":"app/ui/gestures.ts","../../native/calendar-permissions":"app/native/calendar-permissions.ts","../../ui/metrics":"app/ui/metrics.ts","../../util/date-util":"app/util/date-util.ts","./event-days":"app/apps/calendar/event-days.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/calendar/calendar.ts": { imports: {"../../ui/halo/halo":"app/ui/halo/halo.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../util/numeric-util":"app/util/numeric-util.ts","../../native/calendar":"app/native/calendar.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/gestures":"app/ui/gestures.ts","../../native/calendar-permissions":"app/native/calendar-permissions.ts","../../ui/metrics":"app/ui/metrics.ts","../../util/date-util":"app/util/date-util.ts","./event-days":"app/apps/calendar/event-days.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.eventTimeLabel = exports.formatEventTime = exports.dayHeaderLabel = exports.CalendarLayer = void 0;
+const halo_1 = require("../../ui/halo/halo");
 const ui_fonts_1 = require("../../graphics/ui-fonts");
 const image_1 = require("../../graphics/image");
 const textwrap_1 = require("../../graphics/textwrap");
@@ -15060,6 +15061,8 @@ const MAX_EVENTS = 50;
 const MESSAGE_INDENT = 6;
 const MESSAGE_OFFSET_Y = 64;
 /** Height of the day header band above a row that starts a new day. */
+/** Halo: the corner radius of a chosen event, which can be several lines tall. */
+const HALO_CARD_ROW_RADIUS = 14;
 function dayHeaderHeight(font) {
     return font.lineHeight + 4;
 }
@@ -15084,13 +15087,15 @@ class CalendarLayer {
         const titleX = padding.left + ROW_TEXT_INSET;
         const titleY = padding.top + TITLE_OFFSET_Y;
         if (!(0, calendar_permissions_1.hasCalendarPermission)()) {
-            image.drawText(font, titleX, titleY, "Calendar", 220);
+            if (!(0, halo_1.haloStyle)())
+                image.drawText(font, titleX, titleY, "Calendar", 220);
             this.paintPermissionPrompt(image, font, viewport);
             return image;
         }
         const events = (0, calendar_1.readUpcomingEvents)(MAX_EVENTS);
         if (!events.length) {
-            image.drawText(font, titleX, titleY, "Calendar", 220);
+            if (!(0, halo_1.haloStyle)())
+                image.drawText(font, titleX, titleY, "Calendar", 220);
             const state = (0, calendar_1.getCalendarReadState)();
             image.drawText(font, titleX + MESSAGE_INDENT, padding.top + MESSAGE_OFFSET_Y, state === "loading" ? "Loading calendar..."
                 : state === "error" ? "Calendar unavailable. Try again shortly." : "No upcoming events.", 190);
@@ -15102,12 +15107,13 @@ class CalendarLayer {
         // and rows scrolled past an end are cut off right at the edge. The
         // padding suggested for those edges is inside the scrolled content
         // instead: above the title and below the last row.
-        const listTop = titleY + TITLE_BAND;
+        // Halo's top row already says Calendar: the list starts at the top.
+        const listTop = (0, halo_1.haloStyle)() ? padding.top : titleY + TITLE_BAND;
         const scrollY = scrollForSelected(rows, this.selectedIndex, height - listTop, padding.bottom);
         // The title scrolls away with the list; row text is deferred glyphs
         // (composited above raster fills), so a fixed title would show through
         // rows scrolled over it.
-        if (titleY - scrollY + font.lineHeight > 0) {
+        if (!(0, halo_1.haloStyle)() && titleY - scrollY + font.lineHeight > 0) {
             image.drawText(font, titleX, titleY - scrollY, "Calendar", 220);
         }
         const rowWidth = width - padding.left - padding.right;
@@ -15187,11 +15193,24 @@ function buildEventRows(font, events) {
 function drawEventRow(image, font, row, x, y, width, selected) {
     const textX = x + ROW_TEXT_INSET;
     let cursorY = y;
+    const halo = (0, halo_1.haloStyle)();
     if (row.dayHeader) {
-        image.drawText(font, textX, cursorY + 2, row.dayHeader, 150);
+        // Halo: the day is a small dim label over its events.
+        if (halo)
+            image.drawText((0, halo_1.haloFont)("caption"), textX, cursorY + 2 + font.lineHeight - (0, halo_1.haloFont)("caption").lineHeight, row.dayHeader, halo_1.HALO_DIM);
+        else
+            image.drawText(font, textX, cursorY + 2, row.dayHeader, 150);
         cursorY += dayHeaderHeight(font);
     }
     const bodyHeight = row.lines.length * (0, metrics_1.lineStep)(font) + 4;
+    if (halo) {
+        // The event's time and title bright, its details dim; the chosen one filled.
+        const maxWidth = width - 2 * ROW_TEXT_INSET;
+        row.lines.forEach((line, index) => image.drawText(font, textX, cursorY + 3 + index * (0, metrics_1.lineStep)(font), (0, textwrap_1.truncateText)(font, line, maxWidth), index === 0 ? halo_1.HALO_BRIGHT : halo_1.HALO_DIM));
+        if (selected)
+            (0, halo_1.fillHaloPill)(image, x, cursorY, width, bodyHeight, HALO_CARD_ROW_RADIUS);
+        return;
+    }
     if (selected) {
         image.fillRoundedRect(x, cursorY, width, bodyHeight, 15, 6);
         image.drawRoundedRect(x, cursorY, width, bodyHeight, 90, 6);
@@ -34301,10 +34320,11 @@ const ui_fonts_1 = require("../../graphics/ui-fonts");
 exports.glanceFont = new ui_fonts_1.UiFontOverride("glanceboard.font");
 
 } },
-"app/apps/glanceboard/glanceboard-app.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/font-picker":"app/ui/font-picker.ts","../../ui/menu":"app/ui/menu.ts","../../g2/head-angle":"app/g2/head-angle.ts","../../native/glasses-controls":"app/native/glasses-controls.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/wake-gesture-settings":"app/ui/wake-gesture-settings.ts","./board":"app/apps/glanceboard/board.ts","./glance-font":"app/apps/glanceboard/glance-font.ts","./glanceboard-settings":"app/apps/glanceboard/glanceboard-settings.ts","./layout":"app/apps/glanceboard/layout.ts","./widgets":"app/apps/glanceboard/widgets/index.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/glanceboard/glanceboard-app.ts": { imports: {"../../ui/halo/halo":"app/ui/halo/halo.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/font-picker":"app/ui/font-picker.ts","../../ui/menu":"app/ui/menu.ts","../../g2/head-angle":"app/g2/head-angle.ts","../../native/glasses-controls":"app/native/glasses-controls.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/wake-gesture-settings":"app/ui/wake-gesture-settings.ts","./board":"app/apps/glanceboard/board.ts","./glance-font":"app/apps/glanceboard/glance-font.ts","./glanceboard-settings":"app/apps/glanceboard/glanceboard-settings.ts","./layout":"app/apps/glanceboard/layout.ts","./widgets":"app/apps/glanceboard/widgets/index.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createGlanceboardAppWindow = exports.GLANCEBOARD_SURFACE_ID = exports.GLANCEBOARD_WINDOW_ID = void 0;
+const halo_1 = require("../../ui/halo/halo");
 const image_1 = require("../../graphics/image");
 const textwrap_1 = require("../../graphics/textwrap");
 const ui_fonts_1 = require("../../graphics/ui-fonts");
@@ -34447,10 +34467,13 @@ class GlanceboardHomeLayer {
         const menuX = padding.left;
         const titleX = menuX + HOME_ROW_TEXT_X;
         const titleY = padding.top + TITLE_OFFSET_Y;
-        image.drawText(font, titleX, titleY, "Glanceboard", 220);
+        // Halo's top row already says Glanceboard: the paragraph starts at the top.
+        const halo = (0, halo_1.haloStyle)();
+        if (!halo)
+            image.drawText(font, titleX, titleY, "Glanceboard", 220);
         const step = (0, metrics_1.lineStep)(font);
-        const paragraphX = titleX + PARAGRAPH_INDENT;
-        let y = titleY + step + 6;
+        const paragraphX = halo ? titleX : titleX + PARAGRAPH_INDENT;
+        let y = halo ? titleY : titleY + step + 6;
         for (const line of (0, textwrap_1.wrapText)(font, INTRO, half - PARAGRAPH_RIGHT_GAP - paragraphX)) {
             image.drawText(font, paragraphX, y, line, 160);
             y += step;
@@ -37186,6 +37209,9 @@ class LauncherGridLayer {
     onFocus(lastInput) {
         this.grid.onFocus(lastInput);
         this.folder?.onFocus(lastInput);
+        // Halo: choosing Apps on the switcher's wheel opens the picker on it.
+        if ((0, geometry_1.haloChrome)() && lastInput?.type === "click")
+            this.picker.show();
     }
     /** The picker's wheel for the shell to show, or null at rest. */
     haloWheel() {
@@ -37463,6 +37489,11 @@ class HaloPicker {
         this.open = false;
         this.folder = null;
         this.clearIdle();
+    }
+    /** Open the wheel where it was, as a first swipe would. */
+    show() {
+        this.open = true;
+        this.armIdle();
     }
     async handleInput(event, ctx) {
         const entries = this.entries();
@@ -44627,7 +44658,7 @@ class MusicAppLayer {
             for (let index = 0; index < lines.length; index++) {
                 image.drawText(font, padding.left + PROMPT_INDENT, padding.top + index * (0, metrics_1.lineStep)(font), lines[index], 180);
             }
-            image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, `${gestures_1.GESTURE_CLICK} ${media_controller_1.mediaControllerBridge.accessAction}`, 110);
+            image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, media_controller_1.mediaControllerBridge.accessAction]]), 110);
             return image;
         }
         // Lists' selection boxes start at the window's left padding and stop
@@ -45638,7 +45669,7 @@ function drawThickLine(image, from, to, thickness, value) {
 }
 
 } },
-"app/apps/navigate/navigate-app.worker.ts": { imports: {"@nativescript/core/globals":"@nativescript/core","../../ui/shell/worker-lifecycle":"app/ui/shell/worker-lifecycle.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../native/frame-timings":"app/native/frame-timings.ts","../../native/active-display":"app/native/active-display.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/settings-store":"app/native/settings-store.ts","../../ui/clock-format":"app/ui/clock-format.ts","../../native/open-url":"app/native/open-url.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","./destinations":"app/apps/navigate/destinations.ts","../../ui/viewport":"app/ui/viewport.ts","../../ui/gestures":"app/ui/gestures.ts","./navigation-sensors":"app/apps/navigate/navigation-sensors.ts","../../native/mapbox":"app/native/mapbox.ts","../compass/calibration":"app/apps/compass/calibration.ts","./route-follower":"app/apps/navigate/route-follower.ts","./maneuver-icons":"app/apps/navigate/maneuver-icons.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/navigate/navigate-app.worker.ts": { imports: {"../../ui/halo/halo":"app/ui/halo/halo.ts","@nativescript/core/globals":"@nativescript/core","../../ui/shell/worker-lifecycle":"app/ui/shell/worker-lifecycle.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../native/frame-timings":"app/native/frame-timings.ts","../../native/active-display":"app/native/active-display.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/settings-store":"app/native/settings-store.ts","../../ui/clock-format":"app/ui/clock-format.ts","../../native/open-url":"app/native/open-url.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","./destinations":"app/apps/navigate/destinations.ts","../../ui/viewport":"app/ui/viewport.ts","../../ui/gestures":"app/ui/gestures.ts","./navigation-sensors":"app/apps/navigate/navigation-sensors.ts","../../native/mapbox":"app/native/mapbox.ts","../compass/calibration":"app/apps/compass/calibration.ts","./route-follower":"app/apps/navigate/route-follower.ts","./maneuver-icons":"app/apps/navigate/maneuver-icons.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
@@ -45649,6 +45680,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
  * the map bitmap (left pane) refreshes on a slow staleness policy, while the
  * guidance text (right pane) updates per GPS fix and ships as small deltas.
  */
+const halo_1 = require("../../ui/halo/halo");
 require("@nativescript/core/globals");
 const worker_lifecycle_1 = require("../../ui/shell/worker-lifecycle");
 const image_1 = require("../../graphics/image");
@@ -46990,7 +47022,9 @@ function paintEdit(image, win, edit) {
 function paintIdle(image, win) {
     const { padding } = win.viewport;
     const text = pageText(win.viewport);
-    image.drawText(mediumFont, text.x, padding.top, "Navigate", 245);
+    // Halo's top row already says Navigate.
+    if (!(0, halo_1.haloStyle)())
+        image.drawText(mediumFont, text.x, padding.top, "Navigate", 245);
     const busy = phase !== "idle";
     const entries = busy ? [] : idleEntries();
     const configured = (0, mapbox_1.isMapboxConfigured)();
@@ -47015,7 +47049,7 @@ function paintIdle(image, win) {
     }
     if (entries.length) {
         paintIdleList(image, win, entries, y);
-        drawFooter(image, win.viewport, `${gestures_1.GESTURE_SCROLL} select   ${gestures_1.GESTURE_CLICK} ${configured ? "go" : "choose"}   ${gestures_1.GESTURE_SHORT_THEN_LONG_PRESS} menu   ${gestures_1.GESTURE_DOUBLE_CLICK} back`);
+        drawFooter(image, win.viewport, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_SCROLL, "select"], [gestures_1.GESTURE_CLICK, configured ? "go" : "choose"], [gestures_1.GESTURE_SHORT_THEN_LONG_PRESS, "menu"], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]));
     }
     else {
         drawFooter(image, win.viewport, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_SHORT_THEN_LONG_PRESS, "menu"], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]));
@@ -47151,7 +47185,7 @@ function paintNavigating(image, win) {
         image.drawText(smallFont, x, statusY, (0, textwrap_1.truncateText)(smallFont, statusMessage, textWidth), 200);
     }
     const modeHint = mapMode === "follow" ? "overview" : "follow";
-    drawFooter(image, win.viewport, `${gestures_1.GESTURE_SCROLL} zoom   ${gestures_1.GESTURE_CLICK} ${modeHint}   ${gestures_1.GESTURE_DOUBLE_CLICK} back`, x);
+    drawFooter(image, win.viewport, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_SCROLL, "zoom"], [gestures_1.GESTURE_CLICK, modeHint], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]), x);
 }
 /** Clear space under the text of the map-mode status banner. */
 const STATUS_BANNER_GAP = 4;
@@ -48115,10 +48149,11 @@ function drawTrayGraph(image, x, state, nowMs) {
 }
 
 } },
-"app/apps/nightscout/nightscout.ts": { imports: {"./nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/nightscout-bridge":"app/native/nightscout-bridge.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","~/util/date-util":"app/util/date-util.ts","../../ui/dashboard/settings-panel":"app/ui/dashboard/settings-panel.ts","../../ui/metrics":"app/ui/metrics.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/nightscout/nightscout.ts": { imports: {"../../ui/halo/halo":"app/ui/halo/halo.ts","./nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/nightscout-bridge":"app/native/nightscout-bridge.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","~/util/date-util":"app/util/date-util.ts","../../ui/dashboard/settings-panel":"app/ui/dashboard/settings-panel.ts","../../ui/metrics":"app/ui/metrics.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.drawNightscoutValueStrikeThrough = exports.isNightscoutPointStale = exports.nightscoutMenuItems = exports.NightscoutLayer = exports.drawNightscoutGraph = exports.formatDelta = exports.drawDirectionIndicator = exports.NIGHTSCOUT_STALE_MS = void 0;
+const halo_1 = require("../../ui/halo/halo");
 const nightscout_alerts_1 = require("./nightscout-alerts");
 const ui_fonts_1 = require("../../graphics/ui-fonts");
 const image_1 = require("../../graphics/image");
@@ -48343,7 +48378,9 @@ class NightscoutLayer {
         const top = padding.top;
         const right = width - padding.right;
         const bottom = height - padding.bottom;
-        image.drawText(font, left, top, "Nightscout", 220);
+        // Halo's top row already says Nightscout.
+        if (!(0, halo_1.haloStyle)())
+            image.drawText(font, left, top, "Nightscout", 220);
         const messageY = top + PAGE_MESSAGE_OFFSET_Y;
         if (!(0, dashboard_settings_1.isNightscoutSettingsConfigured)() || nightscout.configurationMissing) {
             image.drawText(font, left, messageY, "Nightscout needs configuration.", 180);
@@ -56292,7 +56329,7 @@ function threadFooterHint() {
         return { text: error, value: 150 };
     const pending = view.handle.model.pendingRequests()[0];
     if (pending) {
-        return { text: `${gestures_1.GESTURE_CLICK} ${pending.kind === "approval" ? "respond to approval" : "answer question"}`, value: 255 };
+        return { text: (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, pending.kind === "approval" ? "respond to approval" : "answer question"]]), value: 255 };
     }
     if (view.firstLine !== null)
         return { text: (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, "reply   (scrolled back)"]]), value: 120 };
@@ -78043,7 +78080,7 @@ function drawMetricDetail(image, size, fonts, metric, data) {
             xLabel: (point) => `${new Date(point.startMs).getHours()}`,
         });
     }
-    drawFooter(image, size, fonts, `${gestures_1.GESTURE_SCROLL} ${pageHint(metric)}`);
+    drawFooter(image, size, fonts, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_SCROLL, pageHint(metric)]]));
 }
 function summaryFor(metric, summary) {
     const empty = { min: 0, max: 0, avg: 0, hasData: false };
@@ -93273,11 +93310,12 @@ const GLYPH_WORDS = {
     "\u25bc": { gesture: "Swipe down" },
     "\u2014": { gesture: "Hold" },
     "\u25cf\u2014": { gesture: "Tap and hold", menu: true },
+    "\u25cf / \u25cf\u25cf": { gesture: "Tap or double tap" },
 };
 /** Actions that read better with their own words than "to <action>". */
 const ACTION_WORDS = {
     back: "go back", done: "finish", size: "change the size", duration: "set the duration", gamma: "change gamma",
-    menu: "open the menu", "hold to talk": "talk", move: "move", rotate: "rotate", pick: "pick", row: "move", power: "set the power",
+    menu: "open the menu", "hold to talk": "talk", "+2": "turn up", "-2": "turn down", move: "move", rotate: "rotate", pick: "pick", row: "move", power: "set the power",
 };
 /**
  * A glyph hint line (gestures.ts gestureHints pairs, "● save") in Halo's
@@ -93289,7 +93327,7 @@ function haloGlyphHint(pairs) {
         const words = GLYPH_WORDS[glyph];
         if (!words)
             return `${glyph} ${action}`;
-        return `${words.gesture} ${words.menu ? "for" : "to"} ${ACTION_WORDS[action] ?? action}`;
+        return words.menu ? `${words.gesture} for ${action}` : `${words.gesture} to ${ACTION_WORDS[action] ?? action}`;
     }).join(" · ");
 }
 exports.haloGlyphHint = haloGlyphHint;

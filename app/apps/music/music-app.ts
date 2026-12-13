@@ -131,7 +131,7 @@ class MusicAppLayer implements Layer {
       for (let index = 0; index < lines.length; index++) {
         image.drawText(font, padding.left + PROMPT_INDENT, padding.top + index * lineStep(font), lines[index]!, 180);
       }
-      image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, `${GESTURE_CLICK} ${mediaControllerBridge.accessAction}`, 110);
+      image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, gestureHints([[GESTURE_CLICK, mediaControllerBridge.accessAction]]), 110);
       return image;
     }
 
