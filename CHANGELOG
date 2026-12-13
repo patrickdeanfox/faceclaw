@@ -14,6 +14,7 @@
 * SDK apps can read head tilt and hear a nod (`sdk.motion`), where the phone gives motion to web apps
 * SDK apps can read live captions from Faceclaw's own speech engine (`sdk.captions`), with a guess, from loudness, at whether the wearer or someone else spoke
 * SDK apps can read the weather, the phone's calendar and notifications, and see and control the music player (`sdk.weather`, `sdk.calendar`, `sdk.notifications`, `sdk.media`), each behind a manifest permission
+* SDK apps can translate text into English with the wearer's model, open a link on the phone, scan a QR code with the phone and save or read a text file (`sdk.translate`, `sdk.openUrl`, `sdk.scan`, `sdk.files`)
 * SDK apps can read the phone's position (`sdk.location`). Developer > Fake location gives web apps a typed place or route instead of the GPS, for testing at a desk
 * SDK apps can ask the wearer for a picture from the phone and show it on the glasses (`sdk.photo.pick`)
 * Improve BLE bandwidth usage, animation framerates and screen-wake times

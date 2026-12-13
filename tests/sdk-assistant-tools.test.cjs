@@ -49,7 +49,7 @@ test("the guide names every function the page script offers", () => {
   assert.ok(members.length >= 15, `found ${members.length} functions`);
   for (const member of members.concat(["start"])) assert.ok(SDK_GUIDE.includes(`sdk.${member}(`), `sdk.${member} is not in the guide`);
   const services = [...body.matchAll(/^ {2}sdk\.(\w+) = (\{|function)/gm)].map((match) => match[1]);
-  assert.deepEqual(services.sort(), ["ai", "attention", "buzz", "calendar", "captions", "compass", "device", "input", "keepScreenOn", "location", "media", "mic", "motion", "notifications", "notify", "onDevice", "onLifecycle", "openApp", "photo", "quit", "store", "supports", "tools", "ui", "voice", "weather"]);
+  assert.deepEqual(services.sort(), ["ai", "attention", "buzz", "calendar", "captions", "compass", "device", "files", "input", "keepScreenOn", "location", "media", "mic", "motion", "notifications", "notify", "onDevice", "onLifecycle", "openApp", "openUrl", "photo", "quit", "scan", "store", "supports", "tools", "translate", "ui", "voice", "weather"]);
   for (const call of ["sdk.ai.ask(", "sdk.voice.dictate(", "sdk.store.get(", "sdk.store.set(", "sdk.store.remove(", "sdk.tools(",
     "sdk.compass(", "sdk.buzz(", "sdk.keepScreenOn(", "sdk.quit(", "sdk.mic.start(", "sdk.mic.stop(", "sdk.mic.onFrames(",
     "sdk.ui.list(", "sdk.ui.reader(", "sdk.ui.confirm(", "sdk.ui.progress(", "sdk.ui.close(", "sdk.ui.onIdle(", "sdk.supports(",
@@ -58,7 +58,8 @@ test("the guide names every function the page script offers", () => {
     "sdk.motion.start(", "sdk.motion.stop(", "sdk.motion.onSample(", "sdk.motion.onGesture(",
     "sdk.location.get(", "sdk.location.watch(", "sdk.photo.pick(", "sdk.photo.fromRgba(",
     "sdk.captions.start(", "sdk.captions.stop(", "sdk.captions.onLine(",
-    "sdk.weather.get(", "sdk.calendar.upcoming(", "sdk.notifications.list(", "sdk.media.now(", "sdk.media.playPause(", "sdk.media.next(", "sdk.media.previous("]) {
+    "sdk.weather.get(", "sdk.calendar.upcoming(", "sdk.notifications.list(", "sdk.media.now(", "sdk.media.playPause(", "sdk.media.next(", "sdk.media.previous(",
+    "sdk.translate(", "sdk.openUrl(", "sdk.scan(", "sdk.files.save(", "sdk.files.pick("]) {
     assert.ok(SDK_GUIDE.includes(call), `${call} is not in the guide`);
   }
   for (const constant of ["sdk.FONTS", "sdk.ALIGN", "sdk.EVENT", "sdk.LIMITS", "sdk.canvas"]) assert.ok(SDK_GUIDE.includes(constant), constant);

@@ -19,6 +19,7 @@ const FACECLAW_WORLD = "sdk/simulator/faceclaw/world.ts";
 /** Phone files outside app/native/ that the simulator replaces, each with its stand-in. */
 export const FACECLAW_STAND_IN_FILES = {
   "app/apps/evenhub/sdk/ai.ts": "sdk/simulator/faceclaw/evenhub/ai.ts",
+  "app/apps/evenhub/sdk/translate.ts": "sdk/simulator/faceclaw/evenhub/translate.ts",
 };
 
 export function bundleFaceclaw() {

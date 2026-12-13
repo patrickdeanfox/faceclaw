@@ -43,6 +43,11 @@ export const SDK_METHOD = {
   notificationsList: "notificationsList",
   mediaNow: "mediaNow",
   mediaCommand: "mediaCommand",
+  translate: "translate",
+  openUrl: "openUrl",
+  scan: "scan",
+  fileSave: "fileSave",
+  filePickRequest: "filePickRequest",
 } as const;
 
 /** The manifest permission a photo from the phone needs (apps/evenhub/permissions.ts). */
@@ -117,6 +122,35 @@ export type SdkPhoneData = {
   media: () => Promise<SdkMedia>;
   mediaCommand: (command: SdkMediaCommand) => Promise<void>;
 };
+
+/**
+ * Things the phone does for an app, through the code Faceclaw's own apps use
+ * (sdk/phone-actions.ts). Each rejects, or answers false or null, with a reason fit for the app.
+ */
+export type SdkPhoneActions = {
+  /** Text in another language put into English by the wearer's model, as the Translate app does it. `language` names the source, or is empty. */
+  translate: (text: string, language: string) => Promise<string>;
+  /** Open a web address in the phone's browser. False when the phone could not. */
+  openUrl: (url: string) => boolean;
+  /** Have the wearer scan a QR code with the phone's camera. Rejects when there is no scanner or nothing was scanned. */
+  scanCode: () => Promise<string>;
+  /** Write a text file to the phone's Downloads folder. The path, or null when it could not be written. */
+  saveFile: (name: string, text: string) => string | null;
+};
+
+/** The manifest permissions those need. A link is opened only with the network permission, and only on a host its whitelist allows. */
+export const SDK_OPEN_URL_PERMISSION = "network";
+export const SDK_SCAN_PERMISSION = "camera";
+export const SDK_FILES_PERMISSION = "files";
+
+/** Limits on those calls. Keep in sync with the text in sdk/guide.ts. */
+export const SDK_TRANSLATE_MAX_LENGTH = 2000;
+export const SDK_TRANSLATE_MAX_LANGUAGE_LENGTH = 40;
+export const SDK_OPEN_URL_MIN_INTERVAL_MS = 5000;
+export const SDK_FILE_MAX_LENGTH = 200000;
+/** A saved file's name: letters, digits, spaces, dots, dashes and underscores, ending in one of these kinds of text. */
+export const SDK_FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}\.(txt|md|json|csv)$/;
+const WEB_ADDRESS_PATTERN = /^https?:\/\//i;
 
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 export const SDK_NOTIFY_MAX_LENGTH = 200;
@@ -212,6 +246,9 @@ export type SdkHostDeps = {
   /** Ask the wearer, once, whether this app may use their model. */
   confirmModelUse: () => Promise<boolean>;
   phoneData: SdkPhoneData;
+  phoneActions: SdkPhoneActions;
+  /** Whether the manifest's network permission lets the app reach this host. */
+  mayReach: (host: string) => boolean;
   now: () => number;
 };
 
@@ -232,6 +269,7 @@ export class SdkHost {
   private error: string | null = null;
   private frames = 0;
   private lastNoticeAt = -Infinity;
+  private lastLinkAt = -Infinity;
   /** The app asked for left and right as their own events instead of back and select. */
   private directional = false;
   /** The app listens for hardware-keyboard keys. */
@@ -330,6 +368,40 @@ export class SdkHost {
         if (!command) throw new Error(`media: unknown command; use one of ${SDK_MEDIA_COMMANDS.join(", ")}`);
         return this.deps.phoneData.mediaCommand(command).then(() => true);
       }
+      case SDK_METHOD.translate:
+        return this.translate(params[0], params[1]);
+      case SDK_METHOD.openUrl: {
+        const url = typeof params[0] === "string" ? params[0].trim() : "";
+        if (!WEB_ADDRESS_PATTERN.test(url)) throw new Error("openUrl needs an address that starts with http:// or https://");
+        this.needs(SDK_OPEN_URL_PERMISSION, "opening a link");
+        let host: string;
+        try { host = new URL(url).host; } catch { throw new Error("openUrl: the address is not a valid one"); }
+        if (!this.deps.mayReach(host)) throw new Error(`openUrl: ${host} is not in the network permission's whitelist`);
+        const now = this.deps.now();
+        if (now - this.lastLinkAt < SDK_OPEN_URL_MIN_INTERVAL_MS) throw new Error(`openUrl: at most one link every ${SDK_OPEN_URL_MIN_INTERVAL_MS / 1000} seconds`);
+        this.lastLinkAt = now;
+        if (!this.deps.phoneActions.openUrl(url)) throw new Error("openUrl: the phone could not open the address");
+        return true;
+      }
+      case SDK_METHOD.scan:
+        this.needs(SDK_SCAN_PERMISSION, "scanning a code");
+        return this.deps.phoneActions.scanCode();
+      case SDK_METHOD.fileSave: {
+        this.needs(SDK_FILES_PERMISSION, "saving a file");
+        const [name, text] = params;
+        if (typeof name !== "string" || !SDK_FILE_NAME_PATTERN.test(name)) throw new Error("files.save: the name must be plain and end in .txt, .md, .json or .csv");
+        if (typeof text !== "string") throw new Error("files.save needs text");
+        if (text.length > SDK_FILE_MAX_LENGTH) throw new Error(`files.save: the text is over ${SDK_FILE_MAX_LENGTH} characters`);
+        // The app's name goes first, so an app cannot write over a file that is not its own.
+        const saved = this.deps.phoneActions.saveFile(`${this.deps.appName} ${name}`, text);
+        if (saved === null) throw new Error("files.save: the phone could not write the file");
+        return saved;
+      }
+      case SDK_METHOD.filePickRequest:
+        // The file itself is chosen and read in the page (sdk/shim.ts); the host only gates it and puts the page in front of the wearer.
+        this.needs(SDK_FILES_PERMISSION, "choosing a file");
+        this.deps.showOnPhone();
+        return true;
       case SDK_METHOD.error:
         this.reportError(typeof params[0] === "string" ? params[0] : "unknown error");
         return null;
@@ -369,16 +441,32 @@ export class SdkHost {
     const asked = typeof request.maxTokens === "number" && request.maxTokens > 0 ? Math.floor(request.maxTokens) : SDK_AI_DEFAULT_MAX_TOKENS;
     const maxTokens = Math.min(SDK_AI_MAX_TOKENS, asked);
 
-    this.modelUse ??= this.deps.confirmModelUse();
-    if (!(await this.modelUse)) throw new Error("ai.ask: the wearer did not allow this app to use the language model");
+    await this.useModel("ai.ask");
+    return this.deps.askModel({ prompt, system, maxTokens });
+  }
 
+  /** A translation is a model call too: the same question to the wearer, and the same limit. */
+  private async translate(rawText: unknown, rawOptions: unknown): Promise<string> {
+    const text = typeof rawText === "string" ? rawText : "";
+    const options = typeof rawOptions === "object" && rawOptions !== null ? (rawOptions as Record<string, unknown>) : {};
+    const language = typeof options.from === "string" ? options.from.trim() : "";
+    if (!text.trim()) throw new Error("translate needs text");
+    if (text.length > SDK_TRANSLATE_MAX_LENGTH) throw new Error(`translate: the text is over ${SDK_TRANSLATE_MAX_LENGTH} characters`);
+    if (language.length > SDK_TRANSLATE_MAX_LANGUAGE_LENGTH) throw new Error("translate: the language name is too long");
+    await this.useModel("translate");
+    return this.deps.phoneActions.translate(text, language);
+  }
+
+  /** Ask the wearer once per run, then count the call against the per-minute limit. `what` names the call in the refusal. */
+  private async useModel(what: string): Promise<void> {
+    this.modelUse ??= this.deps.confirmModelUse();
+    if (!(await this.modelUse)) throw new Error(`${what}: the wearer did not allow this app to use the language model`);
     const now = this.deps.now();
     this.modelCallTimes = this.modelCallTimes.filter((time) => now - time < SDK_AI_RATE_WINDOW_MS);
     if (this.modelCallTimes.length >= SDK_AI_RATE_LIMIT) {
-      throw new Error(`ai.ask: more than ${SDK_AI_RATE_LIMIT} calls in a minute; wait and try again`);
+      throw new Error(`${what}: more than ${SDK_AI_RATE_LIMIT} calls in a minute; wait and try again`);
     }
     this.modelCallTimes.push(now);
-    return this.deps.askModel({ prompt, system, maxTokens });
   }
 
   paint(size: { width: number; height: number }): GrayImage {

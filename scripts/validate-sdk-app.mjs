@@ -195,6 +195,13 @@ async function dryRun(scripts, modules, appName, permissions) {
     showNotice: (text) => result.log.push(`info: notice shown: ${text}`), openApp: () => false,
     askModel: async () => "(validator) a stand-in answer from the model, long enough to need wrapping across lines.",
     confirmModelUse: async () => true, now: Date.now, phoneData: VALIDATOR_PHONE_DATA,
+    phoneActions: {
+      translate: async () => "(validator) a stand-in translation, long enough to need wrapping across lines.",
+      openUrl: (url) => { result.log.push(`info: asked to open ${url}`); return true; },
+      scanCode: async () => "https://example.com/validator",
+      saveFile: (name) => { result.log.push(`info: saved ${name}`); return `Download/${name}`; },
+    },
+    mayReach: (host) => modules.permissions.networkPermissionAllows(permissions, host),
   });
   win.__faceclawEvenHub = { postMessage(handler, argsJson, id) {
     const args = JSON.parse(argsJson);
@@ -257,6 +264,7 @@ export async function validateSdkApp(html) {
     shim: load("app/apps/evenhub/sdk/shim.ts"),
     host: load("app/apps/evenhub/sdk/host.ts"),
     canvas: load("app/apps/evenhub/sdk/canvas.ts"),
+    permissions: load("app/apps/evenhub/permissions.ts"),
   };
   const report = { ok: false, title: "", errors: [], warnings: [], log: [], frames: 0, picture: null };
   let app;

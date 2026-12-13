@@ -65,7 +65,7 @@ import { decodeImageRgba } from "../../native/image-rgba";
 import { stepListSelection } from "./list-menu";
 import { type EvenHubManifest } from "./ehpk";
 import { getEvenHubStorage, setEvenHubStorage } from "./local-storage";
-import { permissionsIncludeMicrophone, permissionsInclude } from "./permissions";
+import { permissionsIncludeMicrophone, permissionsInclude, networkPermissionAllows } from "./permissions";
 import { evenHubMicRouter, type EvenHubMicClient } from "./mic-router";
 import { evenHubImuRouter, type EvenHubImuClient } from "./imu-router";
 import { evenHubCompassRouter, type EvenHubCompassClient, type EvenHubCompassReading } from "./compass-router";
@@ -90,6 +90,7 @@ import { SDK_FONT_SIZES } from "./sdk/canvas";
 import { SDK_BRIDGE_HANDLER, SdkHost } from "./sdk/host";
 import { askAssistantModel } from "./sdk/ai";
 import { sdkPhoneData } from "./sdk/phone-data";
+import { sdkPhoneActions } from "./sdk/phone-actions";
 import { appendSdkLog } from "./sdk/log-store";
 import { singleFilePackageId } from "./sdk/package-id";
 import { registerRunningSdkApp, unregisterRunningSdkApp } from "./sdk/running";
@@ -1325,6 +1326,8 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
         askModel: askAssistantModel,
         confirmModelUse: () => this.confirmModelUse(),
         phoneData: sdkPhoneData,
+        phoneActions: sdkPhoneActions,
+        mayReach: (host) => networkPermissionAllows(this.manifest.permissions, host),
         now: Date.now,
         });
         registerRunningSdkApp(this.manifest.packageId, this.sdk);

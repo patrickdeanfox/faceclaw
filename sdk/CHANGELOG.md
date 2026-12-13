@@ -20,4 +20,5 @@ Not yet released; the list below is what version 1 holds so far.
 - Location: `location.get`, `location.watch`.
 - Captions: `captions.start`, `captions.stop`, `captions.onLine`. Live text from Faceclaw's own speech engine, with a guess at who spoke.
 - The phone's own data: `weather.get`, `calendar.upcoming`, `notifications.list`, `media.now`, `media.playPause`, `media.next`, `media.previous`. Read through the code Faceclaw's Weather, Calendar, Notifications and Music apps use. New manifest permissions: `calendar`, `notifications`, `media`; the weather goes with `location`.
+- Things the phone does: `translate`, `openUrl`, `scan`, `files.save`, `files.pick`. Translation uses the Translate app's model and prompt; the scanner, the browser call and the file writer are the ones Faceclaw's own apps use. New manifest permission: `files`; `openUrl` goes with `network` and `scan` with `camera`.
 - Photo: `photo.pick`, `photo.fromRgba`.

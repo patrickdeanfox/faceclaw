@@ -61,6 +61,8 @@ export function permissionLabel(name: EvenHubPermissionName): string {
       return "Notifications";
     case "media":
       return "Music player";
+    case "files":
+      return "Files";
     default:
       return name;
   }
@@ -95,6 +97,8 @@ export function permissionDetail(permission: EvenHubPermission): string {
       return "Read the phone's notifications";
     case "media":
       return "See what is playing and press play, next and previous";
+    case "files":
+      return "Save text files to Downloads and read a file you choose";
     default:
       return "";
   }
@@ -112,6 +116,22 @@ export function permissionsInclude(permissions: EvenHubPermission[], name: EvenH
 /** Whether the declared set includes any microphone permission. */
 export function permissionsIncludeMicrophone(permissions: EvenHubPermission[]): boolean {
   return permissions.some((permission) => isMicrophonePermission(permission.name));
+}
+
+/**
+ * Whether a declared network permission lets the app reach `host`: any host
+ * when a network permission has no whitelist, else one the whitelist names,
+ * with "*.example.com" covering its subdomains.
+ */
+export function networkPermissionAllows(permissions: readonly EvenHubPermission[], host: string): boolean {
+  const wanted = host.toLowerCase();
+  return permissions.filter((permission) => permission.name === "network").some((permission) => {
+    if (!permission.whitelist || permission.whitelist.length === 0) return true;
+    return permission.whitelist.some((entry) => {
+      const allowed = String(entry).replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+      return allowed.startsWith("*.") ? wanted.endsWith(allowed.slice(1)) : wanted === allowed;
+    });
+  });
 }
 
 /**

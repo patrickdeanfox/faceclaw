@@ -57,6 +57,12 @@ export type SimWorld = {
   notifications: () => AndroidNotification[];
   /** The wearer dismissed a notification on the glasses. */
   dismissNotification: (key: string) => void;
+  /** The model's translation into English of a one-file app's text; `language` names the source or is empty. */
+  translate: (text: string, language: string) => Promise<string>;
+  /** What the phone's camera sees when asked to scan a QR code, or null when the wearer backs out. */
+  scanResult: () => string | null;
+  /** The app asked the phone to open a web address. */
+  openUrl: (url: string) => void;
   /** A notification was just posted: pop it up on the glasses if the settings say so. Set by the controller. */
   popUpNotification: (key: string) => void;
 };
@@ -123,4 +129,7 @@ export const simWorld: SimWorld = {
   notifications: () => [],
   dismissNotification: () => {},
   popUpNotification: () => {},
+  translate: () => Promise.reject(new Error("the simulator has no model")),
+  scanResult: () => null,
+  openUrl: () => {},
 };

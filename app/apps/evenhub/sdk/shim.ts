@@ -352,19 +352,21 @@ export const FACECLAW_SDK_SCRIPT = `
     return button;
   }
   // Covers the phone page with one question until the wearer picks a file or says no.
-  function photoAsk(prompt) {
+  function photoAsk(prompt) { return chooseOnPhone(prompt, PHOTO.accept, PHOTO_TEXT.choose, "faceclawSdk: no photo was chosen"); }
+  // A sheet over the app's page on the phone with one button that opens the phone's own chooser. Resolves with the File.
+  function chooseOnPhone(prompt, accept, chooseLabel, noneMessage) {
     return new Promise(function (resolve, reject) {
       var cover = document.createElement("div");
       var text = document.createElement("div");
       var input = document.createElement("input");
-      var choose = photoButton(PHOTO_TEXT.choose, PHOTO_STYLE.choose);
+      var choose = photoButton(chooseLabel, PHOTO_STYLE.choose);
       var cancel = photoButton(PHOTO_TEXT.cancel, PHOTO_STYLE.cancel);
       function close() { if (cover.parentNode) cover.parentNode.removeChild(cover); }
-      function none() { close(); reject(new Error("faceclawSdk: no photo was chosen")); }
+      function none() { close(); reject(new Error(noneMessage)); }
       cover.style.cssText = PHOTO_STYLE.cover;
       text.textContent = prompt;
       input.type = "file";
-      input.accept = PHOTO.accept;
+      input.accept = accept;
       input.hidden = true;
       input.onchange = function () {
         var file = input.files && input.files[0];
@@ -621,6 +623,33 @@ export const FACECLAW_SDK_SCRIPT = `
     next: function () { return call("mediaCommand", ["next"]); },
     previous: function () { return call("mediaCommand", ["previous"]); }
   };
+  // ---- things the phone does ----
+  // Text in another language into English, by the wearer's model. options: { from: "Spanish" }, optional.
+  sdk.translate = function (text, options) { return call("translate", [text, options || {}]); };
+  // Opens a web address in the phone's browser. Needs the network permission, and a host its whitelist allows.
+  sdk.openUrl = function (url) { return call("openUrl", [url]); };
+  // Has the wearer scan a QR code with the phone's camera; resolves with its text. Needs the camera permission.
+  sdk.scan = function () { return call("scan"); };
+  // Text files. Both need the files permission.
+  var FILES = { accept: "text/*,.txt,.md,.json,.csv", maxBytes: 200000 };
+  var FILES_TEXT = { prompt: "Choose a text file for the glasses", choose: "Choose a file" };
+  var fileBusy = false;
+  sdk.files = {
+    // Writes text to the phone's Downloads folder, under the app's name. Resolves with where it went.
+    save: function (name, text) { return call("fileSave", [name, text]); },
+    // Asks the wearer, on the phone, for a text file. Resolves with { name, text }.
+    pick: function (options) {
+      if (fileBusy) return Promise.reject(new Error("faceclawSdk: a file is already being chosen"));
+      fileBusy = true;
+      var prompt = String((options && options.prompt) || FILES_TEXT.prompt);
+      return call("filePickRequest").then(function () { return chooseOnPhone(prompt, FILES.accept, FILES_TEXT.choose, "faceclawSdk: no file was chosen"); })
+        .then(function (file) {
+          if (file.size > FILES.maxBytes) throw new Error("faceclawSdk: the file is over " + FILES.maxBytes + " bytes");
+          return file.text().then(function (text) { return { name: file.name, text: text }; });
+        })
+        .then(function (found) { fileBusy = false; return found; }, function (error) { fileBusy = false; throw error; });
+    }
+  };
   // ---- motion ----
   sdk.motion = {
     start: function () {
@@ -810,7 +839,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

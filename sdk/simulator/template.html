@@ -485,6 +485,12 @@
                   <p class="help">One a line, newest first: app | title | text. Dismissing one on the glasses removes its line.</p>
                 </div>
                 <div class="field">
+                  <label class="label" for="scanCode">QR code the camera sees</label>
+                  <input id="scanCode" type="text">
+                  <p class="help">What sdk.scan gives the app. Empty is the wearer backing out of the scanner.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="field">
                   <label class="label" for="noteNew">A new notification</label>
                   <div class="row"><input id="noteNew" type="text"><button class="button" id="notePost">Post it</button></div>
                   <p class="help">Written the same way. It goes to the top of the list and pops up on the glasses, if Faceclaw's settings say new ones do.</p>
@@ -630,7 +636,9 @@ var MINUTE_MS = 60000;
 var DAY_MS = 86400000;
 // Why the phone refuses, for an app running alone. Keep in sync with the messages in app/apps/evenhub/sdk/phone-data.ts and sdk/simulator/faceclaw/native/weather.ts.
 var PHONE_REFUSED = { location: "Location permission is required for local weather.", weather: "Couldn't reach the weather service. Check the phone's connection and retry.",
-  calendar: "the phone has not allowed Faceclaw to read the calendar" };
+  calendar: "the phone has not allowed Faceclaw to read the calendar", scan: "scan: nothing was scanned" };
+var PHONE_SCAN = "https://example.com/hello";
+var PHONE_DOWNLOADS = "/storage/Download/";
 var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -1161,6 +1169,15 @@ function makeHost() {
     },
     confirmModelUse: function () { return Promise.resolve(el("allowModel").checked); },
     phoneData: shortcutPhoneData(),
+    phoneActions: {
+      translate: phoneTranslate,
+      openUrl: function (url) { phoneOpenUrl(url); return true; },
+      scanCode: function () { var code = phoneScanResult(); return code === null ? Promise.reject(new Error(PHONE_REFUSED.scan)) : Promise.resolve(code); },
+      saveFile: function (name, text) { note("file saved to Downloads: " + name + " (" + text.length + " characters)"); return PHONE_DOWNLOADS + name; }
+    },
+    mayReach: function (host) {
+      return permissionsModule.networkPermissionAllows(permissionsModule.parsePermissions(manifest(appHtml).permissions || []), host);
+    },
     now: Date.now
   });
 }
@@ -1208,6 +1225,9 @@ function openFaceclaw() {
       module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
       module.simWorld.onVoiceWanted = faceclawVoiceWanted;
       faceclawVoice = module.simVoice;
+      module.simWorld.translate = phoneTranslate;
+      module.simWorld.scanResult = phoneScanResult;
+      module.simWorld.openUrl = phoneOpenUrl;
       module.simWorld.weather = phoneWeather;
       module.simWorld.calendarAllowed = function () { return el("calOn").checked; };
       module.simWorld.calendarEvents = phoneCalendar;
@@ -1504,6 +1524,14 @@ function postNotification() {
   note("notification posted: " + line);
   if (faceclawPhoneData) faceclawPhoneData.notifications(PHONE_NOTES.keyPrefix + line);
 }
+// A translation is the Model tab's answer, as any model call here is.
+function phoneTranslate(text, language) {
+  note("translate" + (language ? " from " + language : "") + ": " + text.slice(0, 200));
+  return Promise.resolve(el("modelReply").value);
+}
+// What the camera sees when an app asks for a scan: the box's text, or nothing when it is empty.
+function phoneScanResult() { var code = el("scanCode").value.trim(); return code ? code : null; }
+function phoneOpenUrl(url) { note("asked to open on the phone: " + url); }
 // The same tab for an app running alone: the shapes app/apps/evenhub/sdk/phone-data.ts makes from Faceclaw's own readers
 // (keep in sync), made here straight from the tab.
 function shortcutPhoneData() {
@@ -1553,6 +1581,7 @@ function initPhoneData() {
   showMusic();
   el("noteList").value = PHONE_NOTES.list;
   el("noteNew").value = PHONE_NOTES.fresh;
+  el("scanCode").value = PHONE_SCAN;
   el("noteList").addEventListener("change", function () { phoneChanged("notifications"); });
   el("notePost").onclick = postNotification;
   PHONE_WEATHER.conditions.forEach(function (name) { el("wxCondition").appendChild(make("option", "", name)); });

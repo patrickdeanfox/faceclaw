@@ -306,6 +306,29 @@ interface FaceclawSdk {
     next(): Promise<true>;
     previous(): Promise<true>;
   };
+  /**
+   * Text in another language put into English by the wearer's own model, the way Faceclaw's Translate app does it.
+   * Up to 2000 characters. `from` names the language, such as "Spanish"; leave it out to let the model tell.
+   * Counts as a model call: the wearer is asked once per run, and it shares `ai.ask`'s limit. Test `sdk.supports("translate")` first.
+   */
+  translate(text: string, options?: { from?: string }): Promise<string>;
+  /**
+   * Open a web address (http or https) in the phone's browser. Needs the `network` permission, and a host its whitelist allows
+   * when it has one. At most one every 5 seconds. Test `sdk.supports("openUrl")` first.
+   */
+  openUrl(url: string): Promise<true>;
+  /** Have the wearer scan a QR code with the phone's camera; resolves with its text. Needs the `camera` permission. Rejects when the phone has no scanner or nothing was scanned. Test `sdk.supports("scan")` first. */
+  scan(): Promise<string>;
+  /** Text files on the phone. Both calls need the `files` permission. Test `sdk.supports("files")` first. */
+  files: {
+    /**
+     * Write text to the phone's Downloads folder. The app's title is put before the name, and a file of that name is replaced.
+     * The name is plain (letters, digits, spaces, dots, dashes, underscores) and ends in .txt, .md, .json or .csv; up to 200,000 characters. Resolves with where it went.
+     */
+    save(name: string, text: string): Promise<string>;
+    /** Ask the wearer, on the phone, for a text file of up to 200,000 bytes. Takes as long as the wearer takes; rejects if they cancel. */
+    pick(options?: { prompt?: string }): Promise<{ name: string; text: string }>;
+  };
   /** Head tilt from the glasses' accelerometer. Not available on every phone: start() rejects where it is not. */
   motion: {
     /** Turn the tilt stream on. Rejects when the phone cannot give motion to apps. */
