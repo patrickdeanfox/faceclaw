@@ -152,6 +152,8 @@ export const SDK_FILE_MAX_LENGTH = 200000;
 export const SDK_FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}\.(txt|md|json|csv)$/;
 const WEB_ADDRESS_PATTERN = /^https?:\/\//i;
 
+/** How long the question before an assistant's install (sdk/install-prompt.ts) stays up before it counts as a no. Keep in sync with sdk/guide.ts. */
+export const SDK_INSTALL_PROMPT_TIMEOUT_MS = 90000;
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 export const SDK_NOTIFY_MAX_LENGTH = 200;
 export const SDK_NOTIFY_MIN_INTERVAL_MS = 10000;

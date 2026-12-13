@@ -2266,7 +2266,7 @@ function drawBitmap1(image, x, y, width, height, data, value) {
 "app/apps/evenhub/sdk/host.ts": { imports: {"./canvas":"app/apps/evenhub/sdk/canvas.ts","./log-store":"app/apps/evenhub/sdk/log-store.ts"}, run: function (exports, require, global) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SdkHost = exports.SDK_INPUT = exports.SDK_HOST_EVENT = exports.SDK_AI_RATE_WINDOW_MS = exports.SDK_AI_RATE_LIMIT = exports.SDK_AI_MAX_TOKENS = exports.SDK_AI_DEFAULT_MAX_TOKENS = exports.SDK_AI_MAX_SYSTEM_LENGTH = exports.SDK_AI_MAX_PROMPT_LENGTH = exports.SDK_WRAP_MAX_LINES = exports.SDK_SCREENSHOT_COLUMNS = exports.SDK_ASSISTANT_INPUT_SOURCE = exports.SDK_NOTIFY_MIN_INTERVAL_MS = exports.SDK_NOTIFY_MAX_LENGTH = exports.SDK_FILE_NAME_PATTERN = exports.SDK_FILE_MAX_LENGTH = exports.SDK_OPEN_URL_MIN_INTERVAL_MS = exports.SDK_TRANSLATE_MAX_LANGUAGE_LENGTH = exports.SDK_TRANSLATE_MAX_LENGTH = exports.SDK_FILES_PERMISSION = exports.SDK_SCAN_PERMISSION = exports.SDK_OPEN_URL_PERMISSION = exports.SDK_MEDIA_COMMANDS = exports.SDK_NOTIFICATIONS_MAX = exports.SDK_NOTIFICATIONS_DEFAULT = exports.SDK_CALENDAR_MAX_DAYS = exports.SDK_CALENDAR_DEFAULT_DAYS = exports.SDK_CALENDAR_MAX_EVENTS = exports.SDK_CALENDAR_DEFAULT_EVENTS = exports.SDK_MEDIA_PERMISSION = exports.SDK_NOTIFICATIONS_PERMISSION = exports.SDK_CALENDAR_PERMISSION = exports.SDK_WEATHER_PERMISSION = exports.SDK_CAPTIONS_PERMISSIONS = exports.SDK_PHOTO_PERMISSION = exports.SDK_METHOD = exports.SDK_API_VERSION = exports.SDK_BRIDGE_HANDLER = void 0;
+exports.SdkHost = exports.SDK_INPUT = exports.SDK_HOST_EVENT = exports.SDK_AI_RATE_WINDOW_MS = exports.SDK_AI_RATE_LIMIT = exports.SDK_AI_MAX_TOKENS = exports.SDK_AI_DEFAULT_MAX_TOKENS = exports.SDK_AI_MAX_SYSTEM_LENGTH = exports.SDK_AI_MAX_PROMPT_LENGTH = exports.SDK_WRAP_MAX_LINES = exports.SDK_SCREENSHOT_COLUMNS = exports.SDK_ASSISTANT_INPUT_SOURCE = exports.SDK_NOTIFY_MIN_INTERVAL_MS = exports.SDK_NOTIFY_MAX_LENGTH = exports.SDK_INSTALL_PROMPT_TIMEOUT_MS = exports.SDK_FILE_NAME_PATTERN = exports.SDK_FILE_MAX_LENGTH = exports.SDK_OPEN_URL_MIN_INTERVAL_MS = exports.SDK_TRANSLATE_MAX_LANGUAGE_LENGTH = exports.SDK_TRANSLATE_MAX_LENGTH = exports.SDK_FILES_PERMISSION = exports.SDK_SCAN_PERMISSION = exports.SDK_OPEN_URL_PERMISSION = exports.SDK_MEDIA_COMMANDS = exports.SDK_NOTIFICATIONS_MAX = exports.SDK_NOTIFICATIONS_DEFAULT = exports.SDK_CALENDAR_MAX_DAYS = exports.SDK_CALENDAR_DEFAULT_DAYS = exports.SDK_CALENDAR_MAX_EVENTS = exports.SDK_CALENDAR_DEFAULT_EVENTS = exports.SDK_MEDIA_PERMISSION = exports.SDK_NOTIFICATIONS_PERMISSION = exports.SDK_CALENDAR_PERMISSION = exports.SDK_WEATHER_PERMISSION = exports.SDK_CAPTIONS_PERMISSIONS = exports.SDK_PHOTO_PERMISSION = exports.SDK_METHOD = exports.SDK_API_VERSION = exports.SDK_BRIDGE_HANDLER = void 0;
 const canvas_1 = require("./canvas");
 const log_store_1 = require("./log-store");
 /** Bridge handler name. Keep in sync with CHANNEL in sdk/shim.ts. */
@@ -2333,6 +2333,8 @@ exports.SDK_FILE_MAX_LENGTH = 200000;
 /** A saved file's name: letters, digits, spaces, dots, dashes and underscores, ending in one of these kinds of text. */
 exports.SDK_FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}\.(txt|md|json|csv)$/;
 const WEB_ADDRESS_PATTERN = /^https?:\/\//i;
+/** How long the question before an assistant's install (sdk/install-prompt.ts) stays up before it counts as a no. Keep in sync with sdk/guide.ts. */
+exports.SDK_INSTALL_PROMPT_TIMEOUT_MS = 90000;
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 exports.SDK_NOTIFY_MAX_LENGTH = 200;
 exports.SDK_NOTIFY_MIN_INTERVAL_MS = 10000;
@@ -24329,7 +24331,7 @@ function drawBitmap1(image, x, y, width, height, data, value) {
 "app/apps/evenhub/sdk/host.ts": { imports: {"./canvas":"app/apps/evenhub/sdk/canvas.ts","./log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SdkHost = exports.SDK_INPUT = exports.SDK_HOST_EVENT = exports.SDK_AI_RATE_WINDOW_MS = exports.SDK_AI_RATE_LIMIT = exports.SDK_AI_MAX_TOKENS = exports.SDK_AI_DEFAULT_MAX_TOKENS = exports.SDK_AI_MAX_SYSTEM_LENGTH = exports.SDK_AI_MAX_PROMPT_LENGTH = exports.SDK_WRAP_MAX_LINES = exports.SDK_SCREENSHOT_COLUMNS = exports.SDK_ASSISTANT_INPUT_SOURCE = exports.SDK_NOTIFY_MIN_INTERVAL_MS = exports.SDK_NOTIFY_MAX_LENGTH = exports.SDK_FILE_NAME_PATTERN = exports.SDK_FILE_MAX_LENGTH = exports.SDK_OPEN_URL_MIN_INTERVAL_MS = exports.SDK_TRANSLATE_MAX_LANGUAGE_LENGTH = exports.SDK_TRANSLATE_MAX_LENGTH = exports.SDK_FILES_PERMISSION = exports.SDK_SCAN_PERMISSION = exports.SDK_OPEN_URL_PERMISSION = exports.SDK_MEDIA_COMMANDS = exports.SDK_NOTIFICATIONS_MAX = exports.SDK_NOTIFICATIONS_DEFAULT = exports.SDK_CALENDAR_MAX_DAYS = exports.SDK_CALENDAR_DEFAULT_DAYS = exports.SDK_CALENDAR_MAX_EVENTS = exports.SDK_CALENDAR_DEFAULT_EVENTS = exports.SDK_MEDIA_PERMISSION = exports.SDK_NOTIFICATIONS_PERMISSION = exports.SDK_CALENDAR_PERMISSION = exports.SDK_WEATHER_PERMISSION = exports.SDK_CAPTIONS_PERMISSIONS = exports.SDK_PHOTO_PERMISSION = exports.SDK_METHOD = exports.SDK_API_VERSION = exports.SDK_BRIDGE_HANDLER = void 0;
+exports.SdkHost = exports.SDK_INPUT = exports.SDK_HOST_EVENT = exports.SDK_AI_RATE_WINDOW_MS = exports.SDK_AI_RATE_LIMIT = exports.SDK_AI_MAX_TOKENS = exports.SDK_AI_DEFAULT_MAX_TOKENS = exports.SDK_AI_MAX_SYSTEM_LENGTH = exports.SDK_AI_MAX_PROMPT_LENGTH = exports.SDK_WRAP_MAX_LINES = exports.SDK_SCREENSHOT_COLUMNS = exports.SDK_ASSISTANT_INPUT_SOURCE = exports.SDK_NOTIFY_MIN_INTERVAL_MS = exports.SDK_NOTIFY_MAX_LENGTH = exports.SDK_INSTALL_PROMPT_TIMEOUT_MS = exports.SDK_FILE_NAME_PATTERN = exports.SDK_FILE_MAX_LENGTH = exports.SDK_OPEN_URL_MIN_INTERVAL_MS = exports.SDK_TRANSLATE_MAX_LANGUAGE_LENGTH = exports.SDK_TRANSLATE_MAX_LENGTH = exports.SDK_FILES_PERMISSION = exports.SDK_SCAN_PERMISSION = exports.SDK_OPEN_URL_PERMISSION = exports.SDK_MEDIA_COMMANDS = exports.SDK_NOTIFICATIONS_MAX = exports.SDK_NOTIFICATIONS_DEFAULT = exports.SDK_CALENDAR_MAX_DAYS = exports.SDK_CALENDAR_DEFAULT_DAYS = exports.SDK_CALENDAR_MAX_EVENTS = exports.SDK_CALENDAR_DEFAULT_EVENTS = exports.SDK_MEDIA_PERMISSION = exports.SDK_NOTIFICATIONS_PERMISSION = exports.SDK_CALENDAR_PERMISSION = exports.SDK_WEATHER_PERMISSION = exports.SDK_CAPTIONS_PERMISSIONS = exports.SDK_PHOTO_PERMISSION = exports.SDK_METHOD = exports.SDK_API_VERSION = exports.SDK_BRIDGE_HANDLER = void 0;
 const canvas_1 = require("./canvas");
 const log_store_1 = require("./log-store");
 /** Bridge handler name. Keep in sync with CHANNEL in sdk/shim.ts. */
@@ -24396,6 +24398,8 @@ exports.SDK_FILE_MAX_LENGTH = 200000;
 /** A saved file's name: letters, digits, spaces, dots, dashes and underscores, ending in one of these kinds of text. */
 exports.SDK_FILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}\.(txt|md|json|csv)$/;
 const WEB_ADDRESS_PATTERN = /^https?:\/\//i;
+/** How long the question before an assistant's install (sdk/install-prompt.ts) stays up before it counts as a no. Keep in sync with sdk/guide.ts. */
+exports.SDK_INSTALL_PROMPT_TIMEOUT_MS = 90000;
 /** A notice is at most this long, and an app may show one this often. Keep in sync with sdk/guide.ts. */
 exports.SDK_NOTIFY_MAX_LENGTH = 200;
 exports.SDK_NOTIFY_MIN_INTERVAL_MS = 10000;
@@ -100574,6 +100578,23 @@ class Shell {
         this.noteUserActivity();
         this.config.requestShellRender();
         return closed;
+    }
+    /**
+     * Show a layer in a shell modal over the app viewport, waking the screen for
+     * it: for a question nothing on screen asked (the assistant installing an
+     * app). `removed` runs when the modal leaves the stack, however it went; the
+     * returned function takes it down.
+     */
+    openModal(content, removed) {
+        if (!this.screenOn)
+            this.wake("sidebar");
+        const modal = new modal_layer_1.ShellModalLayer(content, this.config.actions, { removed });
+        this.stack.push(modal);
+        this.config.requestShellRender();
+        return () => {
+            this.stack.remove(modal);
+            this.config.requestShellRender();
+        };
     }
     /** Show a brief text popup on the lenses (assistant show_alert / notices). */
     showAlert(text) {

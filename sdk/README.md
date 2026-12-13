@@ -37,7 +37,7 @@ Ask the assistant for an app ("make me an app that counts my laps"). It has thre
 | `sdk.install_app` | Takes the full HTML, checks it, installs it and opens it. The same title replaces the app, which is how "change it so..." works |
 | `sdk.list_apps` | Lists installed one-file apps |
 
-The assistant cannot install an app that declares permissions. Those go through the Files app, where you see the prompt.
+When the assistant installs an app that declares permissions, the glasses show the same question the Files app shows, and the app is installed only if you choose Allow. No answer within 90 seconds counts as no. A changed version that asks for the same permissions does not ask again. This question has not yet been tried on a phone.
 
 The assistant can also check its own work, and so can you through it:
 

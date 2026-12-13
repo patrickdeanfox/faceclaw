@@ -16,8 +16,8 @@ const { SdkHost } = real("app/apps/evenhub/sdk/host.ts");
 const exampleHtml = SDK_GUIDE.slice(SDK_GUIDE.indexOf("<!doctype html>"), SDK_GUIDE.lastIndexOf("</html>") + "</html>".length);
 
 /** The tools, registered against stand-ins for the installed-app store and the shell. */
-function tools() {
-  const state = { installed: [], closed: [], launched: [] };
+function tools(allow = false) {
+  const state = { installed: [], closed: [], launched: [], asked: [] };
   const load = loader(globals, {
     fzstd: require("fzstd"), "upng-js": require("upng-js"),
     "../apps/evenhub/installed-apps": {
@@ -38,7 +38,13 @@ function tools() {
   });
   const registered = new Map();
   const registry = { registerSystemTool: (spec, handler) => registered.set(spec.name, { spec, handler }) };
-  load("app/assistant/sdk-tools.ts").registerSdkTools({ launchApp: async (appId) => { state.launched.push(appId); } }, registry);
+  load("app/assistant/sdk-tools.ts").registerSdkTools({
+    launchApp: async (appId) => { state.launched.push(appId); },
+    confirmPermissions: async (packageId, title, permissions) => {
+      state.asked.push({ packageId, title, names: Array.from(permissions, (permission) => permission.name) });
+      return allow;
+    },
+  }, registry);
   return { registered, state, call: (name, args) => registered.get(name).handler(args) };
 }
 
@@ -134,7 +140,7 @@ test("install_app installs, closes the old run, opens the app, and replaces by t
   assert.equal(state.installed[0].version, "2");
 });
 
-test("install_app refuses empty input, bad files, and apps that ask for permissions", async () => {
+test("install_app refuses empty input, bad files, and apps whose permissions the user does not allow", async () => {
   const { call, state } = tools();
   assert.equal((await call("sdk.install_app", {})).ok, false);
   assert.equal((await call("sdk.install_app", { html: 42 })).ok, false);
@@ -146,7 +152,20 @@ test("install_app refuses empty input, bad files, and apps that ask for permissi
   });
   assert.equal(greedy.ok, false);
   assert.match(greedy.error, /network, g2-microphone/);
-  assert.match(greedy.error, /Files app/);
+  assert.match(greedy.error, /did not allow/);
+  assert.deepEqual(state.asked, [{ packageId: "sdk.app.counter", title: "Counter", names: ["network", "g2-microphone"] }]);
   assert.equal(state.installed.length, 0);
   assert.equal(state.launched.length, 0);
+});
+
+test("install_app installs an app with permissions once the user allows them, and asks nothing for an app without any", async () => {
+  const { call, state } = tools(true);
+  assert.equal((await call("sdk.install_app", { html: exampleHtml })).ok, true);
+  assert.equal(state.asked.length, 0);
+  const result = await call("sdk.install_app", {
+    html: exampleHtml.replace('"sdk": 1', '"sdk": 1, "permissions": [{ "name": "location" }]'),
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(state.asked.map((asked) => asked.names), [["location"]]);
+  assert.deepEqual(state.launched, ["evenhub:sdk.app.counter", "evenhub:sdk.app.counter"]);
 });

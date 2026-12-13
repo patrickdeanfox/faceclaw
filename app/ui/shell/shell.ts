@@ -2051,6 +2051,23 @@ class Shell {
     return closed;
   }
 
+  /**
+   * Show a layer in a shell modal over the app viewport, waking the screen for
+   * it: for a question nothing on screen asked (the assistant installing an
+   * app). `removed` runs when the modal leaves the stack, however it went; the
+   * returned function takes it down.
+   */
+  openModal(content: Layer, removed: () => void): () => void {
+    if (!this.screenOn) this.wake("sidebar");
+    const modal = new ShellModalLayer(content, this.config.actions, { removed });
+    this.stack.push(modal);
+    this.config.requestShellRender();
+    return () => {
+      this.stack.remove(modal);
+      this.config.requestShellRender();
+    };
+  }
+
   /** Show a brief text popup on the lenses (assistant show_alert / notices). */
   showAlert(text: string): void {
     if (!this.screenOn) this.wake("sidebar");

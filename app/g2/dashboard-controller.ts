@@ -82,6 +82,7 @@ import { registerRoamTools } from "../assistant/roam-tools";
 import { syncAssistantBridge } from "../assistant/bridge-sync";
 import { registerWindowTools } from "../assistant/window-tools";
 import { registerSdkTools } from "../assistant/sdk-tools";
+import { confirmSdkAppPermissions } from "../apps/evenhub/sdk/install-prompt";
 import { WorkerAppHost } from "../ui/shell/worker-window";
 import { ALL_APPS } from "../apps/all-apps";
 import { type AppContext, type AppDefinition, type AppLaunchParams, type TextEditorHost } from "../apps/app-definition";
@@ -449,7 +450,7 @@ class DashboardController {
       requestShellRender: () => this.requestShellRender(),
     });
     // sdk.* tools let the assistant write, install and open a one-file app.
-    registerSdkTools({ launchApp: (appId) => this.launchApp(appId) });
+    registerSdkTools({ launchApp: (appId) => this.launchApp(appId), confirmPermissions: confirmSdkAppPermissions });
     // The main page's EvenHub phone-UI button hides while that UI is showing.
     onPhoneShownChanged(() => this.emit());
     shell.configure({

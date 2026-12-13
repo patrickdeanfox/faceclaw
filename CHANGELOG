@@ -4,7 +4,7 @@
 
 * App SDK, first part: a page loaded as an EvenHub app can draw freely on the glasses (shapes, text, small images) and receive gestures through `window.faceclawSdk`. See `sdk/README.md`
 * One-file apps: an HTML page with a manifest tag installs from the Files app ("Install app") and then lives in the launcher. A page without the network permission is kept offline
-* The assistant can make an app when asked: tools `sdk.get_guide`, `sdk.install_app` and `sdk.list_apps`. It cannot install an app that asks for permissions
+* The assistant can make an app when asked: tools `sdk.get_guide`, `sdk.install_app` and `sdk.list_apps`. An app that asks for permissions is installed only after you allow them on the glasses
 * SDK apps can ask the model set in Settings > Assistant a question (`sdk.ai.ask`) after a prompt on the glasses, without seeing an API key; plus dictation, storage, microphone, compass and buzzer calls. A browser simulator is in `sdk/simulator/`
 * An SDK app that throws shows its error on the glasses instead of a blank window, and keeps a log. The assistant can read that log, see the app's screen as text, and send it gestures (`sdk.read_log`, `sdk.screenshot`, `sdk.send_input`, `sdk.get_state`, `sdk.clear_log`)
 * SDK apps can be checked on a computer with `node scripts/validate-sdk-app.mjs app.html`; types for editors are in `sdk/faceclaw-sdk.d.ts`

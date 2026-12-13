@@ -149,6 +149,7 @@ function fixture() {
     '../assistant/system-tools': { registerSystemTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
     '../assistant/sdk-tools': { registerSdkTools() {} },
+    '../apps/evenhub/sdk/install-prompt': { confirmSdkAppPermissions: async () => false },
     '../assistant/navigate-tools': { registerNavigateTools() {} },
     '../assistant/roam-tools': { registerRoamTools() {} },
     '../assistant/bridge-sync': { syncAssistantBridge: () => agentBridge.push('sync'), stopAssistantBridge: () => agentBridge.push('stop') },

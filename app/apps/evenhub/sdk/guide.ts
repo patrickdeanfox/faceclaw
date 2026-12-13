@@ -13,7 +13,7 @@ An app is ONE complete HTML file. It runs in a web view on the phone and draws o
 - Start the head with: <script type="application/faceclaw-manifest+json">{ "title": "My App", "sdk": 1 }</script>
 - title: 1 to 31 plain ASCII characters. Reusing a title replaces that app.
 - At most 2 MB. No external scripts, styles, fonts or images: an app without a network permission cannot load anything from outside.
-- Do not declare "permissions" or a "card" in an app you install yourself; apps that need them are installed by the user from Files.
+- Declare a permission only when the app needs it: "permissions": [{ "name": "location" }]. Installing such an app asks the user on the glasses to allow the list and waits up to 90 seconds; tell them to look, and if they say no, ask before trying again. Do not declare a "card" in an app you install yourself; the user installs those from Files.
 - Plain JavaScript in a <script> at the end of the body. No modules, no build step.
 - Never name a global variable top, name, status, parent, self, length, event, history or location: the browser owns those and the app breaks without an error. Pick specific names such as firstLine or appStatus.
 - The body is the app's phone screen; keep it to a heading and a line of status.
@@ -85,8 +85,8 @@ Prefer these to drawing your own list or text page. A screen that is showing tak
 - sdk.openApp(title): opens another installed app made this way, by its manifest title; rejects if there is none.
 - sdk.device(): resolves with { connected, worn, battery, charging }; worn and battery are null until known. sdk.onDevice(fn) calls fn with the same shape when it changes.
 - sdk.onLifecycle(fn): not a promise. fn gets "visible", "hidden", "focused" or "blurred". Stop timers, the microphone and animation on "hidden" and start them again on "visible".
-- sdk.mic.start(), sdk.mic.stop(), sdk.mic.onFrames(fn): 16 kHz mono frames as { samples: Int16Array, sampleOffset }. Needs the g2-microphone permission, so not for apps you install yourself.
-- There is no fetch to outside servers for apps you install yourself. Use sdk.ai.ask for knowledge and text work.
+- sdk.mic.start(), sdk.mic.stop(), sdk.mic.onFrames(fn): 16 kHz mono frames as { samples: Int16Array, sampleOffset }. Needs the g2-microphone permission.
+- An app can fetch only from hosts in its network permission: { "name": "network", "whitelist": ["api.example.com"] }. Without it there is no fetch to outside servers; use sdk.ai.ask for knowledge and text work.
 
 ## Check your work
 After sdk.install_app, do not assume the app works. Call sdk.get_state: zero frames drawn, or an error showing, means it failed. Call sdk.screenshot to see the screen as text characters and check that text fits and nothing overlaps. Call sdk.send_input (tap, previous, next, double_tap, long_press, hold_end) and take another screenshot to check each action. Call sdk.read_log to read errors and anything the app printed; console.log, console.warn and console.error all go there, so print values you want to inspect. Fix what you find and install again under the same title. Tell the user which of these checks you ran.

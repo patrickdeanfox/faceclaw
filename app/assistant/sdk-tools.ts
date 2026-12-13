@@ -6,10 +6,11 @@ import { closeRunningPackage } from "../apps/evenhub/manager";
 import { SDK_GUIDE } from "../apps/evenhub/sdk/guide";
 import { installSingleFileApp } from "../apps/evenhub/sdk/install";
 import { parseSingleFileApp } from "../apps/evenhub/sdk/single-file";
+import { type EvenHubPermission } from "../apps/evenhub/permissions";
 import { SDK_PACKAGE_ID_PREFIX, singleFilePackageId } from "../apps/evenhub/sdk/package-id";
 import { clearSdkLog, formatSdkLog, readSdkLog, sdkLogPackageIds } from "../apps/evenhub/sdk/log-store";
 import { runningSdkApp, runningSdkPackageIds } from "../apps/evenhub/sdk/running";
-import { SDK_INPUT } from "../apps/evenhub/sdk/host";
+import { SDK_INPUT, SDK_INSTALL_PROMPT_TIMEOUT_MS } from "../apps/evenhub/sdk/host";
 import { toolRegistry, type ToolRegistry, type ToolResult } from "./tool-registry";
 
 /**
@@ -22,9 +23,10 @@ import { toolRegistry, type ToolRegistry, type ToolResult } from "./tool-registr
  * sdk.screenshot show what the app is drawing, sdk.send_input makes a gesture,
  * and sdk.read_log returns what the app printed and any error it hit.
  *
- * An app that declares permissions is refused here: granting those is the
- * user's decision, made at the prompt the Files app shows. An app without
- * the network permission is packed with a policy that keeps it offline.
+ * An app that declares permissions is installed only after the user allows
+ * them on the glasses, at the same prompt the Files app shows
+ * (apps/evenhub/sdk/install-prompt.ts). An app without the network
+ * permission is packed with a policy that keeps it offline.
  */
 
 /** Installing unpacks and opens the app, which can outlast the default tool timeout. */
@@ -32,6 +34,8 @@ const INSTALL_TIMEOUT_MS = 20000;
 
 export type SdkToolsOptions = {
   launchApp: (appId: string) => Promise<void> | void;
+  /** Ask the user to allow an app's permissions; false when they cancel or do not answer. */
+  confirmPermissions: (packageId: string, title: string, permissions: EvenHubPermission[]) => Promise<boolean>;
 };
 
 let registered = false;
@@ -55,7 +59,7 @@ export function registerSdkTools(options: SdkToolsOptions, registry: ToolRegistr
     {
       name: "sdk.install_app",
       description:
-        "Install a glasses app from the full text of its one HTML file (written to the rules from sdk.get_guide) and open it. Use when the user asks for a new app or a change to one you made; installing a file with the same manifest title replaces that app.",
+        "Install a glasses app from the full text of its one HTML file (written to the rules from sdk.get_guide) and open it. Use when the user asks for a new app or a change to one you made; installing a file with the same manifest title replaces that app. An app that declares permissions waits for the user to allow them on the glasses.",
       inputSchema: {
         type: "object",
         properties: { html: { type: "string", description: "The complete HTML file, manifest tag included." } },
@@ -63,23 +67,23 @@ export function registerSdkTools(options: SdkToolsOptions, registry: ToolRegistr
         additionalProperties: false,
       },
       proactive: true,
-      timeoutMs: INSTALL_TIMEOUT_MS,
+      timeoutMs: SDK_INSTALL_PROMPT_TIMEOUT_MS + INSTALL_TIMEOUT_MS,
     },
     async (args) => {
       const html = typeof args?.html === "string" ? args.html : "";
       if (!html.trim()) return err("install_app requires the app's HTML in `html`.");
       try {
         const app = parseSingleFileApp(html);
-        if (app.permissions.length > 0) {
-          return err(
-            `This app declares permissions (${app.permissions.map((permission) => permission.name).join(", ")}). ` +
-              "Only the user can grant those: remove them, or have the user install the file from the Files app.",
-          );
-        }
         if (app.card) {
           return err(
             "This app declares a home-board card, which makes the phone fetch an address on a timer. " +
               "Only the user can allow that: remove the card, or have the user install the file from the Files app.",
+          );
+        }
+        if (app.permissions.length > 0 && !(await options.confirmPermissions(app.packageId, app.title, app.permissions))) {
+          return err(
+            `The user did not allow this app's permissions (${app.permissions.map((permission) => permission.name).join(", ")}), so it was not installed. ` +
+              "Ask before trying again, or remove the permissions the app can do without.",
           );
         }
         const installed = installSingleFileApp(html);
