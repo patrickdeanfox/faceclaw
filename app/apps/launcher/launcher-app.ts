@@ -22,6 +22,10 @@ import {
   unusedNewFolderName,
 } from "./launcher-folders";
 import { shell, type ShellWindow } from "../../ui/shell/shell";
+import { haloChrome } from "../../ui/shell/geometry";
+import type { HaloWheelState } from "../../ui/shell/chrome-layer";
+import { type HaloStop, HALO_SEPARATOR } from "../../ui/halo/halo";
+import { haloHint } from "../../ui/halo/intents";
 import { folderTransitionList, type FolderTransition } from "./folder-transition";
 
 export type LauncherAppEntry = {
@@ -135,11 +139,28 @@ class LauncherGridLayer implements Layer {
     },
   });
 
+  /**
+   * Halo's app picker (geometry.ts haloChrome), which takes the grid's
+   * place: the apps on the wheel with their names, the window itself left
+   * empty. At rest the wheel is folded away; a swipe or tap opens it.
+   */
+  private readonly picker = new HaloPicker(this);
+
   constructor(readonly options: LauncherOptions) {}
 
   onFocus(lastInput: InputEvent | null): void {
     this.grid.onFocus(lastInput);
     this.folder?.onFocus(lastInput);
+  }
+
+  /** The picker's wheel for the shell to show, or null at rest. */
+  haloWheel(): HaloWheelState | null {
+    return haloChrome() ? this.picker.wheel() : null;
+  }
+
+  /** The top level's entries, for the picker (same order as the grid's). */
+  topEntries(): LauncherGridEntry[] {
+    return this.entries();
   }
 
   /** The top grid's cells, computed fresh from the folder state. */
@@ -234,7 +255,7 @@ class LauncherGridLayer implements Layer {
    * so anywhere else the menu falls back to just the defaults.
    */
   menuItems(): MenuItem[] {
-    const entry = this.folder ? this.folder.selectedApp : this.grid.selectedItem;
+    const entry = haloChrome() ? this.picker.selectedEntry() : this.folder ? this.folder.selectedApp : this.grid.selectedItem;
     if (!entry || entry.kind !== "app") return [];
     const app = this.options.apps().find((candidate) => candidate.appId === entry.appId);
     const cardAppId = app?.cardAppId;
@@ -328,6 +349,8 @@ class LauncherGridLayer implements Layer {
   paint(ctx: LayerContext): GrayImage {
     const { width, height, padding } = ctx.stack.getBaseSize();
     const image = new GrayImage(width, height, 0);
+    // Halo keeps the middle empty: the picker is on the shell's wheel.
+    if (haloChrome()) return image;
     // The grid scrolls, so it runs to the window's top and bottom edges, the
     // padding suggested for them inside it: its end rows keep clear of a
     // border there, and a row cut off for scrolling meets the border rather
@@ -349,13 +372,150 @@ class LauncherGridLayer implements Layer {
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
+    if (haloChrome()) {
+      await this.picker.handleInput(event, ctx);
+      shell.refreshChrome();
+      return;
+    }
     await this.grid.handleInput(event, ctx);
+  }
+
+  /** Halo: fold the picker away (the launcher lost focus). */
+  restPicker(): void {
+    this.picker.rest();
   }
 
   /** A touch on the phone's mirror opens the cell under it. */
   async hitTest(x: number, y: number, ctx: LayerContext): Promise<boolean> {
     return await this.grid.hitTest(x, y, ctx);
   }
+}
+
+/** How long the picker stays open without input before it folds back to rest. */
+const HALO_PICKER_IDLE_MS = 12000;
+
+/**
+ * Halo's app picker: one line of stops the ring turns through, wrapping
+ * round. A folder is a stop too; tapping it puts its apps on the wheel and a
+ * double tap comes back out. At rest (nothing picked yet, or a double tap
+ * at the top level) the wheel is folded to the shell's hairline.
+ */
+class HaloPicker {
+  private open = false;
+  private pointer = 0;
+  /** The folder whose apps are on the wheel, and where the pointer was at the top level. */
+  private folder: { name: string; returnTo: number } | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly launcher: LauncherGridLayer) {}
+
+  /** The entries now on the wheel: the folder's apps, or the top level. */
+  private entries(): LauncherGridEntry[] {
+    return this.folder ? this.launcher.folderApps(this.folder.name) : this.launcher.topEntries();
+  }
+
+  selectedEntry(): LauncherGridEntry | null {
+    if (!this.open) return null;
+    const entries = this.entries();
+    return entries[Math.min(this.pointer, entries.length - 1)] ?? null;
+  }
+
+  wheel(): HaloWheelState | null {
+    if (!this.open) return null;
+    const entries = this.entries();
+    if (!entries.length) return null;
+    this.pointer = Math.min(this.pointer, entries.length - 1);
+    const openApps = new Set(shell.getWindows().map((window) => window.appId));
+    const stops = entries.map((entry): HaloStop => ({
+      icon: (size) => entry.kind === "app"
+        ? entry.renderIcon?.(size) ?? renderIcon(entry.icon, size)
+        : renderIcon("folder-filled", size),
+      open: entry.kind === "app" && openApps.has(entry.appId),
+      label: entry.label,
+      detail: entry.kind === "folder" ? folderDetail(this.launcher.folderApps(entry.name).length) : undefined,
+    }));
+    return {
+      stops, pointer: this.pointer, wraps: true,
+      where: this.folder ? `Apps${HALO_SEPARATOR}${this.folder.name}` : "Apps",
+      hint: haloHint([["move", "turn"], ["accept", "open"], ["back", "close"]]),
+    };
+  }
+
+  rest(): void {
+    this.open = false;
+    this.folder = null;
+    this.clearIdle();
+  }
+
+  async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
+    const entries = this.entries();
+    switch (event.type) {
+      case "scroll-up":
+      case "scroll-down":
+        if (this.open && entries.length) {
+          const delta = event.type === "scroll-down" ? 1 : -1;
+          this.pointer = (this.pointer + delta + entries.length) % entries.length;
+        }
+        this.open = true;
+        break;
+      case "click": {
+        if (!this.open) {
+          this.open = true;
+          break;
+        }
+        const entry = this.selectedEntry();
+        if (entry?.kind === "folder") {
+          this.folder = { name: entry.name, returnTo: this.pointer };
+          this.pointer = 0;
+        } else if (entry) {
+          this.rest();
+          await this.launcher.launch(entry.appId);
+          return;
+        }
+        break;
+      }
+      case "double-click":
+        if (this.folder) {
+          this.pointer = this.folder.returnTo;
+          this.folder = null;
+        } else if (this.open) {
+          this.rest();
+        } else {
+          shell.yieldFocusToSidebar();
+        }
+        break;
+      default:
+        // Watch swipes: up and down turn, right opens, left goes back.
+        if (event.type === "swipe-up" || event.type === "swipe-down" || event.type === "swipe-left" || event.type === "swipe-right") {
+          const mapped = event.type === "swipe-up" ? "scroll-up" : event.type === "swipe-down" ? "scroll-down"
+            : event.type === "swipe-right" ? "click" : "double-click";
+          await this.handleInput({ ...event, type: mapped, source: "watch" } as InputEvent, ctx);
+        }
+        return;
+    }
+    this.armIdle();
+  }
+
+  /** Fold back to rest after a while without input, as the screen would be at rest. */
+  private armIdle(): void {
+    this.clearIdle();
+    if (!this.open) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      this.rest();
+      shell.refreshChrome();
+    }, HALO_PICKER_IDLE_MS);
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+}
+
+/** A folder stop's live line: how many apps it holds. */
+function folderDetail(count: number): string {
+  return count === 1 ? "1 app" : `${count} apps`;
 }
 
 /**
@@ -513,6 +673,11 @@ export function createLauncherWindow(options: LauncherOptions): ShellWindow {
     menuItems: () => gridLayer.menuItems(),
     actions: options.actions,
     onFocus: (lastInput) => gridLayer.onFocus(lastInput),
+    // Only while the picker has the window to itself: a context menu over it hides the wheel's names.
+    haloWheel: () => created.stack.isAtBase() ? gridLayer.haloWheel() : null,
+    onForegroundChanged: (foreground) => {
+      if (!foreground) gridLayer.restPicker();
+    },
     // Not wrapped in YieldAtRootLayer: the grid handles double-click itself to
     // back out of item selection before yielding to the sidebar.
     baseLayer: gridLayer,

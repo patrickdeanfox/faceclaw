@@ -5,6 +5,8 @@ import { createSettingsPanelLayer } from "../../ui/dashboard/settings-menus";
 import { SettingsDescriptionOverlayLayer } from "../../ui/dashboard/settings-panel";
 import { createInProcessWindow, type InProcessWindow } from "../../ui/shell/in-process-window";
 import { type ShellWindow } from "../../ui/shell/shell";
+import { MenuLayer } from "../../ui/menu";
+import { HALO_SEPARATOR } from "../../ui/halo/halo";
 
 export const SETTINGS_WINDOW_ID = "settings";
 export const SETTINGS_SURFACE_ID = "window:settings";
@@ -49,12 +51,26 @@ export function createSettingsAppWindow(options: SettingsAppOptions): SettingsAp
     // Not wrapped in YieldAtRootLayer: the panel routes double-click itself
     // (right column -> left column, then left column -> sidebar).
     baseLayer: panel,
+    // Halo's top row: the section, then a picker's setting when one is open.
+    where: () => {
+      const heading = stackTopHeading();
+      return heading ? `${panel.where()}${HALO_SEPARATOR}${heading}` : panel.where();
+    },
     submitFrame: options.submitFrame,
     setSurfaceVisible: options.setSurfaceVisible,
     removeSurface: options.removeSurface,
     onClosed: options.onClosed,
   });
   const { window, stack, requestRender } = inProcess;
+  /** The title of a menu open over the panel (a setting's picker), if any. */
+  function stackTopHeading(): string | null {
+    let heading: string | null = null;
+    stack.topMatches((layer) => {
+      if (layer instanceof MenuLayer) heading = layer.heading;
+      return false;
+    });
+    return heading;
+  }
   // The help-text band draws as its own plane so it can partially occlude
   // list rows (a plane's raster covers lower planes' glyphs); it forwards
   // input to the panel, so the stack behaves as if the panel were on top.

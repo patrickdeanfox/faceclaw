@@ -22,7 +22,11 @@ import { shouldShowNotificationOnGlasses } from "../native/notification-sources"
 import { normalizeWhisperServerUrl } from "../native/whisper-server-stt";
 import { normalizeOpenAiCompatibleUrl } from "../native/openai-chat";
 import { isValidSpotifyClientId, SPOTIFY_CLIENT_ID_KEY } from "../native/spotify-auth";
-import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, openModalMenu } from "./menu";
+import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, menuRowTextValue, openModalMenu } from "./menu";
+import { haloFont, haloStyle, HALO_DIM } from "./halo/halo";
+
+/** Halo: what the picker names the current value by. */
+const CURRENT_VALUE_LABEL = "Current";
 import { ANIMATION_SPEEDS, animationSpeedLabel, scaleAnimationDuration, type AnimationSpeed } from "./animation-speed";
 import { MENU_ANIMATION_KEY } from "./menu-animation-pref";
 import { LIST_ROW_TEXT_INSET, lineStep } from "./metrics";
@@ -386,11 +390,12 @@ export const distanceUnitSetting = new ConfigSettingEnum<DistanceUnit>({
 });
 
 /**
- * Where the app switcher (the open-window icons) sits: a strip along the
- * left or right edge of the display, a row under the window, or a popup box
- * over the middle of the window that shows only while it has focus.
+ * Where the app switcher (the open-window icons) sits: Halo's wheel on the
+ * right edge (ui/halo/halo.ts), a strip along the left or right edge of the
+ * display, a row under the window, or a popup box over the middle of the
+ * window that shows only while it has focus.
  */
-export type AppSwitcherPosition = "left" | "right" | "bottom" | "popup";
+export type AppSwitcherPosition = "halo" | "left" | "right" | "bottom" | "popup";
 
 /** Which glasses the saved addresses belong to (set by pairing; see g2/device-addresses.ts). */
 export type GlassesType = "g2" | "rayneo-io" | "g1";
@@ -420,6 +425,7 @@ export function glassesModelName(): string {
 }
 
 const APP_SWITCHER_POSITION_LABELS: Record<AppSwitcherPosition, string> = {
+  halo: "Halo wheel",
   left: "Left",
   right: "Right",
   bottom: "Bottom",
@@ -430,13 +436,13 @@ export const appSwitcherPositionSetting = new ConfigSettingEnum<AppSwitcherPosit
   id: "app-switcher-position",
   label: "App switcher position",
   storageKey: "display.appSwitcherPosition",
-  defaultValue: "bottom",
-  values: ["left", "right", "bottom", "popup"],
+  defaultValue: "halo",
+  values: ["halo", "left", "right", "bottom", "popup"],
   // The RayNeo iO's 220 rows can't spare a bottom row: a side strip by default there.
   dynamicDefault: () => (glassesTypeSetting.get() === "rayneo-io" ? "left" : undefined),
   formatValue: (value) => APP_SWITCHER_POSITION_LABELS[value] ?? value,
   description:
-    "Where the open-app icons go. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
+    "Where the open-app icons go. Halo wheel turns them on an arc at the right edge, with the clock and batteries in a thin row on top. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
 });
 
 /**
@@ -1837,13 +1843,25 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       const items = setting.values.map((value): MenuItem => ({
         label: setting.displayValue(value),
         disabled: () => setting.isDisabled(value),
+        marked: () => setting.get() === value,
         onSelect: () => {
           const oldValue = setting.get();
           setting.set(value);
           opts?.onChange?.(ctx, value, oldValue);
           ctx.stack.pop();
         },
-        render: ({ image, x, y, disabled }) => {
+        render: ({ image, x, y, width, disabled }) => {
+          // Halo outlines the current value (MenuItem.marked) and names it on the right.
+          if (haloStyle()) {
+            const font = getDefaultSmallFont();
+            image.drawText(font, x, y + LIST_ROW_TEXT_INSET, setting.displayValue(value), menuRowTextValue(false, disabled));
+            if (setting.get() === value) {
+              const caption = haloFont("caption");
+              image.drawText(caption, x + width - Math.ceil(caption.measureText(CURRENT_VALUE_LABEL)), y + LIST_ROW_TEXT_INSET + font.ascent - caption.ascent,
+                CURRENT_VALUE_LABEL, HALO_DIM);
+            }
+            return;
+          }
           const selected = setting.get() === value ? " *" : "";
           image.drawText(
             getDefaultSmallFont(),
@@ -1856,6 +1874,7 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       }));
       const footer = opts?.pickerFooter;
       openModalMenu(ctx, label, items, Math.max(0, setting.values.indexOf(current)), {
+        help: setting.description,
         footer: footer?.text,
         onClosed: footer?.open(() => ctx.actions.requestRender()),
       });

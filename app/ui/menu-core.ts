@@ -3,9 +3,23 @@ import { GrayImage } from "../graphics/image";
 import { menuScrollList, slidingHighlightY, type MenuScrollHighlight } from "../graphics/menu-scroll-list";
 import type { InputEvent } from "./gestures";
 import { MenuHighlightMotion } from "./menu-highlight-motion";
+import { fillHaloPill, outlineHaloPill } from "./halo/halo-pill";
 import { MenuScrollMotion, scrollOffsetExpression, type MenuScrollAnimation } from "./menu-scroll-motion";
 
 /** Selected-row fill while the menu owns input; the outline alone marks an unfocused menu's selection. */
+/**
+ * Whether lists draw Halo's selection (a filled pill, outlined while not
+ * focused): set by menu.ts from halo.ts haloStyle, so this module stays free
+ * of the settings store for the tests' build. Default off.
+ */
+let haloStyleReader: () => boolean = () => false;
+export function setHaloStyleReader(reader: () => boolean): void {
+  haloStyleReader = reader;
+}
+function haloStyle(): boolean {
+  return haloStyleReader();
+}
+
 export const MENU_HIGHLIGHT_FILL = 15;
 export const MENU_HIGHLIGHT_STROKE = 45;
 const SCROLLBAR_TRACK_VALUE = 30;
@@ -273,6 +287,11 @@ export class Menu<T> {
       this.drawRow(image, index, box.x, rowY, box.width, height, focused,
         highlighted ? rowY : box.y, highlighted ? rowY + height : box.y + box.height);
       if (!highlighted) continue;
+      // Halo: drawRow filled a focused selection; an unfocused one keeps an outline.
+      if (haloStyle()) {
+        if (!focused) outlineHaloPill(image, box.x, rowY, box.width, height);
+        continue;
+      }
       // The box goes over the row's pixels; its fill max-blends with them.
       const animation = this.motion.paint(index, this.scrollY, box.x, rowY, box.width, height, now, !!strip);
       const background = focused ? MENU_HIGHLIGHT_FILL : 0;
@@ -318,12 +337,16 @@ export class Menu<T> {
       focused: boolean, clipTop: number, clipBottom: number): void {
     const item = this.itemList[index]!;
     const selected = index === this.selected;
+    // Halo fills the focused selection, its content turned dark on bright.
+    const filled = selected && focused && this.options.highlight !== false && haloStyle();
     if (y >= clipTop && y + height <= clipBottom) {
       this.options.draw({ image: target, item, index, x, y, width, height, selected, focused });
+      if (filled) fillHaloPill(target, x, y, width, height);
       return;
     }
     const row = new GrayImage(width, height, 0);
     this.options.draw({ image: row, item, index, x: 0, y: 0, width, height, selected, focused });
+    if (filled) fillHaloPill(row, 0, 0, width, height);
     const skip = Math.max(0, clipTop - y);
     target.bitBlt(row.withDrawsBaked(), x, y + skip,
       { sy: skip, height: Math.min(height, clipBottom - y) - skip, transparentZero: true });

@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -8,7 +9,7 @@ const planes=require('../.test-build/app/graphics/plane.js');
 const wire=require('../.test-build/app/graphics/presentation-wire.js');
 const {encodeShellScene}=require('../.test-build/app/graphics/shell-scene.js');
 function load(file,modules) {
-  const context={exports:{},require:name=>{assert.ok(name in modules, name);return modules[name];}};
+  const context={exports:{},require:name=>{if (isHaloModule(name) && !(name in modules)) return haloOff; assert.ok(name in modules, name);return modules[name];}};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,context);
   return context.exports;
 }

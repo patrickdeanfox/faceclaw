@@ -1,3 +1,5 @@
+import { clamp } from "../../util/numeric-util";
+import { drawHaloReadout, haloFont, haloStyle, HALO_BRIGHT, HALO_DIM, HALO_SEPARATOR } from "../../ui/halo/halo";
 import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
@@ -121,6 +123,8 @@ export class WeatherLayer implements Layer {
   });
   /** Column layout for drawForecastRow, set by each drawForecast. */
   private columns: ForecastColumns = { name: 0, temp: 0, precip: 0, summary: 0 };
+  /** Halo: the first forecast period in the strip; a swipe moves it. */
+  private haloFirstPeriod = 0;
 
   constructor(
     private readonly state: () => WeatherState,
@@ -132,8 +136,9 @@ export class WeatherLayer implements Layer {
     const page = pageLayout(ctx.stack.getBaseSize());
     const image = new GrayImage(page.width, page.height, 0);
     const weather = this.state();
-    image.drawText(font, page.textX, page.top, "Weather", 225);
-    if (weather.locationName) {
+    // Halo's top row already says Weather; the readout's label names the place.
+    if (!haloStyle()) image.drawText(font, page.textX, page.top, "Weather", 225);
+    if (weather.locationName && !haloStyle()) {
       const locationName = truncateText(font, weather.locationName, 220);
       image.drawText(font, page.textRight - font.measureText(locationName), page.top, locationName, 150);
     }
@@ -158,9 +163,46 @@ export class WeatherLayer implements Layer {
       return image;
     }
 
+    if (haloStyle()) {
+      this.drawHalo(image, weather, ctx);
+      return image;
+    }
     this.drawCurrent(image, weather, page);
     this.drawForecast(image, weather.forecast, ctx, page);
     return image;
+  }
+
+  /**
+   * Halo's page: the temperature as the big readout, under a label naming
+   * the place, with the conditions as its line of meaning; then a quiet
+   * strip of what comes next, which a swipe moves along.
+   */
+  private drawHalo(image: GrayImage, weather: WeatherState, ctx: LayerContext): void {
+    const { width, height, padding } = ctx.stack.getBaseSize();
+    const current = weather.current;
+    if (!current) return;
+    const left = padding.left, contentWidth = width - padding.left - padding.right;
+    const temperature = current.temperatureF === null ? "--°" : formatTemperature(current.temperatureF);
+    const updating = weather.phase === "locating" || weather.phase === "loading" ? `${HALO_SEPARATOR}updating` : "";
+    drawHaloReadout(image, left, padding.top, contentWidth, {
+      label: `${weather.locationName || "Now"}${updating}`, value: temperature, detail: current.description || "Current conditions",
+    });
+    const forecast = weather.forecast;
+    if (!forecast.length) return;
+    const labelFont = haloFont("caption"), valueFont = haloFont("lead");
+    this.haloFirstPeriod = clamp(this.haloFirstPeriod, 0, Math.max(0, forecast.length - 1));
+    const stripTop = height - padding.bottom - labelFont.lineHeight - 4 - valueFont.lineHeight;
+    let x = left;
+    for (const period of forecast.slice(this.haloFirstPeriod)) {
+      const value = period.temperatureF === null ? "--" : formatTemperature(period.temperatureF);
+      const rain = period.precipitationPercent !== null && period.precipitationPercent >= HALO_RAIN_SHOWN_PERCENT ? ` ${Math.round(period.precipitationPercent)}%` : "";
+      const name = shortPeriodName(period.name);
+      const cellWidth = Math.ceil(Math.max(labelFont.measureText(name), valueFont.measureText(value + rain))) + HALO_STRIP_GAP;
+      if (x + cellWidth - HALO_STRIP_GAP > left + contentWidth) break;
+      image.drawText(labelFont, x, stripTop, name, HALO_DIM);
+      image.drawText(valueFont, x, stripTop + labelFont.lineHeight + 4, value + rain, HALO_BRIGHT);
+      x += cellWidth;
+    }
   }
 
   handleInput(event: InputEvent): void {
@@ -174,6 +216,10 @@ export class WeatherLayer implements Layer {
       return;
     }
     if (!weather.forecast.length || !showsForecast(weather)) return;
+    if (haloStyle() && (event.type === "scroll-up" || event.type === "scroll-down")) {
+      this.haloFirstPeriod = clamp(this.haloFirstPeriod + (event.type === "scroll-down" ? 1 : -1), 0, weather.forecast.length - 1);
+      return;
+    }
     if (event.type === "scroll-up" || event.type === "scroll-down") {
       this.forecastMenu.setItems(weather.forecast);
       void this.forecastMenu.handleInput(event);
@@ -331,3 +377,12 @@ function formatAge(ageMs: number): string {
   return `${Math.round(minutes / 60)}h ago`;
 }
 
+
+/** Halo's forecast strip: the gap between periods, and the chance of rain worth naming. */
+const HALO_STRIP_GAP = 18;
+const HALO_RAIN_SHOWN_PERCENT = 30;
+
+/** A forecast period's name short enough for the strip: "Tonight", "Wed", "Wed night". */
+function shortPeriodName(name: string): string {
+  return name.replace(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day/, (_whole, day: string) => day.slice(0, 3)).replace(/ Night$/, " night");
+}

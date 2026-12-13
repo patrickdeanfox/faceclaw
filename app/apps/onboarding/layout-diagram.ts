@@ -31,6 +31,12 @@ const POPUP_CELL_MARGIN = 6;
 const POPUP_CELL_GAP = 4;
 const POPUP_TITLE_ROOM = 30;
 const POPUP_WIDTH = 272;
+/** Halo's wheel in a diagram, after ui/halo/halo.ts: the pointer's distance from the right edge, the arc's bow to the outer stops, their size and spacing, and the pointer's size. */
+const HALO_DIAGRAM_REACH = 40;
+const HALO_DIAGRAM_BOW = 6;
+const HALO_DIAGRAM_STOP = 32;
+const HALO_DIAGRAM_STEP = 60;
+const HALO_DIAGRAM_POINTER = 44;
 /** Icons the diagrams show in a strip or row, and in the popup. */
 const SWITCHER_ICONS = 4;
 const POPUP_ICONS = 3;
@@ -100,6 +106,21 @@ export function drawLayout(d: Diagram, position: AppSwitcherPosition, band: Diag
   const statusAtBottom = statusBarPositionSetting.get() === "bottom";
   const { top, height } = band;
   switch (position) {
+    case "halo": {
+      // Halo: a thin top row, an empty middle, and the wheel's arc on the right with its pointer.
+      const windowWidth = screenWidth() - SIDEBAR_WIDTH;
+      d.fill(20, top + 10, 110, 10, STATUS, 4);
+      d.fill(windowWidth - 70, top + 10, 50, 10, STATUS, 4);
+      drawContent(d, 0, top + TOP_BAR_HEIGHT, windowWidth, height - TOP_BAR_HEIGHT, 1);
+      const middle = top + TOP_BAR_HEIGHT + (height - TOP_BAR_HEIGHT) / 2;
+      const arcX = screenWidth() - HALO_DIAGRAM_REACH;
+      d.vline(arcX + HALO_DIAGRAM_BOW, top + TOP_BAR_HEIGHT, height - TOP_BAR_HEIGHT, CHROME_LINE);
+      for (const offset of [-HALO_DIAGRAM_STEP, HALO_DIAGRAM_STEP]) {
+        d.outline(arcX + HALO_DIAGRAM_BOW / 2 - HALO_DIAGRAM_STOP / 2, middle + offset - HALO_DIAGRAM_STOP / 2, HALO_DIAGRAM_STOP, HALO_DIAGRAM_STOP, ICON, HALO_DIAGRAM_STOP / 2);
+      }
+      d.fill(arcX - HALO_DIAGRAM_POINTER / 2, middle - HALO_DIAGRAM_POINTER / 2, HALO_DIAGRAM_POINTER, HALO_DIAGRAM_POINTER, SELECTED_ICON, HALO_DIAGRAM_POINTER / 2);
+      return;
+    }
     case "left":
     case "right": {
       const stripLeft = position === "left" ? 0 : screenWidth() - SIDEBAR_WIDTH;

@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,7 +12,7 @@ const js = (source) => ts.transpileModule(source, {
 }).outputText;
 function load(file, modules = {}) {
   const context = { exports: {}, console, require(name) {
-    assert.ok(name in modules, name); return modules[name];
+    if (isHaloModule(name) && !(name in modules)) return haloOff; assert.ok(name in modules, name); return modules[name];
   } };
   vm.runInNewContext(js(read(file)), context);
   return context.exports;

@@ -13,6 +13,11 @@ import {
   type SystemMenuEntry,
 } from "./system-menu";
 import type { Viewport, ViewportSize } from "./viewport";
+import { haloStyle, HALO_CARD_RADIUS, HALO_FAINT } from "./halo/halo";
+
+/** Halo's context menu: each column's width, and the box's inset left of the window's margin (the rows' own inset). */
+const HALO_COLUMN_WIDTH = 236;
+const HALO_BOX_INSET = 12;
 
 /**
  * The context menu, opened by tap-then-hold: one box of two columns, the
@@ -93,6 +98,7 @@ export type ContextMenuGeometry = { x: number; y: number; width: number; height:
  * window.
  */
 export function contextMenuGeometry(viewport: Viewport, columns: number, naturalHeight: number): ContextMenuGeometry {
+  if (haloStyle()) return haloContextMenuGeometry(viewport, columns, naturalHeight);
   const columnWidth = Math.max(1, Math.min(WINDOW_MENU_COLUMN_WIDTH, Math.floor((viewport.width - 2 * WINDOW_MENU_MARGIN) / columns)));
   const width = columnWidth * columns;
   const maxHeight = Math.max(1, Math.min(viewport.height - 2 * WINDOW_MENU_MARGIN, maxCachedImageHeight(width)));
@@ -105,6 +111,21 @@ export function contextMenuGeometry(viewport: Viewport, columns: number, natural
     height,
     columnWidth,
   };
+}
+
+/**
+ * Halo's context menu: the columns side by side from the window's left
+ * margin, as the design's app column beside System, at the band's top.
+ */
+function haloContextMenuGeometry(viewport: Viewport, columns: number, naturalHeight: number): ContextMenuGeometry {
+  const x = Math.max(0, viewport.padding.left - HALO_BOX_INSET);
+  const room = viewport.width - x - viewport.padding.right;
+  const columnWidth = Math.max(1, Math.min(HALO_COLUMN_WIDTH, Math.floor(room / columns)));
+  const width = columnWidth * columns;
+  const maxHeight = Math.max(1, Math.min(viewport.height - 2 * WINDOW_MENU_MARGIN, maxCachedImageHeight(width)));
+  const height = clamp(naturalHeight, 1, maxHeight);
+  const lowest = Math.max(WINDOW_MENU_MARGIN, viewport.height - WINDOW_MENU_MARGIN - height);
+  return { x, y: clamp((viewport.bandTop ?? 0) + viewport.padding.top, WINDOW_MENU_MARGIN, lowest), width, height, columnWidth };
 }
 
 /**
@@ -177,13 +198,14 @@ export class ContextMenuLayer implements Layer {
     const columns = this.app ? [this.app, this.system] : [this.system];
     const naturalHeight = Math.max(...columns.map((column) => column.naturalHeight()));
     const { x, y, width, height, columnWidth } = contextMenuGeometry(ctx.stack.getBaseSize(), columns.length, naturalHeight);
-    // Fill 1, not 0: 0 is transparent between planes.
-    image.fillRoundedRect(x, y, width, height, 1);
-    image.drawRoundedRect(x, y, width, height, MENU_BORDER_VALUE);
+    // Fill 1, not 0: 0 is transparent between planes. Halo: a black card, faintly outlined, no rule between columns.
+    const halo = haloStyle();
+    image.fillRoundedRect(x, y, width, height, 1, halo ? HALO_CARD_RADIUS : undefined);
+    image.drawRoundedRect(x, y, width, height, halo ? HALO_FAINT : MENU_BORDER_VALUE, halo ? HALO_CARD_RADIUS : undefined);
     const focused = ctx.stack.isFocused();
     columns.forEach((column, index) => {
       const left = x + index * columnWidth;
-      if (index > 0) {
+      if (index > 0 && !halo) {
         image.drawLine(left, y + COLUMN_DIVIDER_INSET, left, y + height - 1 - COLUMN_DIVIDER_INSET, COLUMN_DIVIDER_VALUE);
       }
       column.paintColumn(ctx, image, { x: left, y, width: columnWidth, height }, focused && column === this.column());

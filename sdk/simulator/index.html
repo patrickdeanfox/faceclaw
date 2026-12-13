@@ -4053,11 +4053,13 @@ class GrayImage {
      * `rect`; the rest stay deferred. For covering part of the image with later
      * raster (the EvenHub compositor painting an image container over text)
      * without giving up the deferred wire path for everything else.
+     * `unbounded` says whether draws that can't be bounded (presentations)
+     * count as inside; false leaves them deferred.
      */
-    bakeDeferredDrawsWithin(rect) {
+    bakeDeferredDrawsWithin(rect, unbounded = true) {
         if (!this.drawList.length)
             return;
-        const covered = (b) => !b || (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
+        const covered = (b) => !b ? unbounded : (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
         const bake = [];
         const keep = [];
         for (const placed of this.drawList)
@@ -36978,7 +36980,7 @@ const launcherApp = {
 exports.default = launcherApp;
 
 } },
-"app/apps/launcher/launcher-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/display-list":"app/graphics/display-list.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/icons":"app/graphics/icons.ts","../../ui/icon-grid":"app/ui/icon-grid.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-animation-pref":"app/ui/menu-animation-pref.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","./launcher-folders":"app/apps/launcher/launcher-folders.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","./folder-transition":"app/apps/launcher/folder-transition.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/launcher/launcher-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/display-list":"app/graphics/display-list.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/icons":"app/graphics/icons.ts","../../ui/icon-grid":"app/ui/icon-grid.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-animation-pref":"app/ui/menu-animation-pref.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","./launcher-folders":"app/apps/launcher/launcher-folders.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","../../ui/halo/intents":"app/ui/halo/intents.ts","./folder-transition":"app/apps/launcher/folder-transition.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createLauncherWindow = exports.LAUNCHER_SURFACE_ID = exports.LAUNCHER_WINDOW_ID = void 0;
@@ -36996,6 +36998,9 @@ const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const in_process_window_1 = require("../../ui/shell/in-process-window");
 const launcher_folders_1 = require("./launcher-folders");
 const shell_1 = require("../../ui/shell/shell");
+const geometry_1 = require("../../ui/shell/geometry");
+const halo_1 = require("../../ui/halo/halo");
+const intents_1 = require("../../ui/halo/intents");
 const folder_transition_1 = require("./folder-transition");
 exports.LAUNCHER_WINDOW_ID = "launcher";
 exports.LAUNCHER_SURFACE_ID = "window:launcher";
@@ -37071,10 +37076,24 @@ class LauncherGridLayer {
                 return true;
             },
         });
+        /**
+         * Halo's app picker (geometry.ts haloChrome), which takes the grid's
+         * place: the apps on the wheel with their names, the window itself left
+         * empty. At rest the wheel is folded away; a swipe or tap opens it.
+         */
+        this.picker = new HaloPicker(this);
     }
     onFocus(lastInput) {
         this.grid.onFocus(lastInput);
         this.folder?.onFocus(lastInput);
+    }
+    /** The picker's wheel for the shell to show, or null at rest. */
+    haloWheel() {
+        return (0, geometry_1.haloChrome)() ? this.picker.wheel() : null;
+    }
+    /** The top level's entries, for the picker (same order as the grid's). */
+    topEntries() {
+        return this.entries();
     }
     /** The top grid's cells, computed fresh from the folder state. */
     entries() {
@@ -37164,7 +37183,7 @@ class LauncherGridLayer {
      * so anywhere else the menu falls back to just the defaults.
      */
     menuItems() {
-        const entry = this.folder ? this.folder.selectedApp : this.grid.selectedItem;
+        const entry = (0, geometry_1.haloChrome)() ? this.picker.selectedEntry() : this.folder ? this.folder.selectedApp : this.grid.selectedItem;
         if (!entry || entry.kind !== "app")
             return [];
         const app = this.options.apps().find((candidate) => candidate.appId === entry.appId);
@@ -37250,6 +37269,9 @@ class LauncherGridLayer {
     paint(ctx) {
         const { width, height, padding } = ctx.stack.getBaseSize();
         const image = new image_1.GrayImage(width, height, 0);
+        // Halo keeps the middle empty: the picker is on the shell's wheel.
+        if ((0, geometry_1.haloChrome)())
+            return image;
         // The grid scrolls, so it runs to the window's top and bottom edges, the
         // padding suggested for them inside it: its end rows keep clear of a
         // border there, and a row cut off for scrolling meets the border rather
@@ -37272,12 +37294,147 @@ class LauncherGridLayer {
         return image;
     }
     async handleInput(event, ctx) {
+        if ((0, geometry_1.haloChrome)()) {
+            await this.picker.handleInput(event, ctx);
+            shell_1.shell.refreshChrome();
+            return;
+        }
         await this.grid.handleInput(event, ctx);
+    }
+    /** Halo: fold the picker away (the launcher lost focus). */
+    restPicker() {
+        this.picker.rest();
     }
     /** A touch on the phone's mirror opens the cell under it. */
     async hitTest(x, y, ctx) {
         return await this.grid.hitTest(x, y, ctx);
     }
+}
+/** How long the picker stays open without input before it folds back to rest. */
+const HALO_PICKER_IDLE_MS = 12000;
+/**
+ * Halo's app picker: one line of stops the ring turns through, wrapping
+ * round. A folder is a stop too; tapping it puts its apps on the wheel and a
+ * double tap comes back out. At rest (nothing picked yet, or a double tap
+ * at the top level) the wheel is folded to the shell's hairline.
+ */
+class HaloPicker {
+    constructor(launcher) {
+        this.launcher = launcher;
+        this.open = false;
+        this.pointer = 0;
+        /** The folder whose apps are on the wheel, and where the pointer was at the top level. */
+        this.folder = null;
+        this.idleTimer = null;
+    }
+    /** The entries now on the wheel: the folder's apps, or the top level. */
+    entries() {
+        return this.folder ? this.launcher.folderApps(this.folder.name) : this.launcher.topEntries();
+    }
+    selectedEntry() {
+        if (!this.open)
+            return null;
+        const entries = this.entries();
+        return entries[Math.min(this.pointer, entries.length - 1)] ?? null;
+    }
+    wheel() {
+        if (!this.open)
+            return null;
+        const entries = this.entries();
+        if (!entries.length)
+            return null;
+        this.pointer = Math.min(this.pointer, entries.length - 1);
+        const openApps = new Set(shell_1.shell.getWindows().map((window) => window.appId));
+        const stops = entries.map((entry) => ({
+            icon: (size) => entry.kind === "app"
+                ? entry.renderIcon?.(size) ?? (0, icons_1.renderIcon)(entry.icon, size)
+                : (0, icons_1.renderIcon)("folder-filled", size),
+            open: entry.kind === "app" && openApps.has(entry.appId),
+            label: entry.label,
+            detail: entry.kind === "folder" ? folderDetail(this.launcher.folderApps(entry.name).length) : undefined,
+        }));
+        return {
+            stops, pointer: this.pointer, wraps: true,
+            where: this.folder ? `Apps${halo_1.HALO_SEPARATOR}${this.folder.name}` : "Apps",
+            hint: (0, intents_1.haloHint)([["move", "turn"], ["accept", "open"], ["back", "close"]]),
+        };
+    }
+    rest() {
+        this.open = false;
+        this.folder = null;
+        this.clearIdle();
+    }
+    async handleInput(event, ctx) {
+        const entries = this.entries();
+        switch (event.type) {
+            case "scroll-up":
+            case "scroll-down":
+                if (this.open && entries.length) {
+                    const delta = event.type === "scroll-down" ? 1 : -1;
+                    this.pointer = (this.pointer + delta + entries.length) % entries.length;
+                }
+                this.open = true;
+                break;
+            case "click": {
+                if (!this.open) {
+                    this.open = true;
+                    break;
+                }
+                const entry = this.selectedEntry();
+                if (entry?.kind === "folder") {
+                    this.folder = { name: entry.name, returnTo: this.pointer };
+                    this.pointer = 0;
+                }
+                else if (entry) {
+                    this.rest();
+                    await this.launcher.launch(entry.appId);
+                    return;
+                }
+                break;
+            }
+            case "double-click":
+                if (this.folder) {
+                    this.pointer = this.folder.returnTo;
+                    this.folder = null;
+                }
+                else if (this.open) {
+                    this.rest();
+                }
+                else {
+                    shell_1.shell.yieldFocusToSidebar();
+                }
+                break;
+            default:
+                // Watch swipes: up and down turn, right opens, left goes back.
+                if (event.type === "swipe-up" || event.type === "swipe-down" || event.type === "swipe-left" || event.type === "swipe-right") {
+                    const mapped = event.type === "swipe-up" ? "scroll-up" : event.type === "swipe-down" ? "scroll-down"
+                        : event.type === "swipe-right" ? "click" : "double-click";
+                    await this.handleInput({ ...event, type: mapped, source: "watch" }, ctx);
+                }
+                return;
+        }
+        this.armIdle();
+    }
+    /** Fold back to rest after a while without input, as the screen would be at rest. */
+    armIdle() {
+        this.clearIdle();
+        if (!this.open)
+            return;
+        this.idleTimer = setTimeout(() => {
+            this.idleTimer = null;
+            this.rest();
+            shell_1.shell.refreshChrome();
+        }, HALO_PICKER_IDLE_MS);
+    }
+    clearIdle() {
+        if (this.idleTimer)
+            clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+    }
+}
+/** A folder stop's live line: how many apps it holds. */
+function folderDetail(count) {
+    return count === 1 ? "1 app" : `${count} apps`;
 }
 /**
  * An open folder: a panel smaller than the window, over the top grid, holding
@@ -37428,6 +37585,12 @@ function createLauncherWindow(options) {
         menuItems: () => gridLayer.menuItems(),
         actions: options.actions,
         onFocus: (lastInput) => gridLayer.onFocus(lastInput),
+        // Only while the picker has the window to itself: a context menu over it hides the wheel's names.
+        haloWheel: () => created.stack.isAtBase() ? gridLayer.haloWheel() : null,
+        onForegroundChanged: (foreground) => {
+            if (!foreground)
+                gridLayer.restPicker();
+        },
         // Not wrapped in YieldAtRootLayer: the grid handles double-click itself to
         // back out of item selection before yielding to the sidebar.
         baseLayer: gridLayer,
@@ -48594,6 +48757,12 @@ const POPUP_CELL_MARGIN = 6;
 const POPUP_CELL_GAP = 4;
 const POPUP_TITLE_ROOM = 30;
 const POPUP_WIDTH = 272;
+/** Halo's wheel in a diagram, after ui/halo/halo.ts: the pointer's distance from the right edge, the arc's bow to the outer stops, their size and spacing, and the pointer's size. */
+const HALO_DIAGRAM_REACH = 40;
+const HALO_DIAGRAM_BOW = 6;
+const HALO_DIAGRAM_STOP = 32;
+const HALO_DIAGRAM_STEP = 60;
+const HALO_DIAGRAM_POINTER = 44;
 /** Icons the diagrams show in a strip or row, and in the popup. */
 const SWITCHER_ICONS = 4;
 const POPUP_ICONS = 3;
@@ -48651,6 +48820,21 @@ function drawLayout(d, position, band, popupOpen) {
     const statusAtBottom = dashboard_settings_1.statusBarPositionSetting.get() === "bottom";
     const { top, height } = band;
     switch (position) {
+        case "halo": {
+            // Halo: a thin top row, an empty middle, and the wheel's arc on the right with its pointer.
+            const windowWidth = (0, geometry_1.screenWidth)() - geometry_1.SIDEBAR_WIDTH;
+            d.fill(20, top + 10, 110, 10, STATUS, 4);
+            d.fill(windowWidth - 70, top + 10, 50, 10, STATUS, 4);
+            drawContent(d, 0, top + geometry_1.TOP_BAR_HEIGHT, windowWidth, height - geometry_1.TOP_BAR_HEIGHT, 1);
+            const middle = top + geometry_1.TOP_BAR_HEIGHT + (height - geometry_1.TOP_BAR_HEIGHT) / 2;
+            const arcX = (0, geometry_1.screenWidth)() - HALO_DIAGRAM_REACH;
+            d.vline(arcX + HALO_DIAGRAM_BOW, top + geometry_1.TOP_BAR_HEIGHT, height - geometry_1.TOP_BAR_HEIGHT, CHROME_LINE);
+            for (const offset of [-HALO_DIAGRAM_STEP, HALO_DIAGRAM_STEP]) {
+                d.outline(arcX + HALO_DIAGRAM_BOW / 2 - HALO_DIAGRAM_STOP / 2, middle + offset - HALO_DIAGRAM_STOP / 2, HALO_DIAGRAM_STOP, HALO_DIAGRAM_STOP, ICON, HALO_DIAGRAM_STOP / 2);
+            }
+            d.fill(arcX - HALO_DIAGRAM_POINTER / 2, middle - HALO_DIAGRAM_POINTER / 2, HALO_DIAGRAM_POINTER, HALO_DIAGRAM_POINTER, SELECTED_ICON, HALO_DIAGRAM_POINTER / 2);
+            return;
+        }
         case "left":
         case "right": {
             const stripLeft = position === "left" ? 0 : (0, geometry_1.screenWidth)() - geometry_1.SIDEBAR_WIDTH;
@@ -48808,13 +48992,20 @@ const COLUMN_GAP = 16;
 const ROW_GAP = 6;
 const DEPTH_SUBTITLE = "Customizable Depth";
 /** Grid order, in rows of two: the layouts with depth on top. */
-const LAYOUT_ORDER = ["bottom", "popup", "left", "right"];
+const CLASSIC_LAYOUT_ORDER = ["bottom", "popup", "left", "right"];
 /**
- * Selected on the first visit, and marked: Bottom on the G2, whose 480 rows
- * leave room for the row; a side strip on the RayNeo iO, whose 220 can't.
+ * The layouts offered: Halo's wheel first on a G2, then the others. A
+ * RayNeo iO's 220 rows have no Halo drawing yet, so it is left out there.
+ */
+function layoutOrder() {
+    return dashboard_settings_1.glassesTypeSetting.get() === "rayneo-io" ? CLASSIC_LAYOUT_ORDER : ["halo", ...CLASSIC_LAYOUT_ORDER];
+}
+/**
+ * Selected on the first visit, and marked: Halo's wheel on the G2; a side
+ * strip on the RayNeo iO, whose 220 rows Halo is not drawn for yet.
  */
 function recommendedLayout() {
-    return dashboard_settings_1.glassesTypeSetting.get() === "rayneo-io" ? "left" : "bottom";
+    return dashboard_settings_1.glassesTypeSetting.get() === "rayneo-io" ? "left" : "halo";
 }
 exports.recommendedLayout = recommendedLayout;
 /** Whether a layout leaves the side margins the display's stereo depth shifts into (geometry.ts uiDepth). */
@@ -48840,9 +49031,10 @@ class LayoutPage {
          * The layouts and which is selected (kept across visits, so going back
          * returns to the last choice); painted as the list on a short screen.
          */
+        this.order = layoutOrder();
         this.menu = new menu_core_1.Menu({
-            items: LAYOUT_ORDER,
-            selectedIndex: LAYOUT_ORDER.indexOf(recommendedLayout()),
+            items: this.order,
+            selectedIndex: this.order.indexOf(recommendedLayout()),
             wrap: false,
             rowGap: 2,
             highlight: { radius: 8 },
@@ -48863,7 +49055,8 @@ class LayoutPage {
         // The most a diagram can take for two rows and two columns of cells to
         // fit, in whole pixels, so rounding its size can't push the grid past
         // the window's padding.
-        const maxDiagramHeight = Math.floor((available - ROW_GAP) / 2 - 2 * CELL_PADDING - captionHeight);
+        const rows = Math.ceil(this.order.length / 2);
+        const maxDiagramHeight = Math.floor((available - (rows - 1) * ROW_GAP) / rows - 2 * CELL_PADDING - captionHeight);
         const maxDiagramWidth = Math.floor((availableWidth - COLUMN_GAP) / 2 - 2 * CELL_PADDING);
         // Short of DIAGRAM_SCALE only where two rows of cells wouldn't fit.
         const scale = Math.max(0, Math.min(DIAGRAM_SCALE, maxDiagramHeight / (0, layout_diagram_1.layoutAreaHeight)(), maxDiagramWidth / (0, geometry_1.screenWidth)()));
@@ -48876,9 +49069,11 @@ class LayoutPage {
         const cellWidth = diagramWidth + 2 * CELL_PADDING;
         const cellHeight = diagramHeight + 2 * CELL_PADDING + captionHeight;
         const left = (0, onboarding_page_1.centredX)(image, padding, 2 * cellWidth + COLUMN_GAP);
-        const gridTop = top + Math.max(0, Math.round((available - 2 * cellHeight - ROW_GAP) / 2));
-        LAYOUT_ORDER.forEach((position, index) => {
-            const x = left + (index % 2) * (cellWidth + COLUMN_GAP);
+        const gridTop = top + Math.max(0, Math.round((available - rows * cellHeight - (rows - 1) * ROW_GAP) / 2));
+        this.order.forEach((position, index) => {
+            // A last row of one is centred.
+            const alone = index === this.order.length - 1 && index % 2 === 0;
+            const x = alone ? left + Math.round((cellWidth + COLUMN_GAP) / 2) : left + (index % 2) * (cellWidth + COLUMN_GAP);
             const y = gridTop + Math.floor(index / 2) * (cellHeight + ROW_GAP);
             const selected = index === this.selected;
             if (selected) {
@@ -48905,11 +49100,11 @@ class LayoutPage {
         const body = (0, onboarding_fonts_1.onboardingFont)("body");
         const detail = (0, onboarding_fonts_1.onboardingFont)("detail");
         // TTF widths are fractional; the menu's row images need whole pixels.
-        const columnWidth = Math.ceil(2 * onboarding_page_1.PAGE_TEXT_INSET + Math.max(...LAYOUT_ORDER.map((position) => body.measureText(layoutCaption(position)))));
+        const columnWidth = Math.ceil(2 * onboarding_page_1.PAGE_TEXT_INSET + Math.max(...this.order.map((position) => body.measureText(layoutCaption(position)))));
         // The list scrolls, so it runs to the window's bottom edge, with that
         // edge's padding after its last row.
         this.menu.paint(image, { x: padding.left, y: top, width: columnWidth, height: Math.max(0, image.height - top), padBottom: padding.bottom }, focused);
-        const position = LAYOUT_ORDER[this.selected];
+        const position = this.order[this.selected];
         const left = padding.left + columnWidth + COLUMN_GAP;
         const availableWidth = image.width - padding.right - left;
         const availableHeight = image.height - padding.bottom - top - CAPTION_GAP - detail.lineHeight;
@@ -48935,7 +49130,7 @@ class LayoutPage {
                 void this.menu.handleInput(event);
                 return;
             case "click":
-                dashboard_settings_1.appSwitcherPositionSetting.set(LAYOUT_ORDER[this.selected]);
+                dashboard_settings_1.appSwitcherPositionSetting.set(this.order[this.selected]);
                 nav.next();
                 return;
             default:
@@ -51720,7 +51915,7 @@ const settingsApp = {
 exports.default = settingsApp;
 
 } },
-"app/apps/settings/settings-app.ts": { imports: {"../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/dashboard/settings-menus":"app/ui/dashboard/settings-menus.ts","../../ui/dashboard/settings-panel":"app/ui/dashboard/settings-panel.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/settings/settings-app.ts": { imports: {"../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/dashboard/settings-menus":"app/ui/dashboard/settings-menus.ts","../../ui/dashboard/settings-panel":"app/ui/dashboard/settings-panel.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/menu":"app/ui/menu.ts","../../ui/halo/halo":"app/ui/halo/halo.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createSettingsAppWindow = exports.SETTINGS_SURFACE_ID = exports.SETTINGS_WINDOW_ID = void 0;
@@ -51728,6 +51923,8 @@ const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const settings_menus_1 = require("../../ui/dashboard/settings-menus");
 const settings_panel_1 = require("../../ui/dashboard/settings-panel");
 const in_process_window_1 = require("../../ui/shell/in-process-window");
+const menu_1 = require("../../ui/menu");
+const halo_1 = require("../../ui/halo/halo");
 exports.SETTINGS_WINDOW_ID = "settings";
 exports.SETTINGS_SURFACE_ID = "window:settings";
 /**
@@ -51749,12 +51946,27 @@ function createSettingsAppWindow(options) {
         // Not wrapped in YieldAtRootLayer: the panel routes double-click itself
         // (right column -> left column, then left column -> sidebar).
         baseLayer: panel,
+        // Halo's top row: the section, then a picker's setting when one is open.
+        where: () => {
+            const heading = stackTopHeading();
+            return heading ? `${panel.where()}${halo_1.HALO_SEPARATOR}${heading}` : panel.where();
+        },
         submitFrame: options.submitFrame,
         setSurfaceVisible: options.setSurfaceVisible,
         removeSurface: options.removeSurface,
         onClosed: options.onClosed,
     });
     const { window, stack, requestRender } = inProcess;
+    /** The title of a menu open over the panel (a setting's picker), if any. */
+    function stackTopHeading() {
+        let heading = null;
+        stack.topMatches((layer) => {
+            if (layer instanceof menu_1.MenuLayer)
+                heading = layer.heading;
+            return false;
+        });
+        return heading;
+    }
     // The help-text band draws as its own plane so it can partially occlude
     // list rows (a plane's raster covers lower planes' glyphs); it forwards
     // input to the panel, so the stack behaves as if the panel were on top.
@@ -61024,7 +61236,7 @@ const timerApp = {
 exports.default = timerApp;
 
 } },
-"app/apps/timer/timer-app.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/installed-fonts":"app/graphics/installed-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ttf-font":"app/graphics/ttf-font.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../util/numeric-util":"app/util/numeric-util.ts","./timer-engine":"app/apps/timer/timer-engine.ts","./timer-model":"app/apps/timer/timer-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/timer/timer-app.ts": { imports: {"../../ui/halo/halo":"app/ui/halo/halo.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/installed-fonts":"app/graphics/installed-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ttf-font":"app/graphics/ttf-font.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../util/numeric-util":"app/util/numeric-util.ts","./timer-engine":"app/apps/timer/timer-engine.ts","./timer-model":"app/apps/timer/timer-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.showTrayTimer = exports.startTimersTrayIcon = exports.createTimerAppWindow = exports.TimersLayer = exports.TIMER_SURFACE_ID = exports.TIMER_WINDOW_ID = void 0;
@@ -61044,6 +61256,7 @@ exports.showTrayTimer = exports.startTimersTrayIcon = exports.createTimerAppWind
  * All state lives in the engine (timer-engine.ts); this file only paints it
  * and turns gestures into engine calls.
  */
+const halo_1 = require("../../ui/halo/halo");
 const image_1 = require("../../graphics/image");
 const bdffont_1 = require("../../graphics/bdffont");
 const installed_fonts_1 = require("../../graphics/installed-fonts");
@@ -61842,7 +62055,9 @@ class TimersLayer {
         const { dividerX, stage } = columnsFor(viewport);
         const picking = this.mode.kind !== "list";
         this.paintList(image, rows, selectedIndex, viewport, ctx.stack.isFocused(), picking ? LIST_DIM : 1, now);
-        image.drawLine(dividerX, padding.top, dividerX, height - padding.bottom, picking ? 20 : 40);
+        // Halo keeps the middle clear of lines.
+        if (!(0, halo_1.haloStyle)())
+            image.drawLine(dividerX, padding.top, dividerX, height - padding.bottom, picking ? 20 : 40);
         switch (this.mode.kind) {
             case "dial":
                 this.paintDial(image, stage, this.mode, now);
@@ -62104,12 +62319,32 @@ class StageBlock {
         return (0, numeric_util_1.clamp)(Math.floor(centerX - width / 2), x, Math.max(x, x + stageWidth - width));
     }
     title(image, text, value) {
+        // Halo: a small dim label over the readout.
+        if ((0, halo_1.haloStyle)()) {
+            const font = (0, halo_1.haloFont)("caption");
+            image.drawText(font, this.rect.x, this.cursorY, (0, textwrap_1.truncateText)(font, text, this.rect.width), Math.min(value, halo_1.HALO_DIM));
+            this.cursorY += font.lineHeight + 2;
+            return;
+        }
         const font = mediumFont();
         image.drawText(font, this.rect.x, this.cursorY, (0, textwrap_1.truncateText)(font, text, this.rect.width), value);
         this.cursorY += font.lineHeight + 10;
     }
     /** The big number, centred; `suffix` (AM/PM) sits beside it in the medium font. */
     digits(image, text, value, suffix = "") {
+        // Halo: the readout, left-aligned in the readout type where it fits.
+        if ((0, halo_1.haloStyle)()) {
+            const suffixFont = (0, halo_1.haloFont)("lead");
+            const suffixWidth = suffix ? suffixFont.measureText(suffix) + 10 : 0;
+            const readout = (0, halo_1.haloFont)("readout");
+            const font = readout.measureText(text) + suffixWidth <= this.rect.width ? readout : fittingDigitFont(text, this.rect.width - suffixWidth);
+            const textWidth = font.measureText(text);
+            image.drawText(font, this.rect.x, this.cursorY, text, value >= halo_1.HALO_DIM ? halo_1.HALO_BRIGHT : halo_1.HALO_DIM);
+            if (suffix)
+                image.drawText(suffixFont, this.rect.x + textWidth + 10, this.cursorY + font.ascent - suffixFont.ascent, suffix, halo_1.HALO_DIM);
+            this.cursorY += font.lineHeight + 4;
+            return;
+        }
         const suffixFont = mediumFont();
         const suffixWidth = suffix ? suffixFont.measureText(suffix) + 10 : 0;
         const font = fittingDigitFont(text, this.rect.width - suffixWidth);
@@ -62122,6 +62357,11 @@ class StageBlock {
         this.cursorY += font.lineHeight + 8;
     }
     progress(image, fraction, value) {
+        if ((0, halo_1.haloStyle)()) {
+            (0, halo_1.drawHaloTimeLine)(image, this.rect.x, this.cursorY, this.rect.width, 1 - (0, numeric_util_1.clamp)(fraction, 0, 1));
+            this.cursorY += halo_1.HALO_CARD_LINE + 8;
+            return;
+        }
         const x = this.bodyX;
         const width = this.bodyWidth;
         image.fillRoundedRect(x, this.cursorY, width, 6, 40, 3);
@@ -62133,6 +62373,13 @@ class StageBlock {
     line(image, text, value) {
         if (!text)
             return;
+        // Halo: one line of meaning under the readout.
+        if ((0, halo_1.haloStyle)()) {
+            const font = (0, halo_1.haloFont)("lead");
+            image.drawText(font, this.rect.x, this.cursorY, (0, textwrap_1.truncateText)(font, text, this.rect.width), halo_1.HALO_DIM);
+            this.cursorY += font.lineHeight + 2;
+            return;
+        }
         const font = smallFont();
         image.drawText(font, this.bodyX, this.cursorY, (0, textwrap_1.truncateText)(font, text, this.bodyWidth), value);
         this.cursorY += (0, metrics_1.lineStep)(font);
@@ -62218,6 +62465,16 @@ class StageBlock {
         for (let index = 0; index < labels.length; index++) {
             const x = this.bodyX + index * (width + gap);
             const active = index === selected;
+            // Halo: pill buttons; the chosen one filled, the other outlined faintly.
+            if ((0, halo_1.haloStyle)()) {
+                const label = labels[index];
+                image.drawText(font, x + Math.floor((width - font.measureText(label)) / 2), y + 7, label, halo_1.HALO_BRIGHT);
+                if (active && focused)
+                    (0, halo_1.fillHaloPill)(image, x, y, width, height);
+                else
+                    (0, halo_1.outlineHaloPill)(image, x, y, width, height, active ? halo_1.HALO_BRIGHT : halo_1.HALO_FAINT);
+                continue;
+            }
             if (active) {
                 image.fillRoundedRect(x, y, width, height, focused ? 40 : 15, 8);
                 image.drawRoundedRect(x, y, width, height, 150, 8);
@@ -62231,6 +62488,11 @@ class StageBlock {
         this.cursorY = y + height + 6;
     }
     hints(image, pairs) {
+        if ((0, halo_1.haloStyle)()) {
+            const font = (0, halo_1.haloFont)("caption");
+            image.drawText(font, this.rect.x, this.rect.y + this.rect.height - font.lineHeight, (0, textwrap_1.truncateText)(font, (0, gestures_1.gestureHints)(pairs), this.rect.width), halo_1.HALO_DIM);
+            return;
+        }
         image.drawText(smallFont(), this.bodyX, this.hintsTop, (0, gestures_1.gestureHints)(pairs), 110);
     }
 }
@@ -65186,10 +65448,12 @@ exports.weatherShowOnSystemCardSetting = new dashboard_settings_1.ConfigSettingB
 });
 
 } },
-"app/apps/weather/weather.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/weather":"app/native/weather.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","./weather-icons":"app/apps/weather/weather-icons.ts","./temperature-format":"app/apps/weather/temperature-format.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/weather/weather.ts": { imports: {"../../util/numeric-util":"app/util/numeric-util.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/weather":"app/native/weather.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","./weather-icons":"app/apps/weather/weather-icons.ts","./temperature-format":"app/apps/weather/temperature-format.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WeatherLayer = void 0;
+const numeric_util_1 = require("../../util/numeric-util");
+const halo_1 = require("../../ui/halo/halo");
 const ui_fonts_1 = require("../../graphics/ui-fonts");
 const image_1 = require("../../graphics/image");
 const textwrap_1 = require("../../graphics/textwrap");
@@ -65278,14 +65542,18 @@ class WeatherLayer {
         });
         /** Column layout for drawForecastRow, set by each drawForecast. */
         this.columns = { name: 0, temp: 0, precip: 0, summary: 0 };
+        /** Halo: the first forecast period in the strip; a swipe moves it. */
+        this.haloFirstPeriod = 0;
     }
     paint(ctx) {
         const font = (0, ui_fonts_1.getDefaultSmallFont)();
         const page = pageLayout(ctx.stack.getBaseSize());
         const image = new image_1.GrayImage(page.width, page.height, 0);
         const weather = this.state();
-        image.drawText(font, page.textX, page.top, "Weather", 225);
-        if (weather.locationName) {
+        // Halo's top row already says Weather; the readout's label names the place.
+        if (!(0, halo_1.haloStyle)())
+            image.drawText(font, page.textX, page.top, "Weather", 225);
+        if (weather.locationName && !(0, halo_1.haloStyle)()) {
             const locationName = (0, textwrap_1.truncateText)(font, weather.locationName, 220);
             image.drawText(font, page.textRight - font.measureText(locationName), page.top, locationName, 150);
         }
@@ -65302,9 +65570,48 @@ class WeatherLayer {
             this.drawMessage(image, font, page, weather.status, `${gestures_1.GESTURE_CLICK} retry`);
             return image;
         }
+        if ((0, halo_1.haloStyle)()) {
+            this.drawHalo(image, weather, ctx);
+            return image;
+        }
         this.drawCurrent(image, weather, page);
         this.drawForecast(image, weather.forecast, ctx, page);
         return image;
+    }
+    /**
+     * Halo's page: the temperature as the big readout, under a label naming
+     * the place, with the conditions as its line of meaning; then a quiet
+     * strip of what comes next, which a swipe moves along.
+     */
+    drawHalo(image, weather, ctx) {
+        const { width, height, padding } = ctx.stack.getBaseSize();
+        const current = weather.current;
+        if (!current)
+            return;
+        const left = padding.left, contentWidth = width - padding.left - padding.right;
+        const temperature = current.temperatureF === null ? "--°" : (0, temperature_format_1.formatTemperature)(current.temperatureF);
+        const updating = weather.phase === "locating" || weather.phase === "loading" ? `${halo_1.HALO_SEPARATOR}updating` : "";
+        (0, halo_1.drawHaloReadout)(image, left, padding.top, contentWidth, {
+            label: `${weather.locationName || "Now"}${updating}`, value: temperature, detail: current.description || "Current conditions",
+        });
+        const forecast = weather.forecast;
+        if (!forecast.length)
+            return;
+        const labelFont = (0, halo_1.haloFont)("caption"), valueFont = (0, halo_1.haloFont)("lead");
+        this.haloFirstPeriod = (0, numeric_util_1.clamp)(this.haloFirstPeriod, 0, Math.max(0, forecast.length - 1));
+        const stripTop = height - padding.bottom - labelFont.lineHeight - 4 - valueFont.lineHeight;
+        let x = left;
+        for (const period of forecast.slice(this.haloFirstPeriod)) {
+            const value = period.temperatureF === null ? "--" : (0, temperature_format_1.formatTemperature)(period.temperatureF);
+            const rain = period.precipitationPercent !== null && period.precipitationPercent >= HALO_RAIN_SHOWN_PERCENT ? ` ${Math.round(period.precipitationPercent)}%` : "";
+            const name = shortPeriodName(period.name);
+            const cellWidth = Math.ceil(Math.max(labelFont.measureText(name), valueFont.measureText(value + rain))) + HALO_STRIP_GAP;
+            if (x + cellWidth - HALO_STRIP_GAP > left + contentWidth)
+                break;
+            image.drawText(labelFont, x, stripTop, name, halo_1.HALO_DIM);
+            image.drawText(valueFont, x, stripTop + labelFont.lineHeight + 4, value + rain, halo_1.HALO_BRIGHT);
+            x += cellWidth;
+        }
     }
     handleInput(event) {
         const weather = this.state();
@@ -65318,6 +65625,10 @@ class WeatherLayer {
         }
         if (!weather.forecast.length || !showsForecast(weather))
             return;
+        if ((0, halo_1.haloStyle)() && (event.type === "scroll-up" || event.type === "scroll-down")) {
+            this.haloFirstPeriod = (0, numeric_util_1.clamp)(this.haloFirstPeriod + (event.type === "scroll-down" ? 1 : -1), 0, weather.forecast.length - 1);
+            return;
+        }
         if (event.type === "scroll-up" || event.type === "scroll-down") {
             this.forecastMenu.setItems(weather.forecast);
             void this.forecastMenu.handleInput(event);
@@ -65442,6 +65753,13 @@ function formatAge(ageMs) {
     if (minutes < 60)
         return `${minutes}m ago`;
     return `${Math.round(minutes / 60)}h ago`;
+}
+/** Halo's forecast strip: the gap between periods, and the chance of rain worth naming. */
+const HALO_STRIP_GAP = 18;
+const HALO_RAIN_SHOWN_PERCENT = 30;
+/** A forecast period's name short enough for the strip: "Tonight", "Wed", "Wed night". */
+function shortPeriodName(name) {
+    return name.replace(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day/, (_whole, day) => day.slice(0, 3)).replace(/ Night$/, " night");
 }
 
 } },
@@ -73894,11 +74212,13 @@ class GrayImage {
      * `rect`; the rest stay deferred. For covering part of the image with later
      * raster (the EvenHub compositor painting an image container over text)
      * without giving up the deferred wire path for everything else.
+     * `unbounded` says whether draws that can't be bounded (presentations)
+     * count as inside; false leaves them deferred.
      */
-    bakeDeferredDrawsWithin(rect) {
+    bakeDeferredDrawsWithin(rect, unbounded = true) {
         if (!this.drawList.length)
             return;
-        const covered = (b) => !b || (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
+        const covered = (b) => !b ? unbounded : (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
         const bake = [];
         const keep = [];
         for (const placed of this.drawList)
@@ -88425,7 +88745,7 @@ function formatClockDate(now) {
 exports.formatClockDate = formatClockDate;
 
 } },
-"app/ui/dashboard-settings.ts": { imports: {"../apps/nightscout/nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","./gestures":"app/ui/gestures.ts","../g2/brightness-curve":"app/g2/brightness-curve.ts","~/native/settings-store":"app/native/settings-store.ts","~/graphics/screen-size":"app/graphics/screen-size.ts","~/graphics/ui-fonts":"app/graphics/ui-fonts.ts","~/graphics/textwrap":"app/graphics/textwrap.ts","~/assistant/models":"app/assistant/models.ts","../native/local-llm":"app/native/local-llm.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/whisper-server-stt":"app/native/whisper-server-stt.ts","../native/openai-chat":"app/native/openai-chat.ts","../native/spotify-auth":"app/native/spotify-auth.ts","./menu":"app/ui/menu.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./metrics":"app/ui/metrics.ts","~/graphics/image":"app/graphics/image.ts","../analytics/privacy-disclosure":"app/analytics/privacy-disclosure.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/dashboard-settings.ts": { imports: {"../apps/nightscout/nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","./gestures":"app/ui/gestures.ts","../g2/brightness-curve":"app/g2/brightness-curve.ts","~/native/settings-store":"app/native/settings-store.ts","~/graphics/screen-size":"app/graphics/screen-size.ts","~/graphics/ui-fonts":"app/graphics/ui-fonts.ts","~/graphics/textwrap":"app/graphics/textwrap.ts","~/assistant/models":"app/assistant/models.ts","../native/local-llm":"app/native/local-llm.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/whisper-server-stt":"app/native/whisper-server-stt.ts","../native/openai-chat":"app/native/openai-chat.ts","../native/spotify-auth":"app/native/spotify-auth.ts","./menu":"app/ui/menu.ts","./halo/halo":"app/ui/halo/halo.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./metrics":"app/ui/metrics.ts","~/graphics/image":"app/graphics/image.ts","../analytics/privacy-disclosure":"app/analytics/privacy-disclosure.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.mirrorTouchSetting = exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
@@ -88445,6 +88765,9 @@ const whisper_server_stt_1 = require("../native/whisper-server-stt");
 const openai_chat_1 = require("../native/openai-chat");
 const spotify_auth_1 = require("../native/spotify-auth");
 const menu_1 = require("./menu");
+const halo_1 = require("./halo/halo");
+/** Halo: what the picker names the current value by. */
+const CURRENT_VALUE_LABEL = "Current";
 const animation_speed_1 = require("./animation-speed");
 const menu_animation_pref_1 = require("./menu-animation-pref");
 const metrics_1 = require("./metrics");
@@ -88721,6 +89044,7 @@ function glassesModelName() {
 }
 exports.glassesModelName = glassesModelName;
 const APP_SWITCHER_POSITION_LABELS = {
+    halo: "Halo wheel",
     left: "Left",
     right: "Right",
     bottom: "Bottom",
@@ -88730,12 +89054,12 @@ exports.appSwitcherPositionSetting = new ConfigSettingEnum({
     id: "app-switcher-position",
     label: "App switcher position",
     storageKey: "display.appSwitcherPosition",
-    defaultValue: "bottom",
-    values: ["left", "right", "bottom", "popup"],
+    defaultValue: "halo",
+    values: ["halo", "left", "right", "bottom", "popup"],
     // The RayNeo iO's 220 rows can't spare a bottom row: a side strip by default there.
     dynamicDefault: () => (exports.glassesTypeSetting.get() === "rayneo-io" ? "left" : undefined),
     formatValue: (value) => APP_SWITCHER_POSITION_LABELS[value] ?? value,
-    description: "Where the open-app icons go. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
+    description: "Where the open-app icons go. Halo wheel turns them on an arc at the right edge, with the clock and batteries in a thin row on top. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
 });
 /**
  * An enum setting that took over from older settings: until it is first
@@ -89918,19 +90242,31 @@ function enumSettingMenuItem(setting, opts) {
             const items = setting.values.map((value) => ({
                 label: setting.displayValue(value),
                 disabled: () => setting.isDisabled(value),
+                marked: () => setting.get() === value,
                 onSelect: () => {
                     const oldValue = setting.get();
                     setting.set(value);
                     opts?.onChange?.(ctx, value, oldValue);
                     ctx.stack.pop();
                 },
-                render: ({ image, x, y, disabled }) => {
+                render: ({ image, x, y, width, disabled }) => {
+                    // Halo outlines the current value (MenuItem.marked) and names it on the right.
+                    if ((0, halo_1.haloStyle)()) {
+                        const font = (0, ui_fonts_1.getDefaultSmallFont)();
+                        image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, setting.displayValue(value), (0, menu_1.menuRowTextValue)(false, disabled));
+                        if (setting.get() === value) {
+                            const caption = (0, halo_1.haloFont)("caption");
+                            image.drawText(caption, x + width - Math.ceil(caption.measureText(CURRENT_VALUE_LABEL)), y + metrics_1.LIST_ROW_TEXT_INSET + font.ascent - caption.ascent, CURRENT_VALUE_LABEL, halo_1.HALO_DIM);
+                        }
+                        return;
+                    }
                     const selected = setting.get() === value ? " *" : "";
                     image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x, y + metrics_1.LIST_ROW_TEXT_INSET, `${setting.displayValue(value)}${selected}`, disabled ? 70 : 200);
                 },
             }));
             const footer = opts?.pickerFooter;
             (0, menu_1.openModalMenu)(ctx, label, items, Math.max(0, setting.values.indexOf(current)), {
+                help: setting.description,
                 footer: footer?.text,
                 onClosed: footer?.open(() => ctx.actions.requestRender()),
             });
@@ -90750,7 +91086,7 @@ function renderAbout(args) {
 }
 
 } },
-"app/ui/dashboard/settings-panel.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../menu":"app/ui/menu.ts","../menu-core":"app/ui/menu-core.ts","../metrics":"app/ui/metrics.ts","../shell/shell":"app/ui/shell/shell.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/dashboard/settings-panel.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../menu":"app/ui/menu.ts","../menu-core":"app/ui/menu-core.ts","../metrics":"app/ui/metrics.ts","../shell/shell":"app/ui/shell/shell.ts","../halo/halo":"app/ui/halo/halo.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.openSettingsSubMenu = exports.SettingsDescriptionOverlayLayer = exports.SettingsPanelLayer = void 0;
@@ -90761,7 +91097,13 @@ const menu_1 = require("../menu");
 const menu_core_1 = require("../menu-core");
 const metrics_1 = require("../metrics");
 const shell_1 = require("../shell/shell");
+const halo_1 = require("../halo/halo");
 const LEFT_W = 150;
+/** Halo's columns: the sections' width, and the gap to the rows (no divider line). */
+const HALO_LEFT_W = 170;
+const HALO_COLUMN_GAP = 16;
+/** How bright a section's rows show while they are only a preview. */
+const HALO_PREVIEW_DIM = 0.6;
 /** Between the left column's rows and the divider, and between the divider and the right column's content. */
 const DIVIDER_GAP_LEFT = 8;
 const DIVIDER_GAP_RIGHT = 14;
@@ -90799,7 +91141,9 @@ class SettingsPanelLayer {
             highlight: { radius: 6 },
             getHeight: () => (0, metrics_1.listRowHeight)((0, ui_fonts_1.getDefaultSmallFont)()),
             draw: ({ image, item, x, y, selected }) => {
-                image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + ROW_TEXT_X, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, selected ? 255 : 200);
+                // Halo: inside a section, the other sections go dim; the one you are in stays outlined.
+                const value = (0, halo_1.haloStyle)() ? (this.focus === "right" && !selected ? halo_1.HALO_DIM : halo_1.HALO_BRIGHT) : selected ? 255 : 200;
+                image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + ROW_TEXT_X, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, value);
             },
         });
         this.rightMenu = new menu_core_1.Menu({
@@ -90827,13 +91171,17 @@ class SettingsPanelLayer {
                     });
                 }
                 else {
-                    image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + ROW_TEXT_X, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, disabled ? 70 : selected ? 255 : 200);
+                    image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + ROW_TEXT_X, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, (0, menu_1.menuRowTextValue)(selected, disabled));
                 }
             },
         });
     }
     section() {
         return this.leftMenu.selectedItem ?? this.sections[0];
+    }
+    /** Halo's top row: "Settings", then the section once you are in it. */
+    where() {
+        return this.focus === "right" ? `Settings${halo_1.HALO_SEPARATOR}${this.section().label}` : "Settings";
     }
     /**
      * Bring the left column in line with which sections are hidden now. The
@@ -90887,9 +91235,11 @@ class SettingsPanelLayer {
         // with that padding inside them (before the first row, after the last).
         const { top, bottom: listBottom, divX, rightX, rightW } = panelColumns(viewport);
         // Left column: section labels.
-        this.leftMenu.paint(image, { x: padding.left, y: 0, width: LEFT_W, height, padTop: padding.top, padBottom: padding.bottom }, appFocused && this.focus === "left");
-        // Column divider (a light rule, not a full border).
-        image.drawLine(divX, top, divX, listBottom, 40);
+        const halo = (0, halo_1.haloStyle)();
+        this.leftMenu.paint(image, { x: padding.left, y: 0, width: halo ? HALO_LEFT_W : LEFT_W, height, padTop: padding.top, padBottom: padding.bottom }, appFocused && this.focus === "left");
+        // Column divider (a light rule, not a full border). Halo keeps the middle clear of lines.
+        if (!halo)
+            image.drawLine(divX, top, divX, listBottom, 40);
         // Right column: the highlighted section's contents.
         let rightTop = top;
         if (section.renderDetail && !this.detailCrowdsList(section, ctx, font, { x: rightX, y: top, width: rightW, height: listBottom - top })) {
@@ -90909,8 +91259,11 @@ class SettingsPanelLayer {
             const listEnd = description ? listBottom - description : height;
             if (listEnd > rightTop) {
                 this.paintCtx = ctx;
+                // Halo: while focus is on the sections, their rows are a dim preview.
+                const preview = halo && this.focus === "left";
+                const target = preview ? new image_1.GrayImage(width, height, 0) : image;
                 try {
-                    this.rightMenu.paint(image, {
+                    this.rightMenu.paint(target, {
                         x: rightX - RIGHT_ROW_OVERHANG, y: listTop, width: rightW + RIGHT_ROW_OVERHANG, height: listEnd - listTop,
                         padTop: fromEdge ? padding.top : 0, padBottom: description ? 0 : padding.bottom,
                     }, appFocused);
@@ -90918,6 +91271,8 @@ class SettingsPanelLayer {
                 finally {
                     this.paintCtx = null;
                 }
+                if (preview)
+                    image.bitBlt(target.dimmed(HALO_PREVIEW_DIM), 0, 0, { transparentZero: true });
             }
         }
         return image;
@@ -90972,6 +91327,14 @@ class SettingsPanelLayer {
         const top = listBottom - (lines.length * (0, metrics_1.lineStep)(font) + 10);
         // 1 is opaque black in the plane model (0 is transparent).
         image.fillRect(rightX - 2, top, rightW + 4, listBottom - top, 1);
+        // Halo: the help text sits under the rows, small and dim, with no rule.
+        if ((0, halo_1.haloStyle)()) {
+            const caption = (0, halo_1.haloFont)("caption");
+            for (let i = 0; i < lines.length; i++) {
+                image.drawText(caption, rightX + ROW_TEXT_X, top + 6 + i * (0, metrics_1.lineStep)(font), lines[i], halo_1.HALO_DIM);
+            }
+            return;
+        }
         image.drawLine(rightX, top, rightX + rightW, top, 40);
         for (let i = 0; i < lines.length; i++) {
             image.drawText(font, rightX + 4, top + 6 + i * (0, metrics_1.lineStep)(font), lines[i], 150);
@@ -91042,6 +91405,10 @@ exports.SettingsPanelLayer = SettingsPanelLayer;
  */
 function panelColumns(viewport) {
     const { width, height, padding } = viewport;
+    if ((0, halo_1.haloStyle)()) {
+        const rightX = padding.left + HALO_LEFT_W + HALO_COLUMN_GAP;
+        return { top: padding.top, bottom: height - padding.bottom, divX: rightX, rightX, rightW: width - rightX - padding.right };
+    }
     const divX = padding.left + LEFT_W + DIVIDER_GAP_LEFT;
     const rightX = divX + DIVIDER_GAP_RIGHT;
     return { top: padding.top, bottom: height - padding.bottom, divX, rightX, rightW: width - rightX - padding.right };
@@ -92189,10 +92556,11 @@ function fontPickerMenuItem(options) {
 }
 
 } },
-"app/ui/gestures.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/gestures.ts": { imports: {"./halo/intents":"app/ui/halo/intents.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.gestureHints = exports.GESTURE_SHORT_THEN_LONG_PRESS = exports.GESTURE_LONG_PRESS = exports.GESTURE_SCROLL = exports.GESTURE_SCROLL_DOWN = exports.GESTURE_SCROLL_UP = exports.GESTURE_DOUBLE_CLICK = exports.GESTURE_CLICK = exports.directionalFallback = exports.isDirectionalInput = exports.PressTracker = exports.isWatchInput = exports.makeInputEvent = void 0;
+exports.gestureHints = exports.setHaloHintReader = exports.GESTURE_SHORT_THEN_LONG_PRESS = exports.GESTURE_LONG_PRESS = exports.GESTURE_SCROLL = exports.GESTURE_SCROLL_DOWN = exports.GESTURE_SCROLL_UP = exports.GESTURE_DOUBLE_CLICK = exports.GESTURE_CLICK = exports.directionalFallback = exports.isDirectionalInput = exports.PressTracker = exports.isWatchInput = exports.makeInputEvent = void 0;
+const intents_1 = require("./halo/intents");
 /** Stamp an event payload into a full InputEvent, timestamped now. */
 function makeInputEvent(payload) {
     return { ...payload, timestampMs: Date.now() };
@@ -92277,14 +92645,570 @@ exports.GESTURE_LONG_PRESS = "—";
 /** The 2.2.9 tap-then-hold gesture (short-then-long-press): a click glyph then a hold. */
 exports.GESTURE_SHORT_THEN_LONG_PRESS = exports.GESTURE_CLICK + exports.GESTURE_LONG_PRESS;
 /**
+ * Whether hints use Halo's words: set by ui/halo/halo.ts when it loads (it
+ * reads the settings store, which this leaf module must not import). Off
+ * until then.
+ */
+let haloHintReader = () => false;
+function setHaloHintReader(reader) {
+    haloHintReader = reader;
+}
+exports.setHaloHintReader = setHaloHintReader;
+/**
  * Join "glyph action" hint pairs into a single line, e.g.
  *   gestureHints([[GESTURE_CLICK, "save"], [GESTURE_DOUBLE_CLICK, "back"]])
  *   => "● save   ●● back"
  */
 function gestureHints(pairs) {
+    // Halo names the gestures in words, joined as its hint line is.
+    if (haloHintReader())
+        return (0, intents_1.haloGlyphHint)(pairs);
     return pairs.map(([glyph, action]) => `${glyph} ${action}`).join("   ");
 }
 exports.gestureHints = gestureHints;
+
+} },
+"app/ui/halo/halo-pill.ts": { imports: {"../../graphics/image":"app/graphics/image.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.outlineHaloPill = exports.fillHaloPill = exports.HALO_INK = exports.HALO_FAINT = exports.HALO_DIM = exports.HALO_BRIGHT = void 0;
+/**
+ * Halo's tones and its row pill (see halo.ts): a leaf module, which list code
+ * built for the tests (menu-core.ts) can import without the settings store
+ * or the fonts.
+ */
+const image_1 = require("../../graphics/image");
+// ---- Tone: the display has one colour; Halo uses three levels of it ----
+/** The value, the selection, the pointer. */
+exports.HALO_BRIGHT = 255;
+/** Labels, neighbours, hints. */
+exports.HALO_DIM = 150;
+/** The wheel's line, empty tracks, unselected rings. */
+exports.HALO_FAINT = 64;
+/** Opaque black: text on a filled row (gray 0 is transparent on the glasses). */
+exports.HALO_INK = 1;
+/**
+ * Turn an already-drawn area into a filled row: everything in the pill
+ * becomes dark on bright, keeping its antialiasing. The pill's text and
+ * icons are baked into pixels first, since the glasses draw cached text
+ * brighter-wins and cannot draw it dark.
+ */
+function fillHaloPill(image, x, y, width, height, radius = height >> 1) {
+    image.bakeDeferredDrawsWithin({ x, y, width, height }, false);
+    const pill = new image_1.GrayImage(width, height, 0);
+    pill.fillRoundedRect(0, 0, width, height, exports.HALO_BRIGHT, radius);
+    for (let row = 0; row < height; row++) {
+        const ty = y + row;
+        if (ty < 0 || ty >= image.height)
+            continue;
+        for (let col = 0; col < width; col++) {
+            const tx = x + col;
+            if (tx < 0 || tx >= image.width || pill.pixels[row * width + col] === 0)
+                continue;
+            const ink = image.getPixel(tx, ty);
+            image.setPixel(tx, ty, ink <= exports.HALO_INK ? exports.HALO_BRIGHT : Math.max(exports.HALO_INK, exports.HALO_BRIGHT - ink));
+        }
+    }
+}
+exports.fillHaloPill = fillHaloPill;
+/** Outline a row: the current value, or the section you are inside. */
+function outlineHaloPill(image, x, y, width, height, value = exports.HALO_BRIGHT, radius = height >> 1) {
+    image.drawRoundedRect(x, y, width, height, value, radius);
+    image.drawRoundedRect(x + 1, y + 1, width - 2, height - 2, value, radius - 1);
+}
+exports.outlineHaloPill = outlineHaloPill;
+
+} },
+"app/ui/halo/halo.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/ttf-font":"app/graphics/ttf-font.ts","../../graphics/installed-fonts":"app/graphics/installed-fonts.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../native/settings-store":"app/native/settings-store.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../metrics":"app/ui/metrics.ts","../gestures":"app/ui/gestures.ts","./halo-pill":"app/ui/halo/halo-pill.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.drawHaloTimeLine = exports.haloHintHeight = exports.drawHaloHint = exports.drawHaloTopRow = exports.drawHaloReadout = exports.drawHaloRow = exports.tintIcon = exports.drawHaloWheel = exports.drawHaloRestingWheel = exports.drawHaloRing = exports.drawHaloStop = exports.drawHaloArc = exports.haloStopCenter = exports.HALO_WHEEL_REACH_STOPS = exports.HALO_WHEEL_OVERHANG = exports.HALO_REST_DOT = exports.HALO_OPEN_DOT = exports.HALO_STOP_ICON = exports.HALO_STOP_SIZE = exports.HALO_POINTER_ICON = exports.HALO_POINTER_SIZE = exports.HALO_WHEEL_STEP_DEG = exports.HALO_WHEEL_REACH = exports.HALO_WHEEL_RADIUS = exports.haloRowHeight = exports.HALO_SEPARATOR = exports.HALO_CARD_LINE = exports.HALO_CARD_RADIUS = exports.HALO_OUTLINE_WIDTH = exports.HALO_ROW_INSET = exports.HALO_ROW_GAP = exports.HALO_HINT_BOTTOM = exports.HALO_TOP_ROW_GAP = exports.HALO_TOP_ROW_HEIGHT = exports.HALO_TOP_ROW_Y = exports.HALO_MARGIN = exports.haloFont = exports.haloStyle = exports.outlineHaloPill = exports.HALO_INK = exports.HALO_FAINT = exports.HALO_DIM = exports.HALO_BRIGHT = exports.fillHaloPill = void 0;
+/**
+ * Halo: the look of every Faceclaw screen. One wheel
+ * on the right edge for navigation, big calm type, an empty middle, a thin
+ * top row, and one quiet hint line naming what the ring does.
+ *
+ * This module holds the design's numbers (tones, sizes, the wheel's
+ * geometry) and the painters every screen shares, so a shell overlay, an
+ * in-process app and a worker app draw the same rows, readouts and wheel.
+ * It imports nothing from the shell, so worker apps may use it.
+ */
+const image_1 = require("../../graphics/image");
+const bdffont_1 = require("../../graphics/bdffont");
+const ttf_font_1 = require("../../graphics/ttf-font");
+const installed_fonts_1 = require("../../graphics/installed-fonts");
+const ui_fonts_1 = require("../../graphics/ui-fonts");
+const screen_size_1 = require("../../graphics/screen-size");
+const settings_store_1 = require("../../native/settings-store");
+const textwrap_1 = require("../../graphics/textwrap");
+const metrics_1 = require("../metrics");
+const gestures_1 = require("../gestures");
+const halo_pill_1 = require("./halo-pill");
+var halo_pill_2 = require("./halo-pill");
+Object.defineProperty(exports, "fillHaloPill", { enumerable: true, get: function () { return halo_pill_2.fillHaloPill; } });
+Object.defineProperty(exports, "HALO_BRIGHT", { enumerable: true, get: function () { return halo_pill_2.HALO_BRIGHT; } });
+Object.defineProperty(exports, "HALO_DIM", { enumerable: true, get: function () { return halo_pill_2.HALO_DIM; } });
+Object.defineProperty(exports, "HALO_FAINT", { enumerable: true, get: function () { return halo_pill_2.HALO_FAINT; } });
+Object.defineProperty(exports, "HALO_INK", { enumerable: true, get: function () { return halo_pill_2.HALO_INK; } });
+Object.defineProperty(exports, "outlineHaloPill", { enumerable: true, get: function () { return halo_pill_2.outlineHaloPill; } });
+// ---- Whether Halo is on ----
+/**
+ * The app switcher position's setting, read from the store so that this
+ * module stays a leaf (list code and worker apps use it). Keep in sync with
+ * dashboard-settings.ts appSwitcherPositionSetting: its key, its "halo"
+ * value and default, and the RayNeo iO's "left" default.
+ */
+const SWITCHER_POSITION_KEY = "display.appSwitcherPosition";
+const HALO_POSITION = "halo";
+/**
+ * Whether screens draw in Halo's style: with Halo's wheel as the app
+ * switcher (Settings > Customization > App switcher position), the default.
+ * The shell's own test is geometry.ts haloChrome; the two agree.
+ */
+function haloStyle() {
+    const stored = (0, settings_store_1.getStringSetting)(SWITCHER_POSITION_KEY, "");
+    if (stored)
+        return stored === HALO_POSITION;
+    return (0, settings_store_1.getStringSetting)(screen_size_1.GLASSES_TYPE_KEY, "g2") !== "rayneo-io";
+}
+exports.haloStyle = haloStyle;
+// Hint lines everywhere (gestures.ts gestureHints) follow the same switch.
+(0, gestures_1.setHaloHintReader)(haloStyle);
+// ---- Type: one family at a few sizes, scaled with the UI font ----
+/**
+ * Halo's type roles, in pixels at the default 16px UI font. Each scales with
+ * the size picked in Settings > Display > Font, so a larger UI font grows
+ * the whole design together.
+ */
+const HALO_TYPE_SIZES = {
+    /** Top row, labels, hints. */
+    caption: 13,
+    /** Rows and body text. */
+    body: 16,
+    /** A detail line under a readout. */
+    lead: 18,
+    /** The wheel pointer's name. */
+    name: 30,
+    /** A sentence shown large, such as live voice text. */
+    sentence: 34,
+    /** The big readout: 2:10, 54°. */
+    readout: 72,
+};
+/** The UI font size Halo's sizes are drawn for. */
+const HALO_BASE_SIZE = 16;
+/** Bitmap stand-ins for each role when the UI font is a bitmap face. */
+const HALO_BITMAP_FACES = {
+    caption: "terminus12", body: "terminus16", lead: "terminus16", name: "terminus24", sentence: "terminus32", readout: "terminus32",
+};
+const haloFontCache = new Map();
+/** The UI font's family at a Halo role's size (see HALO_TYPE_SIZES). */
+function haloFont(role) {
+    if (role === "body")
+        return (0, ui_fonts_1.getDefaultSmallFont)();
+    const selection = (0, ui_fonts_1.getUiFontSelection)();
+    if (selection.kind === "ttf") {
+        const size = Math.round((HALO_TYPE_SIZES[role] * selection.size) / HALO_BASE_SIZE);
+        const key = `${selection.file}@${size}`;
+        const cached = haloFontCache.get(key);
+        if (cached)
+            return cached;
+        const font = ttf_font_1.TtfFont.load((0, installed_fonts_1.installedFontPath)(selection.file), size);
+        if (font) {
+            haloFontCache.set(key, font);
+            return font;
+        }
+    }
+    return (0, bdffont_1.getFont)(HALO_BITMAP_FACES[role]);
+}
+exports.haloFont = haloFont;
+// ---- Layout: numbers on the G2's 576 x 288 band ----
+/** Content's left edge, and the gap kept from a window's right edge. */
+exports.HALO_MARGIN = 20;
+/** The top row: its text's top, and its height. */
+exports.HALO_TOP_ROW_Y = 8;
+exports.HALO_TOP_ROW_HEIGHT = 20;
+/** Gap between items in the top row. */
+exports.HALO_TOP_ROW_GAP = 14;
+/** The hint line's distance from the bottom edge to its text's bottom. */
+exports.HALO_HINT_BOTTOM = 10;
+/** Height of a row at the default font; rows grow with the font (haloRowHeight). */
+const HALO_ROW_PADDING = 11;
+/** Gap between rows in a column. */
+exports.HALO_ROW_GAP = 3;
+/** Text inset inside a row. */
+exports.HALO_ROW_INSET = 12;
+/** A row's outline when it marks the current value or the section you are in. */
+exports.HALO_OUTLINE_WIDTH = 2;
+/** The popup card's corner radius and its time line's thickness. */
+exports.HALO_CARD_RADIUS = 18;
+exports.HALO_CARD_LINE = 3;
+/** Separator between hint items and between top-row path parts. */
+exports.HALO_SEPARATOR = " · ";
+/** Height of one Halo row in a font: its line plus even room above and below. */
+function haloRowHeight(font = (0, ui_fonts_1.getDefaultSmallFont)()) {
+    return font.lineHeight + HALO_ROW_PADDING;
+}
+exports.haloRowHeight = haloRowHeight;
+// ---- The wheel ----
+/**
+ * The wheel: a circle whose centre is far off the right edge, so only a
+ * shallow arc shows. Stops sit HALO_WHEEL_STEP_DEG apart; the pointer is the
+ * middle stop. All in pixels, relative to the wheel's strip.
+ */
+exports.HALO_WHEEL_RADIUS = 400;
+/** How far the arc's leftmost point is from the strip's right edge. */
+exports.HALO_WHEEL_REACH = 40;
+exports.HALO_WHEEL_STEP_DEG = 8;
+/** The pointer's ring and icon, and every other stop's. */
+exports.HALO_POINTER_SIZE = 44;
+exports.HALO_POINTER_ICON = 24;
+exports.HALO_STOP_SIZE = 32;
+exports.HALO_STOP_ICON = 16;
+/** The "this app is open" dot, and the dot at rest. */
+exports.HALO_OPEN_DOT = 5;
+exports.HALO_REST_DOT = 6;
+/** Gap between a stop's ring and its open dot. */
+const HALO_OPEN_DOT_GAP = 4;
+/** How far left of its strip the wheel draws: the pointer's open dot. */
+exports.HALO_WHEEL_OVERHANG = 10;
+/** Stops shown at once at most: two either side of the pointer. */
+exports.HALO_WHEEL_REACH_STOPS = 2;
+/** Centre of a wheel stop `k` steps from the pointer (k = 0), in the coordinates of a strip whose right edge is `right` and middle is `middle`. */
+function haloStopCenter(k, right, middle) {
+    const angle = (k * exports.HALO_WHEEL_STEP_DEG * Math.PI) / 180;
+    const centerX = right - exports.HALO_WHEEL_REACH + exports.HALO_WHEEL_RADIUS;
+    return { x: Math.round(centerX - exports.HALO_WHEEL_RADIUS * Math.cos(angle)), y: Math.round(middle + exports.HALO_WHEEL_RADIUS * Math.sin(angle)) };
+}
+exports.haloStopCenter = haloStopCenter;
+/** The wheel's hairline from `top` to `bottom` (rows), antialiased over two columns. */
+function drawHaloArc(image, right, middle, top, bottom, value = halo_pill_1.HALO_FAINT) {
+    const centerX = right - exports.HALO_WHEEL_REACH + exports.HALO_WHEEL_RADIUS;
+    for (let y = Math.max(0, top); y < Math.min(image.height, bottom); y++) {
+        const dy = y + 0.5 - middle;
+        const x = centerX - Math.sqrt(Math.max(0, exports.HALO_WHEEL_RADIUS * exports.HALO_WHEEL_RADIUS - dy * dy));
+        const left = Math.floor(x), share = x - left;
+        blendMax(image, left, y, Math.round(value * (1 - share)));
+        blendMax(image, left + 1, y, Math.round(value * share));
+    }
+}
+exports.drawHaloArc = drawHaloArc;
+function blendMax(image, x, y, value) {
+    if (x < 0 || x >= image.width || value <= 1)
+        return;
+    if (image.getPixel(x, y) < value)
+        image.setPixel(x, y, value);
+}
+/**
+ * Draw one stop with its centre at (x, y): a ring and an icon, bright and
+ * large at the pointer, faint and small elsewhere; filled when `filled`
+ * (the switcher has focus on it). An open app gets a dot to its left.
+ */
+function drawHaloStop(image, stop, x, y, pointer, filled = false) {
+    const size = pointer ? exports.HALO_POINTER_SIZE : exports.HALO_STOP_SIZE;
+    const iconSize = pointer ? exports.HALO_POINTER_ICON : exports.HALO_STOP_ICON;
+    const left = x - (size >> 1), top = y - (size >> 1);
+    image.fillRoundedRect(left, top, size, size, filled ? halo_pill_1.HALO_BRIGHT : halo_pill_1.HALO_INK, size >> 1);
+    drawHaloRing(image, left, top, size, pointer ? halo_pill_1.HALO_BRIGHT : halo_pill_1.HALO_FAINT);
+    const drawn = stop.icon?.(iconSize);
+    if (drawn) {
+        const icon = fitIcon(drawn, iconSize);
+        const tinted = tintIcon(icon, filled ? halo_pill_1.HALO_INK : pointer ? halo_pill_1.HALO_BRIGHT : halo_pill_1.HALO_DIM, filled);
+        image.drawImage(tinted, x - (tinted.width >> 1), y - (tinted.height >> 1));
+    }
+    if (stop.open) {
+        image.fillRoundedRect(left - HALO_OPEN_DOT_GAP - exports.HALO_OPEN_DOT, y - (exports.HALO_OPEN_DOT >> 1), exports.HALO_OPEN_DOT, exports.HALO_OPEN_DOT, halo_pill_1.HALO_BRIGHT, exports.HALO_OPEN_DOT);
+    }
+}
+exports.drawHaloStop = drawHaloStop;
+/** A 2px ring (the design's 1.5px stroke, rounded to whole pixels). */
+function drawHaloRing(image, left, top, size, value) {
+    image.drawRoundedRect(left, top, size, size, value, size >> 1);
+    image.drawRoundedRect(left + 1, top + 1, size - 2, size - 2, value, (size >> 1) - 1);
+}
+exports.drawHaloRing = drawHaloRing;
+/** The wheel at rest: the hairline and one dot at the pointer. */
+function drawHaloRestingWheel(image, right, middle, top, bottom) {
+    drawHaloArc(image, right, middle, top, bottom);
+    const center = haloStopCenter(0, right, middle);
+    image.fillRoundedRect(center.x - (exports.HALO_REST_DOT >> 1), center.y - (exports.HALO_REST_DOT >> 1), exports.HALO_REST_DOT, exports.HALO_REST_DOT, halo_pill_1.HALO_BRIGHT, exports.HALO_REST_DOT);
+}
+exports.drawHaloRestingWheel = drawHaloRestingWheel;
+/**
+ * The wheel with `stops` around a pointer at index `pointer`: up to
+ * `reach` stops either side, clipped to rows [top, bottom). With `labels`,
+ * each stop's name sits to its left, right-aligned: the pointer's large
+ * with its live line under it, the others dim. Returns the left edge of the
+ * widest label drawn (or of the wheel), so a caller can black out what is
+ * behind them.
+ */
+function drawHaloWheel(image, options) {
+    const { stops, pointer, right, middle, top, bottom } = options;
+    const reach = options.reach ?? exports.HALO_WHEEL_REACH_STOPS;
+    drawHaloArc(image, right, middle, top, bottom);
+    const count = stops.length;
+    const nameFont = haloFont("name"), captionFont = haloFont("caption"), bodyFont = (0, ui_fonts_1.getDefaultSmallFont)();
+    for (let k = -reach; k <= reach; k++) {
+        let index = pointer + k;
+        if (options.wraps && count > 2 * reach)
+            index = ((index % count) + count) % count;
+        const stop = stops[index];
+        if (!stop)
+            continue;
+        const center = haloStopCenter(k, right, middle);
+        const size = k === 0 ? exports.HALO_POINTER_SIZE : exports.HALO_STOP_SIZE;
+        if (center.y - (size >> 1) < top || center.y + (size >> 1) > bottom)
+            continue;
+        drawHaloStop(image, stop, center.x, center.y, k === 0, k === 0 && !!options.filled);
+        if (!options.labels || !stop.label)
+            continue;
+        const labelRight = center.x - (size >> 1) - (stop.open ? exports.HALO_OPEN_DOT + 2 * HALO_OPEN_DOT_GAP : HALO_OPEN_DOT_GAP) - exports.HALO_ROW_INSET;
+        const maxWidth = labelRight - exports.HALO_MARGIN;
+        if (k === 0) {
+            const name = (0, textwrap_1.truncateText)(nameFont, stop.label, maxWidth);
+            const detail = stop.detail ? (0, textwrap_1.truncateText)(captionFont, stop.detail, maxWidth) : "";
+            const blockHeight = nameFont.lineHeight + (detail ? captionFont.lineHeight : 0);
+            const nameTop = center.y - (blockHeight >> 1);
+            image.drawText(nameFont, labelRight - Math.ceil(nameFont.measureText(name)), nameTop, name, halo_pill_1.HALO_BRIGHT);
+            if (detail) {
+                image.drawText(captionFont, labelRight - Math.ceil(captionFont.measureText(detail)), nameTop + nameFont.lineHeight, detail, halo_pill_1.HALO_DIM);
+            }
+        }
+        else {
+            const name = (0, textwrap_1.truncateText)(bodyFont, stop.label, maxWidth);
+            image.drawText(bodyFont, labelRight - Math.ceil(bodyFont.measureText(name)), center.y - (bodyFont.lineHeight >> 1), name, halo_pill_1.HALO_DIM);
+        }
+    }
+}
+exports.drawHaloWheel = drawHaloWheel;
+// ---- Icons ----
+const tintCache = new WeakMap();
+/**
+ * An icon recoloured to one tone: its ink scaled so full ink is `value`.
+ * `solid` gives transparent pixels a black of their own (for an icon on a
+ * filled stop, where the ink is the dark part).
+ */
+function tintIcon(icon, value, solid = false) {
+    if (value === halo_pill_1.HALO_BRIGHT && !solid)
+        return icon;
+    let byValue = tintCache.get(icon);
+    if (!byValue)
+        tintCache.set(icon, byValue = new Map());
+    const key = solid ? -value : value;
+    const cached = byValue.get(key);
+    if (cached)
+        return cached;
+    const source = icon.hasDeferredDraws() ? icon.withDrawsBaked() : icon;
+    const out = new image_1.GrayImage(source.width, source.height, 0);
+    for (let i = 0; i < source.pixels.length; i++) {
+        const ink = source.pixels[i];
+        if (solid) {
+            // Ink becomes dark on the bright stop; the rest is left for the fill.
+            out.pixels[i] = ink > 0 ? Math.max(halo_pill_1.HALO_INK, Math.round(halo_pill_1.HALO_BRIGHT - (ink * (halo_pill_1.HALO_BRIGHT - value)) / halo_pill_1.HALO_BRIGHT)) : 0;
+        }
+        else {
+            out.pixels[i] = ink > 0 ? Math.max(halo_pill_1.HALO_INK, Math.round((ink * value) / halo_pill_1.HALO_BRIGHT)) : 0;
+        }
+    }
+    byValue.set(key, out);
+    return out;
+}
+exports.tintIcon = tintIcon;
+const fitCache = new WeakMap();
+/** An icon no larger than `size`: as it is when it fits, else scaled down by sampling. */
+function fitIcon(icon, size) {
+    if (icon.width <= size && icon.height <= size)
+        return icon;
+    let bySize = fitCache.get(icon);
+    if (!bySize)
+        fitCache.set(icon, bySize = new Map());
+    const cached = bySize.get(size);
+    if (cached)
+        return cached;
+    const source = icon.hasDeferredDraws() ? icon.withDrawsBaked() : icon;
+    const scale = Math.max(source.width, source.height) / size;
+    const width = Math.max(1, Math.round(source.width / scale)), height = Math.max(1, Math.round(source.height / scale));
+    const out = new image_1.GrayImage(width, height, 0);
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+            // Box filter: the brightest of the source pixels this one covers keeps thin strokes.
+            let best = 0;
+            for (let sy = Math.floor(y * scale); sy < Math.min(source.height, Math.ceil((y + 1) * scale)); sy++) {
+                for (let sx = Math.floor(x * scale); sx < Math.min(source.width, Math.ceil((x + 1) * scale)); sx++) {
+                    best = Math.max(best, source.pixels[sy * source.width + sx]);
+                }
+            }
+            out.pixels[y * width + x] = best;
+        }
+    bySize.set(size, out);
+    return out;
+}
+/**
+ * One row: a label on the left and an optional value on the right, in the
+ * state's look. Selected rows are filled (fillHaloPill), so draw a selected
+ * row after anything else in its box.
+ */
+function drawHaloRow(image, x, y, width, height, label, value = "", state = "plain", font = (0, ui_fonts_1.getDefaultSmallFont)()) {
+    const valueFont = haloFont("caption");
+    const textY = (0, metrics_1.centeredTextY)(font, y, height);
+    const valueWidth = value ? Math.ceil(valueFont.measureText(value)) : 0;
+    const labelWidth = width - 2 * exports.HALO_ROW_INSET - (valueWidth ? valueWidth + exports.HALO_ROW_INSET : 0);
+    image.drawText(font, x + exports.HALO_ROW_INSET, textY, (0, textwrap_1.truncateText)(font, label, labelWidth), state === "dim" ? halo_pill_1.HALO_DIM : halo_pill_1.HALO_BRIGHT);
+    if (value) {
+        image.drawText(valueFont, x + width - exports.HALO_ROW_INSET - valueWidth, (0, metrics_1.centeredTextY)(valueFont, y, height), value, halo_pill_1.HALO_DIM);
+    }
+    if (state === "selected")
+        (0, halo_pill_1.fillHaloPill)(image, x, y, width, height);
+    else if (state === "marked")
+        (0, halo_pill_1.outlineHaloPill)(image, x, y, width, height);
+}
+exports.drawHaloRow = drawHaloRow;
+// ---- Readouts, the top row and the hint ----
+/**
+ * The big readout: a small label, the value large, and one line of meaning
+ * under it. `size` "sentence" is for a line of words, such as live voice
+ * text, which wraps. Returns the y under the last line.
+ */
+function drawHaloReadout(image, x, y, width, readout) {
+    const labelFont = haloFont("caption"), valueFont = haloFont(readout.size ?? "readout"), detailFont = haloFont("lead");
+    let top = y;
+    if (readout.label) {
+        image.drawText(labelFont, x, top, (0, textwrap_1.truncateText)(labelFont, readout.label, width), halo_pill_1.HALO_DIM);
+        top += labelFont.lineHeight + 2;
+    }
+    const lines = readout.size === "sentence" ? (0, textwrap_1.wrapText)(valueFont, readout.value, width).slice(-3) : [(0, textwrap_1.truncateText)(valueFont, readout.value, width)];
+    for (const line of lines) {
+        image.drawText(valueFont, x, top, line, halo_pill_1.HALO_BRIGHT);
+        top += valueFont.lineHeight;
+    }
+    if (readout.detail) {
+        top += 2;
+        image.drawText(detailFont, x, top, (0, textwrap_1.truncateText)(detailFont, readout.detail, width), halo_pill_1.HALO_DIM);
+        top += detailFont.lineHeight;
+    }
+    return top;
+}
+exports.drawHaloReadout = drawHaloReadout;
+/** The top row's text: where you are on the left, and whatever `right` holds right-aligned at `right`. */
+function drawHaloTopRow(image, left, right, top, where, trailing = "") {
+    const font = haloFont("caption");
+    const textY = (0, metrics_1.centeredTextY)(font, top, exports.HALO_TOP_ROW_HEIGHT);
+    const trailingWidth = trailing ? Math.ceil(font.measureText(trailing)) : 0;
+    if (trailing)
+        image.drawText(font, right - trailingWidth, textY, trailing, halo_pill_1.HALO_DIM);
+    const room = right - left - (trailingWidth ? trailingWidth + exports.HALO_TOP_ROW_GAP : 0);
+    if (where)
+        image.drawText(font, left, textY, (0, textwrap_1.truncateText)(font, where, room), halo_pill_1.HALO_DIM);
+}
+exports.drawHaloTopRow = drawHaloTopRow;
+/** The hint line at the bottom left of a box `height` tall whose top is `top`. */
+function drawHaloHint(image, left, top, height, width, hint) {
+    if (!hint)
+        return;
+    const font = haloFont("caption");
+    image.drawText(font, left, top + height - exports.HALO_HINT_BOTTOM - font.lineHeight, (0, textwrap_1.truncateText)(font, hint, width), halo_pill_1.HALO_DIM);
+}
+exports.drawHaloHint = drawHaloHint;
+/** Height the hint line takes from the bottom of its box, including its margin. */
+function haloHintHeight() {
+    return haloFont("caption").lineHeight + exports.HALO_HINT_BOTTOM + 4;
+}
+exports.haloHintHeight = haloHintHeight;
+/** A time line that shrinks as `remaining` (1..0) runs out, on a faint track. */
+function drawHaloTimeLine(image, x, y, width, remaining) {
+    image.fillRoundedRect(x, y, width, exports.HALO_CARD_LINE, halo_pill_1.HALO_FAINT, exports.HALO_CARD_LINE);
+    const filled = Math.round(width * Math.max(0, Math.min(1, remaining)));
+    if (filled > 0)
+        image.fillRoundedRect(x, y, filled, exports.HALO_CARD_LINE, halo_pill_1.HALO_BRIGHT, exports.HALO_CARD_LINE);
+}
+exports.drawHaloTimeLine = drawHaloTimeLine;
+
+} },
+"app/ui/halo/intents.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.haloIntentOf = exports.haloGlyphHint = exports.haloHint = void 0;
+/** How each intent is done with the ring today, as the hint names it. */
+const RING_GESTURES = {
+    move: "Swipe",
+    accept: "Tap",
+    back: "Double tap",
+    talk: "Hold",
+    menu: "Tap and hold",
+    sleep: "Double tap",
+};
+/**
+ * Head gestures, for when the glasses' motion sensors drive Halo: a nod to
+ * accept, a shake to go back, a tilt to move. Not wired to input yet; the
+ * hint shows them only once a screen's caller says head gestures are on.
+ */
+const HEAD_GESTURES = {
+    move: "tilt",
+    accept: "nod",
+    back: "shake",
+};
+/**
+ * The hint line for a screen: each intent's gesture and what it does here,
+ * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". With
+ * `head`, gestures that have a head equivalent name both ("Tap or nod to open").
+ */
+function haloHint(items, head = false) {
+    return items.map(([intent, verb]) => {
+        const ring = RING_GESTURES[intent];
+        const headGesture = head ? HEAD_GESTURES[intent] : undefined;
+        const phrase = verb.startsWith("for ") ? verb : `to ${verb}`;
+        return `${headGesture ? `${ring} or ${headGesture}` : ring} ${phrase}`;
+    }).join(" · ");
+}
+exports.haloHint = haloHint;
+/**
+ * The ring gestures' hint glyphs (gestures.ts GESTURE_*) as Halo's words.
+ * Keep in sync with those constants; gestures.ts cannot be imported here at
+ * run time (it imports this module).
+ */
+const GLYPH_WORDS = {
+    "\u25cf": { gesture: "Tap" },
+    "\u25cf\u25cf": { gesture: "Double tap" },
+    "\u25b2\u25bc": { gesture: "Swipe" },
+    "\u25b2": { gesture: "Swipe up" },
+    "\u25bc": { gesture: "Swipe down" },
+    "\u2014": { gesture: "Hold" },
+    "\u25cf\u2014": { gesture: "Tap and hold", menu: true },
+};
+/** Actions that read better with their own words than "to <action>". */
+const ACTION_WORDS = { back: "go back" };
+/**
+ * A glyph hint line (gestures.ts gestureHints pairs, "● save") in Halo's
+ * words: "Tap to save · Double tap to go back". The context-menu gesture
+ * names what it opens ("Tap and hold for options").
+ */
+function haloGlyphHint(pairs) {
+    return pairs.map(([glyph, action]) => {
+        const words = GLYPH_WORDS[glyph];
+        if (!words)
+            return `${glyph} ${action}`;
+        return `${words.gesture} ${words.menu ? "for" : "to"} ${ACTION_WORDS[action] ?? action}`;
+    }).join(" · ");
+}
+exports.haloGlyphHint = haloGlyphHint;
+/** The intent an input event carries, or null for one Halo does not map (head-down, keys, wake). */
+function haloIntentOf(event) {
+    switch (event.type) {
+        case "scroll-up":
+        case "scroll-down":
+            return "move";
+        case "click":
+            return "accept";
+        case "double-click":
+            return "back";
+        case "long-press":
+            return "talk";
+        case "short-then-long-press":
+            return "menu";
+        default:
+            return null;
+    }
+}
+exports.haloIntentOf = haloIntentOf;
 
 } },
 "app/ui/icon-grid.ts": { imports: {"../graphics/draw-expression":"app/graphics/draw-expression.ts","../graphics/display-list":"app/graphics/display-list.ts","../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../graphics/image":"app/graphics/image.ts","../graphics/menu-scroll-list":"app/graphics/menu-scroll-list.ts","../graphics/screen-size":"app/graphics/screen-size.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../util/numeric-util":"app/util/numeric-util.ts","./gestures":"app/ui/gestures.ts","./menu":"app/ui/menu.ts","./menu-core":"app/ui/menu-core.ts","./menu-highlight-motion":"app/ui/menu-highlight-motion.ts","./menu-scroll-motion":"app/ui/menu-scroll-motion.ts","./metrics":"app/ui/metrics.ts","./shell/shell":"app/ui/shell/shell.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -93833,16 +94757,30 @@ function nextAnimationToken() {
 exports.nextAnimationToken = nextAnimationToken;
 
 } },
-"app/ui/menu-core.ts": { imports: {"../graphics/draw-expression":"app/graphics/draw-expression.ts","../graphics/image":"app/graphics/image.ts","../graphics/menu-scroll-list":"app/graphics/menu-scroll-list.ts","./menu-highlight-motion":"app/ui/menu-highlight-motion.ts","./menu-scroll-motion":"app/ui/menu-scroll-motion.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/menu-core.ts": { imports: {"../graphics/draw-expression":"app/graphics/draw-expression.ts","../graphics/image":"app/graphics/image.ts","../graphics/menu-scroll-list":"app/graphics/menu-scroll-list.ts","./menu-highlight-motion":"app/ui/menu-highlight-motion.ts","./halo/halo-pill":"app/ui/halo/halo-pill.ts","./menu-scroll-motion":"app/ui/menu-scroll-motion.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Menu = exports.MAX_BOUNCE = exports.BOUNCE_FRACTION = exports.MENU_HIGHLIGHT_STROKE = exports.MENU_HIGHLIGHT_FILL = void 0;
+exports.Menu = exports.MAX_BOUNCE = exports.BOUNCE_FRACTION = exports.MENU_HIGHLIGHT_STROKE = exports.MENU_HIGHLIGHT_FILL = exports.setHaloStyleReader = void 0;
 const draw_expression_1 = require("../graphics/draw-expression");
 const image_1 = require("../graphics/image");
 const menu_scroll_list_1 = require("../graphics/menu-scroll-list");
 const menu_highlight_motion_1 = require("./menu-highlight-motion");
+const halo_pill_1 = require("./halo/halo-pill");
 const menu_scroll_motion_1 = require("./menu-scroll-motion");
 /** Selected-row fill while the menu owns input; the outline alone marks an unfocused menu's selection. */
+/**
+ * Whether lists draw Halo's selection (a filled pill, outlined while not
+ * focused): set by menu.ts from halo.ts haloStyle, so this module stays free
+ * of the settings store for the tests' build. Default off.
+ */
+let haloStyleReader = () => false;
+function setHaloStyleReader(reader) {
+    haloStyleReader = reader;
+}
+exports.setHaloStyleReader = setHaloStyleReader;
+function haloStyle() {
+    return haloStyleReader();
+}
 exports.MENU_HIGHLIGHT_FILL = 15;
 exports.MENU_HIGHLIGHT_STROKE = 45;
 const SCROLLBAR_TRACK_VALUE = 30;
@@ -94036,6 +94974,12 @@ class Menu {
             this.drawRow(image, index, box.x, rowY, box.width, height, focused, highlighted ? rowY : box.y, highlighted ? rowY + height : box.y + box.height);
             if (!highlighted)
                 continue;
+            // Halo: drawRow filled a focused selection; an unfocused one keeps an outline.
+            if (haloStyle()) {
+                if (!focused)
+                    (0, halo_pill_1.outlineHaloPill)(image, box.x, rowY, box.width, height);
+                continue;
+            }
             // The box goes over the row's pixels; its fill max-blends with them.
             const animation = this.motion.paint(index, this.scrollY, box.x, rowY, box.width, height, now, !!strip);
             const background = focused ? exports.MENU_HIGHLIGHT_FILL : 0;
@@ -94080,12 +95024,18 @@ class Menu {
     drawRow(target, index, x, y, width, height, focused, clipTop, clipBottom) {
         const item = this.itemList[index];
         const selected = index === this.selected;
+        // Halo fills the focused selection, its content turned dark on bright.
+        const filled = selected && focused && this.options.highlight !== false && haloStyle();
         if (y >= clipTop && y + height <= clipBottom) {
             this.options.draw({ image: target, item, index, x, y, width, height, selected, focused });
+            if (filled)
+                (0, halo_pill_1.fillHaloPill)(target, x, y, width, height);
             return;
         }
         const row = new image_1.GrayImage(width, height, 0);
         this.options.draw({ image: row, item, index, x: 0, y: 0, width, height, selected, focused });
+        if (filled)
+            (0, halo_pill_1.fillHaloPill)(row, 0, 0, width, height);
         const skip = Math.max(0, clipTop - y);
         target.bitBlt(row.withDrawsBaked(), x, y + skip, { sy: skip, height: Math.min(height, clipBottom - y) - skip, transparentZero: true });
     }
@@ -94436,10 +95386,10 @@ class MenuScrollMotion {
 exports.MenuScrollMotion = MenuScrollMotion;
 
 } },
-"app/ui/menu.ts": { imports: {"../graphics/image":"app/graphics/image.ts","../graphics/screen-size":"app/graphics/screen-size.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../native/settings-store":"app/native/settings-store.ts","../util/numeric-util":"app/util/numeric-util.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./menu-core":"app/ui/menu-core.ts","./gestures":"app/ui/gestures.ts","./metrics":"app/ui/metrics.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/menu.ts": { imports: {"../graphics/image":"app/graphics/image.ts","../graphics/screen-size":"app/graphics/screen-size.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../native/settings-store":"app/native/settings-store.ts","../util/numeric-util":"app/util/numeric-util.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./menu-core":"app/ui/menu-core.ts","./halo/halo":"app/ui/halo/halo.ts","./gestures":"app/ui/gestures.ts","./metrics":"app/ui/metrics.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TextPageLayer = exports.isMenuItemDisabled = exports.openModalMenu = exports.MenuLayer = exports.CONTEXT_MENU_DIM = exports.drawRightValueMenuItem = exports.drawToggleMenuItem = exports.menuHeadingItem = exports.submenuItem = exports.drawSubmenuIndicator = exports.drawListScrollbar = exports.scrollToKeepSelectionVisible = exports.drawSelectionHighlight = exports.maxCachedImageHeight = exports.MENU_BORDER_VALUE = void 0;
+exports.TextPageLayer = exports.isMenuItemDisabled = exports.openModalMenu = exports.MenuLayer = exports.CONTEXT_MENU_DIM = exports.drawRightValueMenuItem = exports.drawToggleMenuItem = exports.menuHeadingItem = exports.submenuItem = exports.drawSubmenuIndicator = exports.drawListScrollbar = exports.scrollToKeepSelectionVisible = exports.drawSelectionHighlight = exports.maxCachedImageHeight = exports.MENU_BORDER_VALUE = exports.menuRowTextValue = void 0;
 const image_1 = require("../graphics/image");
 const screen_size_1 = require("../graphics/screen-size");
 const textwrap_1 = require("../graphics/textwrap");
@@ -94449,11 +95399,13 @@ const numeric_util_1 = require("../util/numeric-util");
 const animation_speed_1 = require("./animation-speed");
 const menu_animation_pref_1 = require("./menu-animation-pref");
 const menu_core_1 = require("./menu-core");
+const halo_1 = require("./halo/halo");
 const gestures_1 = require("./gestures");
 const metrics_1 = require("./metrics");
 // Menu<T> and IconGrid consult this (through their motion classes) at each
 // paint; a SharedPreferences read, so changes apply to the next navigation.
 (0, menu_animation_pref_1.setMenuAnimationReader)(() => (0, animation_speed_1.normalizeAnimationSpeed)((0, settings_store_1.getStringSetting)(menu_animation_pref_1.MENU_ANIMATION_KEY, "normal")));
+(0, menu_core_1.setHaloStyleReader)(halo_1.haloStyle);
 const DEFAULT_MENU_X = 8;
 const DEFAULT_MENU_Y = 8;
 const DEFAULT_MENU_WIDTH = 272;
@@ -94479,6 +95431,24 @@ const PAGE_TITLE_GAP = 4;
 const PAGE_SCROLLBAR_GUTTER = 6;
 /** A heading row's text: dimmer than a row's, brighter than a disabled row's. */
 const MENU_HEADING_VALUE = 90;
+/** A disabled row's text, and in Halo. */
+const MENU_DISABLED_VALUE = 70;
+const HALO_DISABLED_VALUE = 90;
+/**
+ * A row's text brightness: in Halo every enabled row is bright (the selected
+ * one is filled, which turns it dark); otherwise the selected row is
+ * brighter than the rest.
+ */
+function menuRowTextValue(selected, disabled) {
+    if ((0, halo_1.haloStyle)())
+        return disabled ? HALO_DISABLED_VALUE : halo_1.HALO_BRIGHT;
+    return disabled ? MENU_DISABLED_VALUE : selected ? 255 : 200;
+}
+exports.menuRowTextValue = menuRowTextValue;
+/** A row's secondary value (a setting's current choice): dim in Halo. */
+function menuValueTextValue() {
+    return (0, halo_1.haloStyle)() ? halo_1.HALO_DIM : 220;
+}
 /** The outline of a menu's box. */
 exports.MENU_BORDER_VALUE = 72;
 /**
@@ -94608,7 +95578,7 @@ function submenuItem(label, onSelect, options = {}) {
         onSelect,
         render: ({ image, x, y, width, height, selected, disabled, text }) => {
             const font = (0, ui_fonts_1.getDefaultSmallFont)();
-            const value = disabled ? 70 : selected ? 255 : 200;
+            const value = menuRowTextValue(selected, disabled);
             image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, text, value);
             drawSubmenuIndicator(image, font, x, y, width, height, value);
         },
@@ -94667,14 +95637,14 @@ function drawToggleMenuItem(image, font, x, y, width, label, enabled, selected, 
     const switchX = x + width - image_1.TOGGLE_SWITCH_WIDTH - 2;
     // Center the switch on the row's line box (legacy y+1 at the 12px default).
     const switchY = y + Math.max(1, Math.round(((0, metrics_1.listRowHeight)(font) - 2 - image_1.TOGGLE_SWITCH_HEIGHT) / 2));
-    image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, label, 200);
+    image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, label, menuRowTextValue(false, false));
     image.drawToggleSwitch(switchX, switchY, enabled, selected, motionKey === undefined ? undefined : toggleAnimation(motionKey, enabled));
 }
 exports.drawToggleMenuItem = drawToggleMenuItem;
 function drawRightValueMenuItem(image, font, x, y, width, label, value) {
-    image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, label, 200);
+    image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, label, menuRowTextValue(false, false));
     const valueX = x + width - font.measureText(value) - 2;
-    image.drawText(font, valueX, y + metrics_1.LIST_ROW_TEXT_INSET, value, 220);
+    image.drawText(font, valueX, y + metrics_1.LIST_ROW_TEXT_INSET, value, menuValueTextValue());
 }
 exports.drawRightValueMenuItem = drawRightValueMenuItem;
 /** How far context menus (window and system) dim the content beneath them. */
@@ -94712,6 +95682,8 @@ class MenuLayer {
             draw: ({ image, item, x, y, width, height, selected }) => {
                 const font = (0, ui_fonts_1.getDefaultSmallFont)();
                 const disabled = isMenuItemDisabled(item);
+                if (!selected && item.marked?.() && (0, halo_1.haloStyle)())
+                    (0, halo_1.outlineHaloPill)(image, x, y, width, height);
                 if (item.render) {
                     item.render({
                         image,
@@ -94726,10 +95698,14 @@ class MenuLayer {
                     });
                 }
                 else {
-                    image.drawText(font, x + MENU_ROW_TEXT_INSET, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, disabled ? 70 : selected ? 255 : 200);
+                    image.drawText(font, x + MENU_ROW_TEXT_INSET, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, menuRowTextValue(selected, disabled));
                 }
             },
         });
+    }
+    /** The menu's title, for a window's Halo top row (ShellWindow.where). */
+    get heading() {
+        return this.title;
     }
     /** Start a newly opened picker on its current value. */
     selectItem(index) {
@@ -94778,18 +95754,22 @@ class MenuLayer {
         const height = (0, numeric_util_1.clamp)(this.naturalHeight() + footerHeight, Math.min(minHeight, maxHeight), maxHeight);
         // Fill 1, not 0: identical after 4bpp quantization, but 0 is the
         // transparent color key when a menu paints on the shell surface.
+        // Halo's floating menus are a black card with a faint outline.
+        const halo = (0, halo_1.haloStyle)();
+        const radius = halo ? halo_1.HALO_CARD_RADIUS : undefined;
         if (layout.squareCorners)
             image.fillRect(x, y, width, height, 1);
         else
-            image.fillRoundedRect(x, y, width, height, 1);
+            image.fillRoundedRect(x, y, width, height, 1, radius);
         if (layout.showBorder !== false) {
             if (layout.squareCorners)
-                image.drawRect(x, y, width, height, exports.MENU_BORDER_VALUE);
+                image.drawRect(x, y, width, height, halo ? halo_1.HALO_FAINT : exports.MENU_BORDER_VALUE);
             else
-                image.drawRoundedRect(x, y, width, height, exports.MENU_BORDER_VALUE);
+                image.drawRoundedRect(x, y, width, height, halo ? halo_1.HALO_FAINT : exports.MENU_BORDER_VALUE, radius);
         }
         if (layout.footer) {
-            image.drawText(font, x + 22, y + height - MENU_BODY_PADDING - font.lineHeight, footerText(layout.footer), 110);
+            const footerFont = halo ? (0, halo_1.haloFont)("caption") : font;
+            image.drawText(footerFont, x + (halo ? halo_1.HALO_ROW_INSET + MENU_ROW_INSET : 22), y + height - MENU_BODY_PADDING - footerFont.lineHeight, footerText(layout.footer), halo ? halo_1.HALO_DIM : 110);
         }
         this.paintColumn(ctx, image, { x, y, width, height: height - footerHeight }, ctx.stack.isFocused());
         return image;
@@ -94819,7 +95799,11 @@ class MenuLayer {
         const chromeTop = this.columnChromeTop(font);
         const visibleRowCount = Math.max(1, ((box.height - chromeTop - MENU_BODY_PADDING) / rowHeight) | 0);
         if (this.title) {
-            image.drawText(font, box.x + 12, box.y + 8, this.title, 220);
+            // Halo: a column's title is a small dim label over its rows' text.
+            if ((0, halo_1.haloStyle)())
+                image.drawText((0, halo_1.haloFont)("caption"), box.x + MENU_ROW_INSET + halo_1.HALO_ROW_INSET, box.y + 8, this.title, halo_1.HALO_DIM);
+            else
+                image.drawText(font, box.x + 12, box.y + 8, this.title, 220);
         }
         const bodyY = box.y + chromeTop;
         const listHeight = visibleRowCount * rowHeight;
@@ -94846,14 +95830,20 @@ class MenuLayer {
         let fixedTop = padding.top;
         if (this.title) {
             const titleY = padding.top + PAGE_TITLE_OFFSET_Y;
-            image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);
+            if ((0, halo_1.haloStyle)())
+                image.drawText((0, halo_1.haloFont)("caption"), x + halo_1.HALO_ROW_INSET, titleY + font.lineHeight - (0, halo_1.haloFont)("caption").lineHeight, this.title, halo_1.HALO_DIM);
+            else
+                image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);
             top = fixedTop = titleY + (0, metrics_1.menuTitleHeight)(font) + PAGE_TITLE_GAP;
         }
         let bottom = height;
         let fixedBottom = height - padding.bottom;
         if (layout.footer) {
             const footerY = height - padding.bottom - font.lineHeight;
-            image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, footerText(layout.footer), 110);
+            if ((0, halo_1.haloStyle)())
+                image.drawText((0, halo_1.haloFont)("caption"), x + halo_1.HALO_ROW_INSET, footerY + font.lineHeight - (0, halo_1.haloFont)("caption").lineHeight, footerText(layout.footer), halo_1.HALO_DIM);
+            else
+                image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, footerText(layout.footer), 110);
             bottom = fixedBottom = footerY - MENU_FOOTER_GAP;
         }
         if (bottom <= top)
@@ -94891,6 +95881,10 @@ exports.MenuLayer = MenuLayer;
 function openModalMenu(ctx, title, items, initialSelectedIndex = 0, options = {}) {
     const { width, height } = ctx.stack.getBaseSize();
     const font = (0, ui_fonts_1.getDefaultSmallFont)();
+    if ((0, halo_1.haloStyle)()) {
+        ctx.stack.push(new ModalMenuLayer(title, items, haloPickerLayout(ctx), options.onClosed, options.help).selectItem(initialSelectedIndex));
+        return;
+    }
     const menuWidth = Math.min(320, width - 40);
     const footerHeight = options.footer ? MENU_FOOTER_GAP + (0, metrics_1.lineStep)(font) : 0;
     const naturalHeight = (0, metrics_1.menuTitleHeight)(font) + 2 * MENU_BODY_PADDING + items.length * (0, metrics_1.listRowHeight)(font) + footerHeight;
@@ -94911,10 +95905,35 @@ function openModalMenu(ctx, title, items, initialSelectedIndex = 0, options = {}
     ctx.stack.push(new ModalMenuLayer(title, items, layout, options.onClosed).selectItem(initialSelectedIndex));
 }
 exports.openModalMenu = openModalMenu;
+/** Halo's picker: the choices as one short list on an empty page, from the window's left margin. */
+const HALO_PICKER_WIDTH = 220;
+/** Gap between the picker's list and its help text. */
+const HALO_PICKER_HELP_GAP = 24;
+const HALO_PICKER_HELP_LINES = 8;
+function haloPickerLayout(ctx) {
+    const { padding } = ctx.stack.getBaseSize();
+    return {
+        x: Math.max(0, padding.left - MENU_ROW_INSET), y: padding.top, width: HALO_PICKER_WIDTH,
+        showBorder: false, opaque: true,
+    };
+}
 class ModalMenuLayer extends MenuLayer {
-    constructor(title, items, layout, onClosed) {
-        super(title, items, layout);
+    constructor(title, items, modalLayout, onClosed, help) {
+        super(title, items, modalLayout);
+        this.modalLayout = modalLayout;
         this.onClosed = onClosed;
+        this.help = help;
+    }
+    paint(ctx, paintBelow) {
+        const image = super.paint(ctx, paintBelow);
+        if (this.help && (0, halo_1.haloStyle)()) {
+            const font = (0, halo_1.haloFont)("caption");
+            const x = this.modalLayout.x + this.modalLayout.width + HALO_PICKER_HELP_GAP;
+            const width = image.width - x - ctx.stack.getBaseSize().padding.right;
+            const lines = (0, textwrap_1.wrapText)(font, this.help, width).slice(0, HALO_PICKER_HELP_LINES);
+            lines.forEach((line, index) => image.drawText(font, x, this.modalLayout.y + MENU_BODY_PADDING + index * (0, metrics_1.lineStep)(font), line, halo_1.HALO_DIM));
+        }
+        return image;
     }
     onRemoved() {
         this.onClosed?.();
@@ -95106,7 +96125,7 @@ class NotificationFilterLayer {
 exports.NotificationFilterLayer = NotificationFilterLayer;
 
 } },
-"app/ui/notifications.ts": { imports: {"~/util/numeric-util":"app/util/numeric-util.ts","~/util/date-util":"app/util/date-util.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../graphics/image":"app/graphics/image.ts","./metrics":"app/ui/metrics.ts","../native/notification-icons":"app/native/notification-icons.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/notification-icon-size":"app/native/notification-icon-size.ts","../native/notification-access":"app/native/notification-access.ts","../util/render-freshness":"app/util/render-freshness.ts","./menu-core":"app/ui/menu-core.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/notifications.ts": { imports: {"~/util/numeric-util":"app/util/numeric-util.ts","~/util/date-util":"app/util/date-util.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../graphics/image":"app/graphics/image.ts","./metrics":"app/ui/metrics.ts","../native/notification-icons":"app/native/notification-icons.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/notification-icon-size":"app/native/notification-icon-size.ts","../native/notification-access":"app/native/notification-access.ts","../util/render-freshness":"app/util/render-freshness.ts","./menu-core":"app/ui/menu-core.ts","./halo/halo":"app/ui/halo/halo.ts","./halo/intents":"app/ui/halo/intents.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createNotificationActionMenu = exports.drawNotificationHeader = exports.notificationDetailLayout = exports.SingleNotificationLayer = exports.NotificationsListLayer = void 0;
@@ -95122,6 +96141,12 @@ const notification_icon_size_1 = require("../native/notification-icon-size");
 const notification_access_1 = require("../native/notification-access");
 const render_freshness_1 = require("../util/render-freshness");
 const menu_core_1 = require("./menu-core");
+const halo_1 = require("./halo/halo");
+const intents_1 = require("./halo/intents");
+/** Halo's notification rows: their corner radius, and the room round their two lines. */
+const HALO_NOTE_RADIUS = 16;
+const HALO_NOTE_PADDING = 12;
+const HALO_NOTE_LINE_GAP = 2;
 // The list's title, as in the other list apps (terminal, calendar): this far
 // in from the cards' left edge (in line with their icons) and below the
 // window's top padding; the first card starts LIST_TOP_GAP under its top.
@@ -95206,6 +96231,8 @@ class NotificationsListLayer {
         this.selectedKey = "";
     }
     paint(ctx) {
+        if ((0, halo_1.haloStyle)())
+            return this.paintHalo(ctx);
         const font = (0, ui_fonts_1.getDefaultSmallFont)();
         const { width, height, padding } = ctx.stack.getBaseSize();
         const image = new image_1.GrayImage(width, height, 0);
@@ -95255,6 +96282,50 @@ class NotificationsListLayer {
             if (cursorY > height + 80)
                 break;
         }
+        return image;
+    }
+    /**
+     * Halo's list: one row per notification, the sender first with the app
+     * and time on the right and a line of the message under it; the selected
+     * row filled (outlined while the app is not focused), the rest plain.
+     */
+    paintHalo(ctx) {
+        const { width, height, padding } = ctx.stack.getBaseSize();
+        const image = new image_1.GrayImage(width, height, 0);
+        const nameFont = (0, ui_fonts_1.getDefaultSmallFont)(), metaFont = (0, halo_1.haloFont)("caption");
+        const x = padding.left - halo_1.HALO_ROW_INSET, rowWidth = width - x - padding.right;
+        const notifications = (0, notification_icons_1.readActiveNotifications)(MAX_NOTIFICATIONS);
+        const selectedIndex = this.resolveSelectedIndex(notifications);
+        if (!notifications.length) {
+            const lines = (0, textwrap_1.wrapText)(metaFont, (0, notification_access_1.notificationEmptyMessage)(), width - padding.left - padding.right);
+            image.drawText(nameFont, padding.left, padding.top, "No notifications", halo_1.HALO_BRIGHT);
+            lines.forEach((line, index) => image.drawText(metaFont, padding.left, padding.top + nameFont.lineHeight + 4 + index * (0, metrics_1.lineStep)(metaFont), line, halo_1.HALO_DIM));
+            return image;
+        }
+        const rowHeight = nameFont.lineHeight + HALO_NOTE_LINE_GAP + metaFont.lineHeight + HALO_NOTE_PADDING;
+        const listHeight = height - padding.top - (0, halo_1.haloHintHeight)();
+        const visible = Math.max(1, Math.floor((listHeight + halo_1.HALO_ROW_GAP) / (rowHeight + halo_1.HALO_ROW_GAP)));
+        const first = (0, numeric_util_1.clamp)(selectedIndex - (visible >> 1), 0, Math.max(0, notifications.length - visible));
+        const focused = ctx.stack.isFocused();
+        for (let index = first; index < Math.min(notifications.length, first + visible); index++) {
+            const notification = notifications[index];
+            const y = padding.top + (index - first) * (rowHeight + halo_1.HALO_ROW_GAP);
+            const left = x + halo_1.HALO_ROW_INSET + 2, inner = rowWidth - 2 * (halo_1.HALO_ROW_INSET + 2);
+            const meta = `${notification.appName || notification.packageName}${halo_1.HALO_SEPARATOR}${(0, date_util_1.formatRelativeTime)(notification.postTime)}`;
+            const metaWidth = Math.ceil(metaFont.measureText(meta));
+            const top = y + (HALO_NOTE_PADDING >> 1);
+            const selected = index === selectedIndex;
+            image.drawText(nameFont, left, top, (0, textwrap_1.truncateText)(nameFont, notificationTitle(notification), inner - metaWidth - halo_1.HALO_ROW_INSET), selected ? halo_1.HALO_BRIGHT : halo_1.HALO_DIM);
+            image.drawText(metaFont, left + inner - metaWidth, top + nameFont.ascent - metaFont.ascent, meta, halo_1.HALO_DIM);
+            const body = primaryNotificationBody(notification).replace(/\s+/g, " ");
+            if (body)
+                image.drawText(metaFont, left, top + nameFont.lineHeight + HALO_NOTE_LINE_GAP, (0, textwrap_1.truncateText)(metaFont, body, inner), halo_1.HALO_DIM);
+            if (selected && focused)
+                (0, halo_1.fillHaloPill)(image, x, y, rowWidth, rowHeight, HALO_NOTE_RADIUS);
+            else if (selected)
+                (0, halo_1.outlineHaloPill)(image, x, y, rowWidth, rowHeight, halo_1.HALO_BRIGHT, HALO_NOTE_RADIUS);
+        }
+        (0, halo_1.drawHaloHint)(image, padding.left, 0, height, width - padding.left - padding.right, (0, intents_1.haloHint)([["accept", "read"], ["menu", "for menu"]]));
         return image;
     }
     handleInput(event, ctx) {
@@ -95619,10 +96690,13 @@ exports.notificationDetailLayout = notificationDetailLayout;
  */
 function drawNotificationHeader(image, font, icon, sourceLabel, layout) {
     const { contentX, top } = layout;
-    image.drawText(font, contentX, top, "Notification", 220);
+    // Halo leaves out the "Notification" title: the top row says where you are.
+    const halo = (0, halo_1.haloStyle)();
+    if (!halo)
+        image.drawText(font, contentX, top, "Notification", 220);
     // The header row (icon + app name) and the body stack below the title's
     // line box, so a large UI font pushes them down instead of overlapping.
-    const headerTop = top + font.lineHeight + DETAIL_HEADER_GAP;
+    const headerTop = halo ? top : top + font.lineHeight + DETAIL_HEADER_GAP;
     const iconSize = (0, notification_icon_size_1.notificationIconSize)();
     const headerHeight = Math.max(iconSize, font.lineHeight);
     let sourceX = contentX;
@@ -95655,7 +96729,7 @@ function createNotificationActionMenu(wraps = () => false) {
             const font = (0, ui_fonts_1.getDefaultSmallFont)();
             const lines = rowLines(font, item, width);
             for (let line = 0; line < lines.length; line++) {
-                image.drawText(font, x + DETAIL_MENU_TEXT_X, y + DETAIL_MENU_TEXT_Y + line * (0, metrics_1.lineStep)(font), lines[line], selected ? 255 : 185);
+                image.drawText(font, x + DETAIL_MENU_TEXT_X, y + DETAIL_MENU_TEXT_Y + line * (0, metrics_1.lineStep)(font), lines[line], (0, halo_1.haloStyle)() ? halo_1.HALO_BRIGHT : selected ? 255 : 185);
             }
         },
     });
@@ -96185,7 +97259,7 @@ class BrightnessPickerLayer {
 exports.BrightnessPickerLayer = BrightnessPickerLayer;
 
 } },
-"app/ui/shell/chrome-layer.ts": { imports: {"../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/display-list":"app/graphics/display-list.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","../../graphics/battery":"app/graphics/battery.ts","../../native/notification-icons":"app/native/notification-icons.ts","../../native/notification-icon-size":"app/native/notification-icon-size.ts","../../native/phone-battery":"app/native/phone-battery.ts","../../util/render-freshness":"app/util/render-freshness.ts","../../graphics/icons":"app/graphics/icons.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../clock-format":"app/ui/clock-format.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","../metrics":"app/ui/metrics.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/chrome-layer.ts": { imports: {"../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/display-list":"app/graphics/display-list.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","../../graphics/battery":"app/graphics/battery.ts","../../native/notification-icons":"app/native/notification-icons.ts","../../native/notification-icon-size":"app/native/notification-icon-size.ts","../../native/phone-battery":"app/native/phone-battery.ts","../../util/render-freshness":"app/util/render-freshness.ts","../../graphics/icons":"app/graphics/icons.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../clock-format":"app/ui/clock-format.ts","../halo/halo":"app/ui/halo/halo.ts","../halo/intents":"app/ui/halo/intents.ts","../metrics":"app/ui/metrics.ts","../menu":"app/ui/menu.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../layers":"app/ui/layers.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ShellChromeLayer = exports.makeImageWindowIcon = exports.windowIcon = exports.makeSvgWindowIcon = exports.makeLetterWindowIcon = exports.sameStatusItem = exports.sidebarContentSpan = exports.planBottomBar = void 0;
@@ -96204,10 +97278,14 @@ const render_freshness_1 = require("../../util/render-freshness");
 const icons_1 = require("../../graphics/icons");
 const dashboard_settings_1 = require("../dashboard-settings");
 const clock_format_1 = require("../clock-format");
+const halo_1 = require("../halo/halo");
+const intents_1 = require("../halo/intents");
+const metrics_1 = require("../metrics");
+const menu_1 = require("../menu");
 const bdffont_1 = require("../../graphics/bdffont");
 const layers_1 = require("../layers");
-const menu_1 = require("../menu");
-const metrics_1 = require("../metrics");
+const menu_2 = require("../menu");
+const metrics_2 = require("../metrics");
 const geometry_1 = require("./geometry");
 /** Margin between a switcher icon and each side of its slot, which a selection fills (see SwitcherCell). */
 const CELL_MARGIN = 2;
@@ -96681,6 +97759,12 @@ function makeImageWindowIcon(render, fallback) {
     };
 }
 exports.makeImageWindowIcon = makeImageWindowIcon;
+/** Halo's top row while the voice dialog is up. */
+const VOICE_WHERE = "Voice input";
+/** How much Halo's switcher dims the window beneath its names. */
+const HALO_SWITCHER_DIM = 0.3;
+/** Gap between a battery's name and its level in Halo's top row. */
+const HALO_BATTERY_LABEL_GAP = 5;
 /**
  * Base layer of the shell surface: the window sidebar (or bottom row) and
  * the status top bar. Everything not explicitly painted stays 0 (transparent
@@ -96705,8 +97789,16 @@ class ShellChromeLayer {
         // The status bar icons (notifications' and app widgets') the last paint
         // drew: what the switcher's selection can move onto, and mirror touches hit.
         this.statusEntries = [];
+        // Halo's overlay slices' shell keys, allocated on first use.
+        this.haloOverlayKeys = [];
     }
     paint() {
+        if ((0, geometry_1.haloChrome)()) {
+            const image = new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0);
+            for (const part of this.paintHaloParts())
+                image.bitBlt(part.image, part.x, part.y, { transparentZero: true });
+            return image;
+        }
         const image = new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0);
         const state = this.getState();
         this.statusEntries = [];
@@ -96732,6 +97824,8 @@ class ShellChromeLayer {
         return image;
     }
     paintParts() {
+        if ((0, geometry_1.haloChrome)())
+            return this.paintHaloParts();
         const state = this.getState(), parts = [];
         this.statusEntries = [];
         this.bottomBar = this.layoutBottomBar(state);
@@ -96804,6 +97898,147 @@ class ShellChromeLayer {
         parts.push({ ...(0, shell_scene_1.shellCrop)(popupCanvas, box.x, box.y, box.width, box.height, this.popupKey), depth: POPUP_DEPTH });
         parts[0] = { ...parts[0], dimUnderneath: POPUP_DIM };
     }
+    // ---- Halo (geometry.ts haloChrome; ui/halo/halo.ts) ----
+    /**
+     * Halo's chrome: the thin top row; the wheel in the right strip, at rest
+     * a hairline and a dot, in an app three stops; and, while the switcher
+     * (or a window's own wheel, the launcher's picker) has focus, the wheel
+     * with names over an empty band and a hint line, the window dimmed below.
+     */
+    paintHaloParts() {
+        var _a;
+        const state = this.getState(), parts = [];
+        this.statusEntries = [];
+        this.bottomBar = null;
+        const appId = state.foregroundAppId;
+        const strip = (0, geometry_1.switcherRect)(state.foregroundHeightMode, appId);
+        const wheel = this.haloWheel(state);
+        const bar = statusBarPlacement(state);
+        if (bar) {
+            const canvas = new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0);
+            this.drawHaloTopRow(canvas, state, bar, wheel);
+            parts.push({ ...(0, shell_scene_1.shellCrop)(canvas, bar.left, bar.top, bar.right - bar.left, geometry_1.TOP_BAR_HEIGHT, 2), depth: -2 });
+        }
+        if (!(0, geometry_1.sidebarStripVisible)(state.focus, appId))
+            return parts;
+        const canvas = new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0);
+        // The wheel centres on the band below the top row, so its end stops clear it.
+        const middle = strip.y + geometry_1.TOP_BAR_HEIGHT + ((strip.height - geometry_1.TOP_BAR_HEIGHT) >> 1);
+        const right = strip.x + strip.width;
+        canvas.fillRect(strip.x, strip.y, strip.width, strip.height, geometry_1.SHELL_OPAQUE_BLACK);
+        if (wheel.kind === "rest") {
+            (0, halo_1.drawHaloRestingWheel)(canvas, right, middle, strip.y, strip.y + strip.height);
+            parts.push((0, shell_scene_1.shellCrop)(canvas, strip.x - halo_1.HALO_WHEEL_OVERHANG, strip.y, strip.width + halo_1.HALO_WHEEL_OVERHANG, strip.height, 1));
+            return parts;
+        }
+        if (wheel.kind === "app") {
+            (0, halo_1.drawHaloWheel)(canvas, { stops: wheel.stops, pointer: wheel.pointer, right, middle, top: strip.y, bottom: strip.y + strip.height, reach: 1 });
+            parts.push((0, shell_scene_1.shellCrop)(canvas, strip.x - halo_1.HALO_WHEEL_OVERHANG, strip.y, strip.width + halo_1.HALO_WHEEL_OVERHANG, strip.height, 1));
+            return parts;
+        }
+        // The wheel with names: the band left of the strip goes black, below the top row.
+        const left = (0, geometry_1.appViewportRect)(state.foregroundHeightMode, appId).x;
+        const top = strip.y + geometry_1.TOP_BAR_HEIGHT, bottom = strip.y + strip.height;
+        canvas.fillRect(left, top, strip.x - left, bottom - top, geometry_1.SHELL_OPAQUE_BLACK);
+        (0, halo_1.drawHaloWheel)(canvas, { stops: wheel.stops, pointer: wheel.pointer, right, middle, top: strip.y, bottom,
+            labels: true, filled: state.focus === "sidebar", wraps: wheel.wraps });
+        (0, halo_1.drawHaloHint)(canvas, left + halo_1.HALO_MARGIN, top, bottom - top, strip.x - left - 2 * halo_1.HALO_MARGIN, wheel.hint);
+        parts.push((0, shell_scene_1.shellCrop)(canvas, strip.x - halo_1.HALO_WHEEL_OVERHANG, strip.y, strip.width + halo_1.HALO_WHEEL_OVERHANG, strip.height, 1));
+        // Each overlay part must fit one cached image, so the band goes in slices.
+        const sliceHeight = (0, menu_1.maxCachedImageHeight)(strip.x - left);
+        for (let y = top, slice = 0; y < bottom; y += sliceHeight, slice++) {
+            const key = (_a = this.haloOverlayKeys)[slice] ?? (_a[slice] = layers_1.LayerStack.allocateShellKey());
+            parts.push((0, shell_scene_1.shellCrop)(canvas, left, y, strip.x - left, Math.min(sliceHeight, bottom - y), key));
+        }
+        // The window beneath fades, so only the wheel's names stand out.
+        parts[0] = { ...parts[0], dimUnderneath: HALO_SWITCHER_DIM };
+        return parts;
+    }
+    /** What Halo's wheel shows now: rest, an app's three stops, or a wheel with names. */
+    haloWheel(state) {
+        const stops = state.windows.map((window, index) => ({
+            icon: (size) => {
+                const icon = new image_1.GrayImage(size, size, 0);
+                window.drawIcon(icon, 0, 0, size, false);
+                return icon;
+            },
+            // The launcher (always first, the only window that can't close) is Apps, not an open app.
+            open: index > 0,
+            label: window.title,
+        }));
+        if (state.listening) {
+            return { kind: "app", stops: [{ icon: (size) => (0, icons_1.renderIcon)("mic", size) }], pointer: 0, where: VOICE_WHERE };
+        }
+        if (state.focus === "sidebar") {
+            const count = Math.max(0, state.windows.length - 1);
+            return { kind: "names", stops, pointer: Math.max(0, state.selectedIndex), wraps: false,
+                where: `Open apps${halo_1.HALO_SEPARATOR}${count}`,
+                hint: (0, intents_1.haloHint)([["move", "turn"], ["accept", "enter"], ["sleep", "sleep"]]) };
+        }
+        if (state.foregroundWheel)
+            return { kind: "names", ...state.foregroundWheel };
+        if (state.atRest)
+            return { kind: "rest" };
+        return { kind: "app", stops, pointer: Math.max(0, state.selectedIndex) };
+    }
+    /**
+     * Halo's top row: where you are on the left (at rest, the date and time);
+     * on the right, at rest the notification icons, app widgets and
+     * batteries, elsewhere the widgets and the clock.
+     */
+    drawHaloTopRow(image, state, bar, wheel) {
+        const font = (0, halo_1.haloFont)("caption");
+        const left = bar.left + halo_1.HALO_MARGIN, right = bar.right - halo_1.HALO_MARGIN;
+        image.fillRect(bar.left, bar.top, bar.right - bar.left, geometry_1.TOP_BAR_HEIGHT, geometry_1.SHELL_OPAQUE_BLACK);
+        const rowTop = bar.contentTop + halo_1.HALO_TOP_ROW_Y - ((geometry_1.TOP_BAR_HEIGHT - halo_1.HALO_TOP_ROW_HEIGHT) >> 1);
+        const textY = (0, metrics_1.centeredTextY)(font, rowTop, halo_1.HALO_TOP_ROW_HEIGHT);
+        const now = new Date();
+        let x = right;
+        const drawRight = (text, value = halo_1.HALO_DIM) => {
+            x -= Math.ceil(font.measureText(text));
+            image.drawText(font, x, textY, text, value);
+            x -= halo_1.HALO_TOP_ROW_GAP;
+        };
+        const drawIcon = (icon) => {
+            x -= icon.width;
+            image.drawImage((0, halo_1.tintIcon)(icon, halo_1.HALO_DIM), x, rowTop + ((halo_1.HALO_TOP_ROW_HEIGHT - icon.height) >> 1));
+            x -= halo_1.HALO_TOP_ROW_GAP;
+        };
+        if (wheel.kind === "rest") {
+            const batteries = batteryItems(state);
+            for (let index = batteries.length - 1; index >= 0; index--) {
+                const item = batteries[index];
+                drawRight(`${item.percent}%`, item.charging ? halo_1.HALO_BRIGHT : halo_1.HALO_DIM);
+                x += halo_1.HALO_TOP_ROW_GAP - HALO_BATTERY_LABEL_GAP;
+                drawRight(item.label);
+            }
+        }
+        else if (wheel.kind === "app") {
+            drawRight((0, clock_format_1.formatClockTime)(now));
+        }
+        for (let index = state.trayIcons.length - 1; index >= 0; index--)
+            drawIcon(state.trayIcons[index].icon);
+        if (wheel.kind === "rest") {
+            const room = Math.max(0, x - left - halo_1.HALO_TOP_ROW_GAP * 6);
+            const { icons, stale } = (0, notification_icons_1.readActiveNotificationIcons)(Math.floor(room / (notificationIconStep() + halo_1.HALO_TOP_ROW_GAP)), (0, render_freshness_1.renderPassAllowsStaleData)());
+            if (stale)
+                (0, render_freshness_1.noteStaleDataUsed)();
+            for (let index = icons.length - 1; index >= 0; index--)
+                drawIcon(icons[index]);
+            const date = (0, clock_format_1.formatClockDate)(now);
+            image.drawText(font, left, textY, date, halo_1.HALO_DIM);
+            image.drawText(font, left + Math.ceil(font.measureText(date)) + halo_1.HALO_TOP_ROW_GAP, textY, (0, clock_format_1.formatClockTime)(now), halo_1.HALO_BRIGHT);
+            return;
+        }
+        if (wheel.kind === "names") {
+            // The wheel's names reach the right end: the clock follows where you are instead.
+            image.drawText(font, left, textY, wheel.where, halo_1.HALO_DIM);
+            image.drawText(font, left + Math.ceil(font.measureText(wheel.where)) + halo_1.HALO_TOP_ROW_GAP, textY, (0, clock_format_1.formatClockTime)(now), halo_1.HALO_BRIGHT);
+            return;
+        }
+        const where = (wheel.kind === "app" ? wheel.where : undefined) ?? state.foregroundTitle ?? "";
+        image.drawText(font, left, textY, (0, textwrap_1.truncateText)(font, where, Math.max(0, x - left)), halo_1.HALO_DIM);
+    }
     handleInput() {
         // Shell input is handled by the shell state machine before it reaches the
         // layer stack; the chrome itself never consumes events.
@@ -96866,7 +98101,7 @@ class ShellChromeLayer {
         const visibleCount = switcherLayout(count, state.foregroundHeightMode, state.foregroundAppId, bar).visibleCount;
         // With the selection out on a notification, the windows stay scrolled as they were.
         this.scrollRow = state.selectedIndex >= 0
-            ? (0, menu_1.scrollToKeepSelectionVisible)(this.scrollRow, state.selectedIndex, visibleCount, count)
+            ? (0, menu_2.scrollToKeepSelectionVisible)(this.scrollRow, state.selectedIndex, visibleCount, count)
             : Math.min(this.scrollRow, Math.max(0, count - visibleCount));
         const layout = switcherLayout(count, state.foregroundHeightMode, state.foregroundAppId, bar, this.scrollRow);
         const { iconSize, position } = layout;
@@ -97018,7 +98253,7 @@ class ShellChromeLayer {
     drawPopup(image, state) {
         const count = state.windows.length;
         const layout = popupLayout(count, state);
-        this.scrollRow = (0, menu_1.scrollToKeepSelectionVisible)(this.scrollRow, state.selectedIndex, layout.visibleCount, count);
+        this.scrollRow = (0, menu_2.scrollToKeepSelectionVisible)(this.scrollRow, state.selectedIndex, layout.visibleCount, count);
         const { box, iconSize } = layout;
         image.fillRect(box.x, box.y, box.width, box.height, geometry_1.SHELL_OPAQUE_BLACK);
         image.drawRect(box.x, box.y, box.width, box.height, POPUP_BORDER_VALUE);
@@ -97313,7 +98548,7 @@ function drawAmbientCards(image, right, parts) {
     let bottom = bandBottom - AMBIENT_CARD_MARGIN;
     for (const card of cards) {
         const lines = [card.title, ...card.lines].slice(0, 1 + AMBIENT_MAX_LINES_PER_CARD);
-        const height = 2 * AMBIENT_CARD_PADDING_Y + lines.length * (0, metrics_1.lineStep)(font);
+        const height = 2 * AMBIENT_CARD_PADDING_Y + lines.length * (0, metrics_2.lineStep)(font);
         const y = bottom - height;
         if (y < bandTop + (0, geometry_1.windowHeaderHeight)())
             break;
@@ -97321,7 +98556,7 @@ function drawAmbientCards(image, right, parts) {
         target.fillRect(x, y, AMBIENT_CARD_WIDTH, height, geometry_1.SHELL_OPAQUE_BLACK);
         target.drawRect(x, y, AMBIENT_CARD_WIDTH, height, 90);
         for (let index = 0; index < lines.length; index++) {
-            target.drawText(font, x + AMBIENT_CARD_PADDING_X, y + AMBIENT_CARD_PADDING_Y + index * (0, metrics_1.lineStep)(font), (0, textwrap_1.truncateText)(font, lines[index], textWidth), index === 0 ? 220 : 160);
+            target.drawText(font, x + AMBIENT_CARD_PADDING_X, y + AMBIENT_CARD_PADDING_Y + index * (0, metrics_2.lineStep)(font), (0, textwrap_1.truncateText)(font, lines[index], textWidth), index === 0 ? 220 : 160);
         }
         if (parts) {
             let key = ambientKeys.get(card.id);
@@ -97545,12 +98780,14 @@ function drawChevron(image, x, y, direction) {
 "app/ui/shell/geometry.ts": { imports: {"../../graphics/screen-size":"app/graphics/screen-size.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../viewport":"app/ui/viewport.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.phonePreviewRect = exports.usedScreenRect = exports.appViewportRect = exports.appViewport = exports.windowEdges = exports.appViewportSize = exports.windowTop = exports.minWindowTop = exports.windowBandHeight = exports.minWindowHeight = exports.MIN_WINDOW_HEIGHT = exports.SHELL_OPAQUE_BLACK = exports.screenCenterInViewportX = exports.effectiveHeightMode = exports.uiDepth = exports.appViewportLeft = exports.isOnSwitcherEdge = exports.statusBarTop = exports.windowFooterHeight = exports.windowHeaderHeight = exports.statusBarOverlays = exports.statusBarEdge = exports.statusInSwitcherRow = exports.switcherRowDivider = exports.statusBarDivider = exports.windowFramed = exports.windowBorder = exports.switcherRect = exports.sidebarStripVisible = exports.switcherRowHeight = exports.sidebarWidth = exports.isImmersive = exports.setAppImmersive = exports.displayLayout = exports.switcherPosition = exports.setSwitcherBarHeight = exports.switcherSingleRowHeight = exports.SIDEBAR_WIDTH = exports.TOP_BAR_HEIGHT = exports.screenWidth = exports.screenHeight = void 0;
+exports.phonePreviewRect = exports.usedScreenRect = exports.appViewportRect = exports.appViewport = exports.windowEdges = exports.appViewportSize = exports.windowTop = exports.minWindowTop = exports.windowBandHeight = exports.minWindowHeight = exports.MIN_WINDOW_HEIGHT = exports.SHELL_OPAQUE_BLACK = exports.screenCenterInViewportX = exports.effectiveHeightMode = exports.uiDepth = exports.appViewportLeft = exports.isOnSwitcherEdge = exports.statusBarTop = exports.windowFooterHeight = exports.windowHeaderHeight = exports.statusBarOverlays = exports.statusBarEdge = exports.statusInSwitcherRow = exports.switcherRowDivider = exports.statusBarDivider = exports.windowFramed = exports.windowBorder = exports.switcherRect = exports.sidebarStripVisible = exports.switcherRowHeight = exports.sidebarWidth = exports.isImmersive = exports.setAppImmersive = exports.displayLayout = exports.haloChrome = exports.switcherOnRight = exports.switcherPosition = exports.setSwitcherBarHeight = exports.switcherSingleRowHeight = exports.SIDEBAR_WIDTH = exports.TOP_BAR_HEIGHT = exports.screenWidth = exports.screenHeight = void 0;
 const screen_size_1 = require("../../graphics/screen-size");
 Object.defineProperty(exports, "screenHeight", { enumerable: true, get: function () { return screen_size_1.screenHeight; } });
 Object.defineProperty(exports, "screenWidth", { enumerable: true, get: function () { return screen_size_1.screenWidth; } });
 const dashboard_settings_1 = require("../dashboard-settings");
 const viewport_1 = require("../viewport");
+/** Halo's margins inside a window: the design's 20px from the left, room for the wheel's open dot on the right. */
+const HALO_WINDOW_PADDING = { top: 4, right: 16, bottom: 8, left: 20 };
 /** Top bar: 24px notification icons plus a little padding. */
 exports.TOP_BAR_HEIGHT = 28;
 /**
@@ -97616,11 +98853,22 @@ function switcherPosition() {
     return dashboard_settings_1.appSwitcherPositionSetting.get();
 }
 exports.switcherPosition = switcherPosition;
-/** Whether the app switcher is a strip down the left or right edge. */
+/** Whether the app switcher is a strip down the left or right edge (Halo's wheel is one on the right). */
 function sideStrip() {
     const position = switcherPosition();
-    return position === "left" || position === "right";
+    return position === "left" || position === "right" || position === "halo";
 }
+/** Whether the switcher sits on the right edge: a right strip, or Halo's wheel. */
+function switcherOnRight() {
+    const position = switcherPosition();
+    return position === "right" || position === "halo";
+}
+exports.switcherOnRight = switcherOnRight;
+/** Whether the shell draws Halo's wheel and top row (ui/halo/halo.ts). */
+function haloChrome() {
+    return switcherPosition() === "halo";
+}
+exports.haloChrome = haloChrome;
 /** An app's own Display mode setting (Navigate, Terminal); "default" for the rest. */
 function appDisplayLayout(appId) {
     return appId === "navigate" ? dashboard_settings_1.navigateDisplayLayoutSetting.get()
@@ -97730,6 +98978,7 @@ function switcherRect(heightMode, appId) {
             };
         }
         case "right":
+        case "halo":
             return { x: (0, screen_size_1.screenWidth)() - exports.SIDEBAR_WIDTH, y: minWindowTop(appId), width: exports.SIDEBAR_WIDTH, height: minWindowHeight(appId) };
         default:
             return { x: 0, y: minWindowTop(appId), width: exports.SIDEBAR_WIDTH, height: minWindowHeight(appId) };
@@ -97743,6 +98992,9 @@ exports.switcherRect = switcherRect;
  * side strip always has its lines.
  */
 function windowBorder() {
+    // Halo draws no lines round windows: the middle stays empty.
+    if (haloChrome())
+        return "none";
     return sideStrip() ? "all" : dashboard_settings_1.windowBorderSetting.get();
 }
 exports.windowBorder = windowBorder;
@@ -97877,6 +99129,7 @@ function isOnSwitcherEdge(x, y, heightMode, appId) {
         case "bottom":
             return y >= switcherRect(heightMode, appId).y;
         case "right":
+        case "halo":
             return x >= (0, screen_size_1.screenWidth)() - exports.SIDEBAR_WIDTH;
         default:
             return x < exports.SIDEBAR_WIDTH;
@@ -98048,6 +99301,10 @@ exports.windowEdges = windowEdges;
  */
 function appViewport(mode, appId) {
     const viewport = (0, viewport_1.viewportWith)(appViewportSize(mode, appId), windowEdges(appId));
+    // Halo has no lines round windows, but its content keeps the design's
+    // margins: clear of the screen's edge, and of the wheel on the right.
+    if (haloChrome() && !isImmersive(appId))
+        viewport.padding = { ...HALO_WINDOW_PADDING };
     // Where the min-height band's content starts within a taller window.
     const bandTop = appViewportRect("min", appId).y - appViewportRect(mode, appId).y;
     return bandTop > 0 ? { ...viewport, bandTop } : viewport;
@@ -98115,6 +99372,95 @@ function phonePreviewRect(used) {
 exports.phonePreviewRect = phonePreviewRect;
 
 } },
+"app/ui/shell/halo-alert.ts": { imports: {"../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../native/notification-icons":"app/native/notification-icons.ts","../../util/date-util":"app/util/date-util.ts","../halo/halo":"app/ui/halo/halo.ts","../halo/intents":"app/ui/halo/intents.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.HaloAlertLayer = void 0;
+const textwrap_1 = require("../../graphics/textwrap");
+const ui_fonts_1 = require("../../graphics/ui-fonts");
+const notification_icons_1 = require("../../native/notification-icons");
+const date_util_1 = require("../../util/date-util");
+const halo_1 = require("../halo/halo");
+const intents_1 = require("../halo/intents");
+const geometry_1 = require("./geometry");
+/** The card: its width, padding, gap between lines and distance below the band's top row. */
+const CARD_WIDTH = 300;
+const CARD_PADDING_X = 16;
+const CARD_PADDING_Y = 12;
+const CARD_LINE_GAP = 6;
+const CARD_TOP = 12;
+/** Black kept round the hint line under the card. */
+const HINT_PAD = 3;
+/** How often the time line is redrawn while it shrinks. */
+const TIME_LINE_TICK_MS = 500;
+/**
+ * Halo's new-notification card: top left over the band, outlined, with the
+ * sender, the app and time, one line of the message, and a line that
+ * shrinks over the time the card stays up. Tap opens the notification in
+ * full; double tap dismisses the card.
+ */
+class HaloAlertLayer {
+    constructor(options) {
+        this.options = options;
+        this.startedAt = Date.now();
+        this.ticker = null;
+    }
+    paint(_ctx, paintBelow) {
+        const image = paintBelow();
+        const notification = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).find((item) => item.key === this.options.notificationKey);
+        if (!notification)
+            return image;
+        this.startTicker();
+        const band = (0, geometry_1.appViewportRect)("min");
+        const x = band.x + halo_1.HALO_MARGIN, y = band.y + CARD_TOP;
+        const nameFont = (0, halo_1.haloFont)("lead"), metaFont = (0, halo_1.haloFont)("caption"), bodyFont = (0, ui_fonts_1.getDefaultSmallFont)();
+        const inner = CARD_WIDTH - 2 * CARD_PADDING_X;
+        const meta = `${notification.appName || notification.packageName}${halo_1.HALO_SEPARATOR}${(0, date_util_1.formatRelativeTime)(notification.postTime)}`;
+        const metaWidth = Math.ceil(metaFont.measureText(meta));
+        const height = 2 * CARD_PADDING_Y + nameFont.lineHeight + CARD_LINE_GAP + bodyFont.lineHeight + CARD_LINE_GAP + halo_1.HALO_CARD_LINE;
+        image.fillRoundedRect(x, y, CARD_WIDTH, height, geometry_1.SHELL_OPAQUE_BLACK, halo_1.HALO_CARD_RADIUS);
+        image.drawRoundedRect(x, y, CARD_WIDTH, height, halo_1.HALO_BRIGHT, halo_1.HALO_CARD_RADIUS);
+        image.drawRoundedRect(x + 1, y + 1, CARD_WIDTH - 2, height - 2, halo_1.HALO_BRIGHT, halo_1.HALO_CARD_RADIUS - 1);
+        let top = y + CARD_PADDING_Y;
+        const left = x + CARD_PADDING_X;
+        const title = notification.title || notification.appName || notification.packageName;
+        image.drawText(nameFont, left, top, (0, textwrap_1.truncateText)(nameFont, title, inner - metaWidth - CARD_LINE_GAP), halo_1.HALO_BRIGHT);
+        image.drawText(metaFont, left + inner - metaWidth, top + nameFont.ascent - metaFont.ascent, meta, halo_1.HALO_DIM);
+        top += nameFont.lineHeight + CARD_LINE_GAP;
+        const body = (notification.text || notification.bigText || notification.customText?.join(" ") || "").replace(/\s+/g, " ");
+        image.drawText(bodyFont, left, top, (0, textwrap_1.truncateText)(bodyFont, body, inner), halo_1.HALO_DIM);
+        top += bodyFont.lineHeight + CARD_LINE_GAP;
+        const { timeoutMs } = this.options;
+        (0, halo_1.drawHaloTimeLine)(image, left, top, inner, timeoutMs ? 1 - (Date.now() - this.startedAt) / timeoutMs : 1);
+        // The hint sits on its own black under the card, over whatever the window shows.
+        const hint = (0, intents_1.haloHint)([["accept", "open"], ["back", "dismiss"]]);
+        const hintTop = y + height + CARD_LINE_GAP;
+        image.fillRect(x, hintTop - HINT_PAD, Math.ceil(metaFont.measureText(hint)) + 2 * CARD_PADDING_X, metaFont.lineHeight + 2 * HINT_PAD, geometry_1.SHELL_OPAQUE_BLACK);
+        image.drawText(metaFont, left, hintTop, hint, halo_1.HALO_DIM);
+        return image;
+    }
+    async handleInput(event, _ctx) {
+        this.options.input();
+        this.startedAt = Date.now();
+        if (event.type === "click")
+            this.options.open();
+        else if (event.type === "double-click")
+            this.options.dismiss();
+    }
+    onRemoved() {
+        if (this.ticker)
+            clearInterval(this.ticker);
+        this.ticker = null;
+    }
+    startTicker() {
+        if (this.ticker || this.options.timeoutMs === null)
+            return;
+        this.ticker = setInterval(() => this.options.requestRender(), TIME_LINE_TICK_MS);
+    }
+}
+exports.HaloAlertLayer = HaloAlertLayer;
+
+} },
 "app/ui/shell/in-process-window.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../util/render-freshness":"app/util/render-freshness.ts","../layers":"app/ui/layers.ts","../window-menu":"app/ui/window-menu.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./geometry":"app/ui/shell/geometry.ts","./shell":"app/ui/shell/shell.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -98151,6 +99497,8 @@ function createInProcessWindow(options) {
     // requires fresh data (same contract as the dashboard render loop).
     let nextRenderWantsFreshData = false;
     let closed = false;
+    // Halo's top row shows where the window is; the shell repaints when that moves.
+    let lastWhere;
     async function render(frameId) {
         if (closed) {
             // The surface is gone (e.g. Close window picked from this window's own
@@ -98167,6 +99515,11 @@ function createInProcessWindow(options) {
         // their own spans to this frame.
         const planes = frameTimings.span(frameId, "paint", () => frameTimings.runWithFrame(frameId, () => stack.paint()));
         const paintUsedStaleData = (0, render_freshness_1.endRenderPass)();
+        const where = options.where?.();
+        if (where !== lastWhere) {
+            lastWhere = where;
+            shell_1.shell.refreshChrome();
+        }
         await options.submitFrame(planes, Date.now() - paintStartedAtMs, frameId);
         if (paintUsedStaleData) {
             nextRenderWantsFreshData = true;
@@ -98253,6 +99606,8 @@ function createInProcessWindow(options) {
         },
         receiveTextInput: options.receiveTextInput,
         onFocus: options.onFocus,
+        haloWheel: options.haloWheel,
+        where: options.where,
         setForeground: (foreground) => {
             options.setSurfaceVisible(foreground);
             options.onForegroundChanged?.(foreground);
@@ -98313,7 +99668,7 @@ class YieldAtRootLayer {
 exports.YieldAtRootLayer = YieldAtRootLayer;
 
 } },
-"app/ui/shell/input-dialog.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../menu-core":"app/ui/menu-core.ts","../metrics":"app/ui/metrics.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/input-dialog.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../menu-core":"app/ui/menu-core.ts","../metrics":"app/ui/metrics.ts","./geometry":"app/ui/shell/geometry.ts","../halo/halo":"app/ui/halo/halo.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.paintInputDialog = exports.createInputDialogMenu = void 0;
@@ -98323,6 +99678,15 @@ const ui_fonts_1 = require("../../graphics/ui-fonts");
 const menu_core_1 = require("../menu-core");
 const metrics_1 = require("../metrics");
 const geometry_1 = require("./geometry");
+const halo_1 = require("../halo/halo");
+/** Halo's dialog: the menu's width, the gap above it, and the listening bars (heights, width, gap). */
+const HALO_MENU_WIDTH = 260;
+const HALO_SECTION_GAP = 10;
+const HALO_BAR_HEIGHTS = [10, 22, 30, 16, 26, 12];
+const HALO_BAR_WIDTH = 5;
+const HALO_BAR_GAP = 5;
+/** Lines of the message the big type shows at most: what was said last. */
+const HALO_TEXT_LINES = 3;
 /**
  * The shared look of the shell's text dialogs (voice input, phone keyboard
  * input, and the assistant's reply): a solid box over whatever is on screen with a header
@@ -98379,11 +99743,15 @@ function createInputDialogMenu(items = [], selectedIndex = 0) {
 }
 exports.createInputDialogMenu = createInputDialogMenu;
 function drawMenuRow({ image, item, x, y, selected }) {
-    const value = item.dim ? 90 : selected ? 255 : 200;
+    const value = item.dim ? 90 : (0, halo_1.haloStyle)() || selected ? 255 : 200;
     image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + MENU_LABEL_INSET_X, y + MENU_LABEL_INSET_Y, item.label, value);
 }
 /** Paint the dialog onto `image` (an already-painted canvas of the layers below). */
 function paintInputDialog(image, content) {
+    if ((0, halo_1.haloStyle)()) {
+        paintHaloInputDialog(image, content);
+        return;
+    }
     const font = (0, ui_fonts_1.getDefaultSmallFont)();
     const menuRowH = (0, metrics_1.listRowHeight)(font);
     const top = dialogY();
@@ -98433,6 +99801,44 @@ function drawDepthText(image, font, text, x, y, value, depth) {
     const source = new image_1.GrayImage(Math.ceil(font.measureText(text)) + 2, above + Math.max(font.lineHeight, ink.bottom));
     source.drawText(font, 0, above, text, value);
     image.drawDepthImage(source, x, y - above, depth);
+}
+/**
+ * Halo's text dialog: the band below the top row goes black, and the words
+ * show large as they come, under a small label (the title and status). While
+ * listening, level bars sit at the bottom; a menu of destinations takes the
+ * bottom left once there is something to send, the words then in body type.
+ */
+function paintHaloInputDialog(image, content) {
+    const band = (0, geometry_1.appViewportRect)("min");
+    const top = (0, geometry_1.minWindowTop)() + geometry_1.TOP_BAR_HEIGHT, bottom = (0, geometry_1.minWindowTop)() + (0, geometry_1.minWindowHeight)();
+    image.fillRect(band.x, top, band.width, bottom - top, geometry_1.SHELL_OPAQUE_BLACK);
+    const left = band.x + halo_1.HALO_MARGIN, width = band.width - 2 * halo_1.HALO_MARGIN;
+    const label = (0, halo_1.haloFont)("caption");
+    let y = top + HALO_SECTION_GAP;
+    // The top row already says which dialog this is: the label is its status, or its name before there is one.
+    const status = content.status || content.title;
+    image.drawText(label, left, y, (0, textwrap_1.truncateText)(label, status, width), halo_1.HALO_DIM);
+    y += label.lineHeight + HALO_SECTION_GAP;
+    const menu = content.menu;
+    const rowCount = menu?.items.length ?? 0;
+    const rowHeight = (0, metrics_1.listRowHeight)((0, ui_fonts_1.getDefaultSmallFont)());
+    const reserved = rowCount ? rowCount * rowHeight + HALO_SECTION_GAP : (0, halo_1.haloHintHeight)() + HALO_BAR_HEIGHTS.reduce((a, b) => Math.max(a, b), 0);
+    const textFont = rowCount ? (0, ui_fonts_1.getDefaultSmallFont)() : (0, halo_1.haloFont)("sentence");
+    const maxLines = Math.max(1, Math.min(rowCount ? Infinity : HALO_TEXT_LINES, Math.floor((bottom - reserved - y) / textFont.lineHeight)));
+    const lines = (0, textwrap_1.wrapText)(textFont, content.text, width);
+    lines.slice(-maxLines).forEach((line, index) => image.drawText(textFont, left, y + index * textFont.lineHeight, line, halo_1.HALO_BRIGHT));
+    if (menu && rowCount) {
+        const menuTop = bottom - rowCount * rowHeight - HALO_SECTION_GAP;
+        menu.paint(image, { x: left - halo_1.HALO_ROW_INSET, y: menuTop, width: HALO_MENU_WIDTH, height: rowCount * rowHeight - MENU_ROW_GAP }, true);
+        return;
+    }
+    // The listening bars, then the hint under them.
+    const barsBottom = bottom - (0, halo_1.haloHintHeight)();
+    HALO_BAR_HEIGHTS.forEach((height, index) => {
+        image.fillRoundedRect(left + index * (HALO_BAR_WIDTH + HALO_BAR_GAP), barsBottom - height, HALO_BAR_WIDTH, height, halo_1.HALO_BRIGHT, HALO_BAR_WIDTH >> 1);
+    });
+    if (content.hint)
+        (0, halo_1.drawHaloHint)(image, left, top, bottom - top, width, content.hint);
 }
 
 } },
@@ -98609,7 +100015,7 @@ class KeyboardInputLayer {
 exports.KeyboardInputLayer = KeyboardInputLayer;
 
 } },
-"app/ui/shell/modal-layer.ts": { imports: {"../../graphics/plane":"app/graphics/plane.ts","../layers":"app/ui/layers.ts","./geometry":"app/ui/shell/geometry.ts","../viewport":"app/ui/viewport.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/modal-layer.ts": { imports: {"../../graphics/plane":"app/graphics/plane.ts","../layers":"app/ui/layers.ts","./geometry":"app/ui/shell/geometry.ts","../viewport":"app/ui/viewport.ts","../halo/halo":"app/ui/halo/halo.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ShellModalLayer = exports.modalRect = void 0;
@@ -98617,6 +100023,7 @@ const plane_1 = require("../../graphics/plane");
 const layers_1 = require("../layers");
 const geometry_1 = require("./geometry");
 const viewport_1 = require("../viewport");
+const halo_1 = require("../halo/halo");
 // The modal covers most of the min-height app viewport, leaving a little of
 // the foreground app visible around the edges. Both its size and position are
 // computed per paint: the display-mode setting changes the viewport size at
@@ -98676,8 +100083,15 @@ class ShellModalLayer {
         const inner = (0, plane_1.flattenPlanes)(planes.map((plane) => plane === top ? { ...plane, image: plane.image.withDrawsBaked(false) } : plane), interior);
         const rect = modalRect();
         const innerX = rect.x + MODAL_PADDING, innerY = rect.y + MODAL_PADDING;
-        image.fillRect(rect.x, rect.y, rect.width, rect.height, geometry_1.SHELL_OPAQUE_BLACK);
-        image.drawRect(rect.x, rect.y, rect.width, rect.height, 110);
+        // Halo: a black card with rounded corners and a faint outline.
+        if ((0, halo_1.haloStyle)()) {
+            image.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, geometry_1.SHELL_OPAQUE_BLACK, halo_1.HALO_CARD_RADIUS);
+            image.drawRoundedRect(rect.x, rect.y, rect.width, rect.height, halo_1.HALO_FAINT, halo_1.HALO_CARD_RADIUS);
+        }
+        else {
+            image.fillRect(rect.x, rect.y, rect.width, rect.height, geometry_1.SHELL_OPAQUE_BLACK);
+            image.drawRect(rect.x, rect.y, rect.width, rect.height, 110);
+        }
         image.bitBlt(inner, innerX, innerY, { transparentZero: true });
         top.image.copyPresentationsInto(image, innerX + top.x, innerY + top.y);
         return image;
@@ -98893,7 +100307,7 @@ class NotificationPopupTimeout {
 exports.NotificationPopupTimeout = NotificationPopupTimeout;
 
 } },
-"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inputEventToString = exports.rawInputEventToInputEvent = exports.shell = void 0;
@@ -98922,6 +100336,7 @@ const long_press_settings_1 = require("../long-press-settings");
 const system_menu_1 = require("../system-menu");
 const ambient_cards_1 = require("./ambient-cards");
 const chrome_layer_1 = require("./chrome-layer");
+const halo_alert_1 = require("./halo-alert");
 const modal_layer_1 = require("./modal-layer");
 const notification_modal_queue_1 = require("./notification-modal-queue");
 const notification_popup_timeout_1 = require("./notification-popup-timeout");
@@ -99038,6 +100453,7 @@ class ShellAlertLayer {
 const SWITCHER_SWIPES = {
     left: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-right": "click" },
     right: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
+    halo: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
     bottom: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click" },
     popup: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click", "swipe-down": "click" },
 };
@@ -99547,16 +100963,40 @@ class Shell {
             else
                 timeout.restart();
         });
+        // Swapping Halo's card for the full view is not the popup going away.
+        let swapping = false;
+        const hooks = {
+            removed: () => {
+                if (swapping)
+                    return;
+                timeout.stop();
+                this.appNotifications.delete(notificationKey);
+                this.notificationModals.removed(popup, this.screenOn);
+            },
+            input: () => timeout.restart(),
+        };
+        const fullView = () => new modal_layer_1.ShellModalLayer(appNotification ? appNotification.createLayer(close) : content, this.config.actions, hooks);
+        // Halo shows a phone notification as a small card first; a tap opens it in full.
+        const halo = (0, geometry_1.haloChrome)() && content !== null;
         const popup = {
             content,
-            modal: new modal_layer_1.ShellModalLayer(appNotification ? appNotification.createLayer(close) : content, this.config.actions, {
-                removed: () => {
-                    timeout.stop();
-                    this.appNotifications.delete(notificationKey);
-                    this.notificationModals.removed(popup, this.screenOn);
-                },
-                input: () => timeout.restart(),
-            }),
+            modal: halo
+                ? new halo_alert_1.HaloAlertLayer({
+                    notificationKey,
+                    timeoutMs: (0, dashboard_settings_1.newNotificationDisplayTimeoutMs)(dashboard_settings_1.newNotificationDisplaySetting.get()),
+                    open: () => {
+                        swapping = true;
+                        this.stack.remove(popup.modal);
+                        swapping = false;
+                        popup.modal = fullView();
+                        this.stack.push(popup.modal);
+                        this.config.requestShellRender();
+                    },
+                    dismiss: close,
+                    requestRender: () => this.config.requestShellRender(),
+                    input: hooks.input,
+                })
+                : fullView(),
         };
         this.stack.push(popup.modal);
         timeout.restart();
@@ -100756,7 +102196,15 @@ class Shell {
             trayIcons: Array.from(this.trayIcons.keys())
                 .sort()
                 .map((ownerId) => ({ ownerId, icon: this.trayIcons.get(ownerId).icon })),
+            atRest: this.foregroundWindow()?.closeable === false,
+            listening: this.activeVoiceLayer !== null && this.stack.topMatches((layer) => layer === this.activeVoiceLayer),
+            foregroundTitle: this.foregroundWindow()?.where?.() ?? this.foregroundWindow()?.title,
+            foregroundWheel: this.focus === "window" && this.stack.isAtBase() ? this.foregroundWindow()?.haloWheel?.() ?? null : null,
         };
+    }
+    /** Repaint the shell's chrome: a window's Halo wheel or title changed. */
+    refreshChrome() {
+        this.config.requestShellRender();
     }
 }
 exports.shell = new Shell();
@@ -102520,7 +103968,7 @@ function wakeListenUntil(gesture) {
 exports.wakeListenUntil = wakeListenUntil;
 
 } },
-"app/ui/window-menu.ts": { imports: {"../graphics/plane":"app/graphics/plane.ts","../util/numeric-util":"app/util/numeric-util.ts","./gestures":"app/ui/gestures.ts","./layers":"app/ui/layers.ts","./menu":"app/ui/menu.ts","./system-menu":"app/ui/system-menu.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/window-menu.ts": { imports: {"../graphics/plane":"app/graphics/plane.ts","../util/numeric-util":"app/util/numeric-util.ts","./gestures":"app/ui/gestures.ts","./layers":"app/ui/layers.ts","./menu":"app/ui/menu.ts","./system-menu":"app/ui/system-menu.ts","./halo/halo":"app/ui/halo/halo.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WindowMenu = exports.ContextMenuLayer = exports.contextMenuGeometry = exports.WindowMenuLayer = exports.isWindowMenuLayer = exports.WINDOW_MENU_LAYOUT = void 0;
@@ -102530,6 +103978,10 @@ const gestures_1 = require("./gestures");
 const layers_1 = require("./layers");
 const menu_1 = require("./menu");
 const system_menu_1 = require("./system-menu");
+const halo_1 = require("./halo/halo");
+/** Halo's context menu: each column's width, and the box's inset left of the window's margin (the rows' own inset). */
+const HALO_COLUMN_WIDTH = 236;
+const HALO_BOX_INSET = 12;
 /**
  * The context menu, opened by tap-then-hold: one box of two columns, the
  * window's own entries on the left and the System entries every window
@@ -102600,6 +104052,8 @@ exports.WindowMenuLayer = WindowMenuLayer;
  * window.
  */
 function contextMenuGeometry(viewport, columns, naturalHeight) {
+    if ((0, halo_1.haloStyle)())
+        return haloContextMenuGeometry(viewport, columns, naturalHeight);
     const columnWidth = Math.max(1, Math.min(WINDOW_MENU_COLUMN_WIDTH, Math.floor((viewport.width - 2 * WINDOW_MENU_MARGIN) / columns)));
     const width = columnWidth * columns;
     const maxHeight = Math.max(1, Math.min(viewport.height - 2 * WINDOW_MENU_MARGIN, (0, menu_1.maxCachedImageHeight)(width)));
@@ -102614,6 +104068,20 @@ function contextMenuGeometry(viewport, columns, naturalHeight) {
     };
 }
 exports.contextMenuGeometry = contextMenuGeometry;
+/**
+ * Halo's context menu: the columns side by side from the window's left
+ * margin, as the design's app column beside System, at the band's top.
+ */
+function haloContextMenuGeometry(viewport, columns, naturalHeight) {
+    const x = Math.max(0, viewport.padding.left - HALO_BOX_INSET);
+    const room = viewport.width - x - viewport.padding.right;
+    const columnWidth = Math.max(1, Math.min(HALO_COLUMN_WIDTH, Math.floor(room / columns)));
+    const width = columnWidth * columns;
+    const maxHeight = Math.max(1, Math.min(viewport.height - 2 * WINDOW_MENU_MARGIN, (0, menu_1.maxCachedImageHeight)(width)));
+    const height = (0, numeric_util_1.clamp)(naturalHeight, 1, maxHeight);
+    const lowest = Math.max(WINDOW_MENU_MARGIN, viewport.height - WINDOW_MENU_MARGIN - height);
+    return { x, y: (0, numeric_util_1.clamp)((viewport.bandTop ?? 0) + viewport.padding.top, WINDOW_MENU_MARGIN, lowest), width, height, columnWidth };
+}
 /**
  * The context menu (see the top of this file). One column has input at a
  * time: it opens on the window's own. A long-press or another tap-then-hold
@@ -102665,13 +104133,14 @@ class ContextMenuLayer {
         const columns = this.app ? [this.app, this.system] : [this.system];
         const naturalHeight = Math.max(...columns.map((column) => column.naturalHeight()));
         const { x, y, width, height, columnWidth } = contextMenuGeometry(ctx.stack.getBaseSize(), columns.length, naturalHeight);
-        // Fill 1, not 0: 0 is transparent between planes.
-        image.fillRoundedRect(x, y, width, height, 1);
-        image.drawRoundedRect(x, y, width, height, menu_1.MENU_BORDER_VALUE);
+        // Fill 1, not 0: 0 is transparent between planes. Halo: a black card, faintly outlined, no rule between columns.
+        const halo = (0, halo_1.haloStyle)();
+        image.fillRoundedRect(x, y, width, height, 1, halo ? halo_1.HALO_CARD_RADIUS : undefined);
+        image.drawRoundedRect(x, y, width, height, halo ? halo_1.HALO_FAINT : menu_1.MENU_BORDER_VALUE, halo ? halo_1.HALO_CARD_RADIUS : undefined);
         const focused = ctx.stack.isFocused();
         columns.forEach((column, index) => {
             const left = x + index * columnWidth;
-            if (index > 0) {
+            if (index > 0 && !halo) {
                 image.drawLine(left, y + COLUMN_DIVIDER_INSET, left, y + height - 1 - COLUMN_DIVIDER_INSET, COLUMN_DIVIDER_VALUE);
             }
             column.paintColumn(ctx, image, { x: left, y, width: columnWidth, height }, focused && column === this.column());

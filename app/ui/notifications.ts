@@ -25,6 +25,16 @@ import { type InputEvent } from "./gestures";
 import { type Layer, type LayerContext, type PaintBelow } from "./layers";
 import { Menu, type MenuBox } from "./menu-core";
 import type { Viewport } from "./viewport";
+import {
+  drawHaloHint, fillHaloPill, haloFont, haloHintHeight, haloStyle, HALO_BRIGHT, HALO_DIM, HALO_ROW_GAP, HALO_ROW_INSET,
+  HALO_SEPARATOR, outlineHaloPill,
+} from "./halo/halo";
+import { haloHint } from "./halo/intents";
+
+/** Halo's notification rows: their corner radius, and the room round their two lines. */
+const HALO_NOTE_RADIUS = 16;
+const HALO_NOTE_PADDING = 12;
+const HALO_NOTE_LINE_GAP = 2;
 
 // The list's title, as in the other list apps (terminal, calendar): this far
 // in from the cards' left edge (in line with their icons) and below the
@@ -142,6 +152,7 @@ export class NotificationsListLayer implements Layer {
   private selectedKey = "";
 
   paint(ctx: LayerContext): GrayImage {
+    if (haloStyle()) return this.paintHalo(ctx);
     const font = getDefaultSmallFont();
     const { width, height, padding } = ctx.stack.getBaseSize();
     const image = new GrayImage(width, height, 0);
@@ -195,6 +206,49 @@ export class NotificationsListLayer implements Layer {
       if (cursorY > height + 80) break;
     }
 
+    return image;
+  }
+
+  /**
+   * Halo's list: one row per notification, the sender first with the app
+   * and time on the right and a line of the message under it; the selected
+   * row filled (outlined while the app is not focused), the rest plain.
+   */
+  private paintHalo(ctx: LayerContext): GrayImage {
+    const { width, height, padding } = ctx.stack.getBaseSize();
+    const image = new GrayImage(width, height, 0);
+    const nameFont = getDefaultSmallFont(), metaFont = haloFont("caption");
+    const x = padding.left - HALO_ROW_INSET, rowWidth = width - x - padding.right;
+    const notifications = readActiveNotifications(MAX_NOTIFICATIONS);
+    const selectedIndex = this.resolveSelectedIndex(notifications);
+    if (!notifications.length) {
+      const lines = wrapText(metaFont, notificationEmptyMessage(), width - padding.left - padding.right);
+      image.drawText(nameFont, padding.left, padding.top, "No notifications", HALO_BRIGHT);
+      lines.forEach((line, index) => image.drawText(metaFont, padding.left, padding.top + nameFont.lineHeight + 4 + index * lineStep(metaFont), line, HALO_DIM));
+      return image;
+    }
+    const rowHeight = nameFont.lineHeight + HALO_NOTE_LINE_GAP + metaFont.lineHeight + HALO_NOTE_PADDING;
+    const listHeight = height - padding.top - haloHintHeight();
+    const visible = Math.max(1, Math.floor((listHeight + HALO_ROW_GAP) / (rowHeight + HALO_ROW_GAP)));
+    const first = clamp(selectedIndex - (visible >> 1), 0, Math.max(0, notifications.length - visible));
+    const focused = ctx.stack.isFocused();
+    for (let index = first; index < Math.min(notifications.length, first + visible); index++) {
+      const notification = notifications[index]!;
+      const y = padding.top + (index - first) * (rowHeight + HALO_ROW_GAP);
+      const left = x + HALO_ROW_INSET + 2, inner = rowWidth - 2 * (HALO_ROW_INSET + 2);
+      const meta = `${notification.appName || notification.packageName}${HALO_SEPARATOR}${formatRelativeTime(notification.postTime)}`;
+      const metaWidth = Math.ceil(metaFont.measureText(meta));
+      const top = y + (HALO_NOTE_PADDING >> 1);
+      const selected = index === selectedIndex;
+      image.drawText(nameFont, left, top, truncateText(nameFont, notificationTitle(notification), inner - metaWidth - HALO_ROW_INSET), selected ? HALO_BRIGHT : HALO_DIM);
+      image.drawText(metaFont, left + inner - metaWidth, top + nameFont.ascent - metaFont.ascent, meta, HALO_DIM);
+      const body = primaryNotificationBody(notification).replace(/\s+/g, " ");
+      if (body) image.drawText(metaFont, left, top + nameFont.lineHeight + HALO_NOTE_LINE_GAP, truncateText(metaFont, body, inner), HALO_DIM);
+      if (selected && focused) fillHaloPill(image, x, y, rowWidth, rowHeight, HALO_NOTE_RADIUS);
+      else if (selected) outlineHaloPill(image, x, y, rowWidth, rowHeight, HALO_BRIGHT, HALO_NOTE_RADIUS);
+    }
+    drawHaloHint(image, padding.left, 0, height, width - padding.left - padding.right,
+      haloHint([["accept", "read"], ["menu", "for menu"]]));
     return image;
   }
 
@@ -619,10 +673,12 @@ export function notificationDetailLayout(viewport: Viewport): NotificationDetail
 export function drawNotificationHeader(image: GrayImage, font: UiFont, icon: GrayImage | null, sourceLabel: string,
     layout: NotificationDetailLayout): number {
   const { contentX, top } = layout;
-  image.drawText(font, contentX, top, "Notification", 220);
+  // Halo leaves out the "Notification" title: the top row says where you are.
+  const halo = haloStyle();
+  if (!halo) image.drawText(font, contentX, top, "Notification", 220);
   // The header row (icon + app name) and the body stack below the title's
   // line box, so a large UI font pushes them down instead of overlapping.
-  const headerTop = top + font.lineHeight + DETAIL_HEADER_GAP;
+  const headerTop = halo ? top : top + font.lineHeight + DETAIL_HEADER_GAP;
   const iconSize = notificationIconSize();
   const headerHeight = Math.max(iconSize, font.lineHeight);
   let sourceX = contentX;
@@ -655,7 +711,7 @@ export function createNotificationActionMenu<T extends { label: string }>(wraps:
       const font = getDefaultSmallFont();
       const lines = rowLines(font, item, width);
       for (let line = 0; line < lines.length; line++) {
-        image.drawText(font, x + DETAIL_MENU_TEXT_X, y + DETAIL_MENU_TEXT_Y + line * lineStep(font), lines[line]!, selected ? 255 : 185);
+        image.drawText(font, x + DETAIL_MENU_TEXT_X, y + DETAIL_MENU_TEXT_Y + line * lineStep(font), lines[line]!, haloStyle() ? HALO_BRIGHT : selected ? 255 : 185);
       }
     },
   });

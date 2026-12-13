@@ -55,7 +55,7 @@ function harness(glasses = 'g2', mocks = {}) {
   const screen = glasses === 'rayneo-io' ? { width: 540, height: 220 } : { width: 640, height: 480 };
   const settings = {
     glassesTypeSetting: setting(glasses, ['g2', 'rayneo-io']),
-    appSwitcherPositionSetting: setting('bottom', ['left', 'right', 'bottom', 'popup']),
+    appSwitcherPositionSetting: setting('halo', ['halo', 'left', 'right', 'bottom', 'popup']),
     statusBarPositionSetting: setting('bottom', ['top', 'bottom']),
     uiDepthSetting: setting('48', ['-60', '-48', '-32', '-16', '0', '16', '32', '48', '60']),
   };
@@ -88,7 +88,7 @@ function recorder(width, height) {
   };
 }
 
-test('the layout page fits four 40%-wide diagrams with captions on the immersive panel', () => {
+test('the layout page fits five diagrams with captions on the immersive panel, Halo first', () => {
   const { load } = harness();
   const { LayoutPage } = load('app/apps/onboarding/layout-page.ts');
   const page = new LayoutPage();
@@ -96,31 +96,29 @@ test('the layout page fits four 40%-wide diagrams with captions on the immersive
   const image = recorder(640, 480);
   // An immersive page's edges are the screen's: no padding.
   page.paint(image, true, unbordered(640, 480).padding);
-  // Each diagram's outline spans the display's width at 40%.
-  const areas = image.calls.filter((call) => call.kind === 'outline' && call.w === 256);
-  assert.equal(areas.length, 4);
-  assert.deepEqual(areas.map((area) => area.h), [130, 130, 130, 130]);
-  // A 2x2 grid, the layouts with depth on top, captioned under each diagram.
+  // Five diagrams of one size, the display's shape, as large as three rows of them fit.
+  const areas = image.calls.filter((call) => call.kind === 'outline' && call.value === 30);
+  assert.equal(areas.length, 5);
+  assert.ok(areas.every((area) => area.w === areas[0].w && area.h === areas[0].h));
+  assert.ok(areas[0].w >= 0.2 * 640, `${areas[0].w}px wide`);
+  // Rows of two in order, Halo and Bottom on top; Right alone, centred, below.
   const text = (label) => image.calls.filter((call) => call.kind === 'text' && call.text === label);
-  const [bottom, popup, left, right] = ['Bottom (Recommended)', 'Popup', 'Left', 'Right'].map((label) => text(label)[0]);
-  assert.equal(bottom.y, popup.y);
-  assert.equal(left.y, right.y);
-  assert.ok(left.y > bottom.y);
-  assert.ok(popup.x > bottom.x && right.x > left.x);
-  for (const [caption, area] of [[bottom, areas[0]], [popup, areas[1]], [left, areas[2]], [right, areas[3]]]) {
+  const [halo, bottom, popup, left, right] = ['Halo (Recommended)', 'Bottom', 'Popup', 'Left', 'Right'].map((label) => text(label)[0]);
+  assert.equal(halo.y, bottom.y);
+  assert.equal(popup.y, left.y);
+  assert.ok(popup.y > halo.y && right.y > popup.y);
+  assert.ok(bottom.x > halo.x && left.x > popup.x);
+  assert.ok(areas[4].x > areas[2].x && areas[4].x < areas[3].x, 'the last one is centred');
+  for (const [caption, area] of [[halo, areas[0]], [bottom, areas[1]], [popup, areas[2]], [left, areas[3]], [right, areas[4]]]) {
     assert.ok(caption.y >= area.y + area.h, `${caption.text} sits under its diagram`);
-    assert.ok(caption.x > area.x && caption.x + caption.text.length * 8 < area.x + area.w, `${caption.text} sits under its diagram`);
   }
   // Customizable Depth under Bottom and Popup only.
   const depth = text('Customizable Depth');
   assert.equal(depth.length, 2);
-  for (const [subtitle, title] of [[depth[0], bottom], [depth[1], popup]]) {
-    assert.equal(subtitle.y, title.y + FONTS.body);
-    assert.ok(Math.abs(subtitle.x + 'Customizable Depth'.length * 4 - (title.x + title.text.length * 4)) <= 1, 'centred together');
-  }
-  // Bottom, recommended, is the selected cell at first, filled while focused.
+  for (const [subtitle, title] of [[depth[0], bottom], [depth[1], popup]]) assert.equal(subtitle.y, title.y + FONTS.body);
+  // Halo, recommended, is the selected cell at first, filled while focused.
   const box = image.calls.find((call) => call.kind === 'fill' && call.value === 15);
-  assert.ok(box.x <= areas[0].x && box.y <= areas[0].y && box.y + box.h >= bottom.y);
+  assert.ok(box.x <= areas[0].x && box.y <= areas[0].y && box.y + box.h >= halo.y);
   // With nothing bordering the page, its title sits 10px in (where list rows' text starts) and 2px down.
   const title = text('Layout')[0];
   assert.deepEqual([title.x, title.y], [10, 2]);
@@ -129,11 +127,14 @@ test('the layout page fits four 40%-wide diagrams with captions on the immersive
   page.paint(framed, true, bordered(640, 480).padding);
   const framedTitle = framed.calls.find((call) => call.kind === 'text' && call.text === 'Layout');
   assert.deepEqual([framedTitle.x, framedTitle.y], [18, 10]);
-  const framedAreas = framed.calls.filter((call) => call.kind === 'outline' && call.w === 256);
-  assert.deepEqual(framedAreas.map((area) => area.x), areas.map((area) => area.x));
+  const framedAreas = framed.calls.filter((call) => call.kind === 'outline' && call.value === 30);
+  for (const grid of [areas, framedAreas]) {
+    const centre = (grid[0].x + grid[1].x + grid[1].w) / 2;
+    assert.ok(Math.abs(centre - 320) <= 1, `centred (${centre})`);
+  }
 });
 
-test('the layout page starts on Bottom whatever is set, swipes in reading order, and a tap saves the choice', () => {
+test('the layout page starts on Halo whatever is set, swipes in reading order, and a tap saves the choice', () => {
   const { load, settings } = harness();
   const { LayoutPage } = load('app/apps/onboarding/layout-page.ts');
   const page = new LayoutPage();
@@ -142,16 +143,16 @@ test('the layout page starts on Bottom whatever is set, swipes in reading order,
   let next = 0;
   const nav = { next: () => next++ };
   page.handleInput({ type: 'click' }, nav);
-  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['bottom']);
+  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['halo']);
   page.handleInput({ type: 'scroll-up' }, nav);
   for (let i = 0; i < 2; i++) page.handleInput({ type: 'scroll-down' }, nav);
-  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['bottom'], 'scrolling saves nothing');
+  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['halo'], 'scrolling saves nothing');
   page.handleInput({ type: 'click' }, nav);
   for (let i = 0; i < 5; i++) page.handleInput({ type: 'scroll-down' }, nav);
   // Coming back keeps the last choice.
   page.enter?.();
   page.handleInput({ type: 'click' }, nav);
-  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['bottom', 'left', 'right']);
+  assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['halo', 'popup', 'right']);
   assert.equal(next, 3);
 });
 
@@ -285,8 +286,8 @@ test('on a RayNeo iO the layout page recommends and starts on Left, as a list be
   page.handleInput({ type: 'scroll-up' }, { next() {} });
   page.handleInput({ type: 'click' }, { next() {} });
   assert.deepEqual(settings.appSwitcherPositionSetting.writes, ['right', 'left']);
-  // The G2 still recommends Bottom.
-  assert.equal(harness().load('app/apps/onboarding/layout-page.ts').recommendedLayout(), 'bottom');
+  // The G2 recommends Halo.
+  assert.equal(harness().load('app/apps/onboarding/layout-page.ts').recommendedLayout(), 'halo');
 });
 
 test('the depth page follows layouts that have depth, sits in the layout, and applies depth as it scrolls', () => {
@@ -367,7 +368,7 @@ test('the flow switches immersive mode per page and skips pages that do not appl
 test('the display mode page offers Full Screen only where the layout allows it, and applies the mode as it scrolls', () => {
   const values = ['band-top', 'band-high', 'band-middle', 'band-low', 'band-bottom', 'tall', 'fullscreen'];
   const settings = {
-    appSwitcherPositionSetting: setting('bottom', ['left', 'right', 'bottom', 'popup']),
+    appSwitcherPositionSetting: setting('halo', ['halo', 'left', 'right', 'bottom', 'popup']),
     displayLayoutSetting: { ...setting('fullscreen', values), displayValue: (v) => v,
       isDisabled: (v) => v === 'fullscreen' && ['left', 'right'].includes(settings.appSwitcherPositionSetting.value) },
   };

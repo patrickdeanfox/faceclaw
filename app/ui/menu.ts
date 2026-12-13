@@ -7,7 +7,8 @@ import { clamp } from "../util/numeric-util";
 import { normalizeAnimationSpeed } from "./animation-speed";
 import { Layer, LayerContext, PaintBelow } from "./layers";
 import { MENU_ANIMATION_KEY, menuAnimationDurationMs, nextAnimationToken, setMenuAnimationReader } from "./menu-animation-pref";
-import { Menu, MENU_HIGHLIGHT_FILL, MENU_HIGHLIGHT_STROKE } from "./menu-core";
+import { Menu, MENU_HIGHLIGHT_FILL, MENU_HIGHLIGHT_STROKE, setHaloStyleReader } from "./menu-core";
+import { haloFont, haloStyle, HALO_BRIGHT, HALO_CARD_RADIUS, HALO_DIM, HALO_FAINT, HALO_ROW_INSET, outlineHaloPill } from "./halo/halo";
 
 import { GESTURE_DOUBLE_CLICK, InputEvent } from "./gestures";
 import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight, menuTitleHeight } from "./metrics";
@@ -15,6 +16,7 @@ import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight, menuTitleHeight } from ".
 // Menu<T> and IconGrid consult this (through their motion classes) at each
 // paint; a SharedPreferences read, so changes apply to the next navigation.
 setMenuAnimationReader(() => normalizeAnimationSpeed(getStringSetting(MENU_ANIMATION_KEY, "normal")));
+setHaloStyleReader(haloStyle);
 
 const DEFAULT_MENU_X = 8;
 const DEFAULT_MENU_Y = 8;
@@ -41,6 +43,24 @@ const PAGE_TITLE_GAP = 4;
 const PAGE_SCROLLBAR_GUTTER = 6;
 /** A heading row's text: dimmer than a row's, brighter than a disabled row's. */
 const MENU_HEADING_VALUE = 90;
+/** A disabled row's text, and in Halo. */
+const MENU_DISABLED_VALUE = 70;
+const HALO_DISABLED_VALUE = 90;
+
+/**
+ * A row's text brightness: in Halo every enabled row is bright (the selected
+ * one is filled, which turns it dark); otherwise the selected row is
+ * brighter than the rest.
+ */
+export function menuRowTextValue(selected: boolean, disabled: boolean): number {
+  if (haloStyle()) return disabled ? HALO_DISABLED_VALUE : HALO_BRIGHT;
+  return disabled ? MENU_DISABLED_VALUE : selected ? 255 : 200;
+}
+
+/** A row's secondary value (a setting's current choice): dim in Halo. */
+function menuValueTextValue(): number {
+  return haloStyle() ? HALO_DIM : 220;
+}
 /** The outline of a menu's box. */
 export const MENU_BORDER_VALUE = 72;
 /**
@@ -139,6 +159,11 @@ export type MenuItem = {
    * disabled row.
    */
   heading?: boolean;
+  /**
+   * Halo: the row is outlined while not selected, marking the current value
+   * of a choice (an enum setting's picker) or where you came from.
+   */
+  marked?: () => boolean;
   onSelect: (ctx: LayerContext, menu: MenuLayer) => Promise<void> | void;
   render?: (args: MenuItemRenderArgs) => void;
 };
@@ -294,7 +319,7 @@ export function submenuItem(
     onSelect,
     render: ({ image, x, y, width, height, selected, disabled, text }) => {
       const font = getDefaultSmallFont();
-      const value = disabled ? 70 : selected ? 255 : 200;
+      const value = menuRowTextValue(selected, disabled);
       image.drawText(font, x, y + LIST_ROW_TEXT_INSET, text, value);
       drawSubmenuIndicator(image, font, x, y, width, height, value);
     },
@@ -364,7 +389,7 @@ export function drawToggleMenuItem(
   const switchX = x + width - TOGGLE_SWITCH_WIDTH - 2;
   // Center the switch on the row's line box (legacy y+1 at the 12px default).
   const switchY = y + Math.max(1, Math.round((listRowHeight(font) - 2 - TOGGLE_SWITCH_HEIGHT) / 2));
-  image.drawText(font, x, y + LIST_ROW_TEXT_INSET, label, 200);
+  image.drawText(font, x, y + LIST_ROW_TEXT_INSET, label, menuRowTextValue(false, false));
   image.drawToggleSwitch(switchX, switchY, enabled, selected,
     motionKey === undefined ? undefined : toggleAnimation(motionKey, enabled));
 }
@@ -378,9 +403,9 @@ export function drawRightValueMenuItem(
   label: string,
   value: string,
 ): void {
-  image.drawText(font, x, y + LIST_ROW_TEXT_INSET, label, 200);
+  image.drawText(font, x, y + LIST_ROW_TEXT_INSET, label, menuRowTextValue(false, false));
   const valueX = x + width - font.measureText(value) - 2;
-  image.drawText(font, valueX, y + LIST_ROW_TEXT_INSET, value, 220);
+  image.drawText(font, valueX, y + LIST_ROW_TEXT_INSET, value, menuValueTextValue());
 }
 
 /** How far context menus (window and system) dim the content beneath them. */
@@ -424,6 +449,7 @@ export class MenuLayer implements Layer {
       draw: ({ image, item, x, y, width, height, selected }) => {
         const font = getDefaultSmallFont();
         const disabled = isMenuItemDisabled(item);
+        if (!selected && item.marked?.() && haloStyle()) outlineHaloPill(image, x, y, width, height);
         if (item.render) {
           item.render({
             image,
@@ -438,10 +464,15 @@ export class MenuLayer implements Layer {
           });
         } else {
           image.drawText(font, x + MENU_ROW_TEXT_INSET, y + LIST_ROW_TEXT_INSET, item.label,
-            disabled ? 70 : selected ? 255 : 200);
+            menuRowTextValue(selected, disabled));
         }
       },
     });
+  }
+
+  /** The menu's title, for a window's Halo top row (ShellWindow.where). */
+  get heading(): string | null {
+    return this.title;
   }
 
   /** Start a newly opened picker on its current value. */
@@ -501,14 +532,19 @@ export class MenuLayer implements Layer {
 
     // Fill 1, not 0: identical after 4bpp quantization, but 0 is the
     // transparent color key when a menu paints on the shell surface.
+    // Halo's floating menus are a black card with a faint outline.
+    const halo = haloStyle();
+    const radius = halo ? HALO_CARD_RADIUS : undefined;
     if (layout.squareCorners) image.fillRect(x, y, width, height, 1);
-    else image.fillRoundedRect(x, y, width, height, 1);
+    else image.fillRoundedRect(x, y, width, height, 1, radius);
     if (layout.showBorder !== false) {
-      if (layout.squareCorners) image.drawRect(x, y, width, height, MENU_BORDER_VALUE);
-      else image.drawRoundedRect(x, y, width, height, MENU_BORDER_VALUE);
+      if (layout.squareCorners) image.drawRect(x, y, width, height, halo ? HALO_FAINT : MENU_BORDER_VALUE);
+      else image.drawRoundedRect(x, y, width, height, halo ? HALO_FAINT : MENU_BORDER_VALUE, radius);
     }
     if (layout.footer) {
-      image.drawText(font, x + 22, y + height - MENU_BODY_PADDING - font.lineHeight, footerText(layout.footer), 110);
+      const footerFont = halo ? haloFont("caption") : font;
+      image.drawText(footerFont, x + (halo ? HALO_ROW_INSET + MENU_ROW_INSET : 22), y + height - MENU_BODY_PADDING - footerFont.lineHeight,
+        footerText(layout.footer), halo ? HALO_DIM : 110);
     }
     this.paintColumn(ctx, image, { x, y, width, height: height - footerHeight }, ctx.stack.isFocused());
     return image;
@@ -546,7 +582,9 @@ export class MenuLayer implements Layer {
     const chromeTop = this.columnChromeTop(font);
     const visibleRowCount = Math.max(1, ((box.height - chromeTop - MENU_BODY_PADDING) / rowHeight) | 0);
     if (this.title) {
-      image.drawText(font, box.x + 12, box.y + 8, this.title, 220);
+      // Halo: a column's title is a small dim label over its rows' text.
+      if (haloStyle()) image.drawText(haloFont("caption"), box.x + MENU_ROW_INSET + HALO_ROW_INSET, box.y + 8, this.title, HALO_DIM);
+      else image.drawText(font, box.x + 12, box.y + 8, this.title, 220);
     }
     const bodyY = box.y + chromeTop;
     const listHeight = visibleRowCount * rowHeight;
@@ -574,14 +612,16 @@ export class MenuLayer implements Layer {
     let fixedTop = padding.top;
     if (this.title) {
       const titleY = padding.top + PAGE_TITLE_OFFSET_Y;
-      image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);
+      if (haloStyle()) image.drawText(haloFont("caption"), x + HALO_ROW_INSET, titleY + font.lineHeight - haloFont("caption").lineHeight, this.title, HALO_DIM);
+      else image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);
       top = fixedTop = titleY + menuTitleHeight(font) + PAGE_TITLE_GAP;
     }
     let bottom = height;
     let fixedBottom = height - padding.bottom;
     if (layout.footer) {
       const footerY = height - padding.bottom - font.lineHeight;
-      image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, footerText(layout.footer), 110);
+      if (haloStyle()) image.drawText(haloFont("caption"), x + HALO_ROW_INSET, footerY + font.lineHeight - haloFont("caption").lineHeight, footerText(layout.footer), HALO_DIM);
+      else image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, footerText(layout.footer), 110);
       bottom = fixedBottom = footerY - MENU_FOOTER_GAP;
     }
     if (bottom <= top) return image;
@@ -616,6 +656,8 @@ export class MenuLayer implements Layer {
 }
 
 export type ModalMenuOptions = {
+  /** Halo: help text shown beside the choices (a setting's description). */
+  help?: string;
   /** A dim line under the items (see MenuLayout.footer). */
   footer?: MenuFooter;
   /** Runs when the menu leaves the stack, however it closes. */
@@ -632,6 +674,10 @@ export function openModalMenu(
 ): void {
   const { width, height } = ctx.stack.getBaseSize();
   const font = getDefaultSmallFont();
+  if (haloStyle()) {
+    ctx.stack.push(new ModalMenuLayer(title, items, haloPickerLayout(ctx), options.onClosed, options.help).selectItem(initialSelectedIndex));
+    return;
+  }
   const menuWidth = Math.min(320, width - 40);
   const footerHeight = options.footer ? MENU_FOOTER_GAP + lineStep(font) : 0;
   const naturalHeight = menuTitleHeight(font) + 2 * MENU_BODY_PADDING + items.length * listRowHeight(font) + footerHeight;
@@ -652,9 +698,36 @@ export function openModalMenu(
   ctx.stack.push(new ModalMenuLayer(title, items, layout, options.onClosed).selectItem(initialSelectedIndex));
 }
 
+/** Halo's picker: the choices as one short list on an empty page, from the window's left margin. */
+const HALO_PICKER_WIDTH = 220;
+/** Gap between the picker's list and its help text. */
+const HALO_PICKER_HELP_GAP = 24;
+const HALO_PICKER_HELP_LINES = 8;
+
+function haloPickerLayout(ctx: LayerContext): MenuLayout {
+  const { padding } = ctx.stack.getBaseSize();
+  return {
+    x: Math.max(0, padding.left - MENU_ROW_INSET), y: padding.top, width: HALO_PICKER_WIDTH,
+    showBorder: false, opaque: true,
+  };
+}
+
 class ModalMenuLayer extends MenuLayer {
-  constructor(title: string, items: MenuItem[], layout: MenuLayout, private readonly onClosed?: () => void) {
-    super(title, items, layout);
+  constructor(title: string, items: MenuItem[], private readonly modalLayout: MenuLayout, private readonly onClosed?: () => void,
+      private readonly help?: string) {
+    super(title, items, modalLayout);
+  }
+
+  paint(ctx: LayerContext, paintBelow: PaintBelow): GrayImage {
+    const image = super.paint(ctx, paintBelow);
+    if (this.help && haloStyle()) {
+      const font = haloFont("caption");
+      const x = (this.modalLayout.x as number) + this.modalLayout.width + HALO_PICKER_HELP_GAP;
+      const width = image.width - x - ctx.stack.getBaseSize().padding.right;
+      const lines = wrapText(font, this.help, width).slice(0, HALO_PICKER_HELP_LINES);
+      lines.forEach((line, index) => image.drawText(font, x, this.modalLayout.y + MENU_BODY_PADDING + index * lineStep(font), line, HALO_DIM));
+    }
+    return image;
   }
 
   onRemoved(): void {

@@ -64,6 +64,10 @@ export type InProcessWindowOptions = {
   receiveTextInput?: (text: string) => void;
   /** Input focus moved into this window (see ShellWindow.onFocus). */
   onFocus?: ShellWindow["onFocus"];
+  /** A Halo wheel to show in the switcher's place (see ShellWindow.haloWheel). */
+  haloWheel?: ShellWindow["haloWheel"];
+  /** Halo's top row: where you are in the window (see ShellWindow.where). */
+  where?: ShellWindow["where"];
   baseLayer: Layer;
   submitFrame: (planes: Plane[], paintMs: number, frameId: number) => Promise<void>;
   setSurfaceVisible: (visible: boolean) => void;
@@ -128,6 +132,8 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
   // requires fresh data (same contract as the dashboard render loop).
   let nextRenderWantsFreshData = false;
   let closed = false;
+  // Halo's top row shows where the window is; the shell repaints when that moves.
+  let lastWhere: string | undefined;
 
   async function render(frameId: number): Promise<void> {
     if (closed) {
@@ -147,6 +153,11 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
       frameTimings.runWithFrame(frameId, () => stack.paint()),
     );
     const paintUsedStaleData = endRenderPass();
+    const where = options.where?.();
+    if (where !== lastWhere) {
+      lastWhere = where;
+      shell.refreshChrome();
+    }
     await options.submitFrame(planes, Date.now() - paintStartedAtMs, frameId);
     if (paintUsedStaleData) {
       nextRenderWantsFreshData = true;
@@ -240,6 +251,8 @@ export function createInProcessWindow(options: InProcessWindowOptions): InProces
     },
     receiveTextInput: options.receiveTextInput,
     onFocus: options.onFocus,
+    haloWheel: options.haloWheel,
+    where: options.where,
     setForeground: (foreground) => {
       options.setSurfaceVisible(foreground);
       options.onForegroundChanged?.(foreground);

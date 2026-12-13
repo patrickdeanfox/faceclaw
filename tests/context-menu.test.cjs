@@ -1,6 +1,7 @@
 // The context menu: one box of two columns (the window's entries and the
 // System entries) that a window draws as a layer of its own stack, at stereo
 // depth, dimming the content under it at composite time.
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,7 +17,7 @@ const metrics = require('../.test-build/app/ui/metrics.js');
 const viewports = require('../.test-build/app/ui/viewport.js');
 
 function load(file, modules) {
-  const context = { exports: {}, require: (name) => { assert.ok(name in modules, `${name} in ${file}`); return modules[name]; } };
+  const context = { exports: {}, require: (name) => { if (isHaloModule(name) && !(name in modules)) return haloOff; assert.ok(name in modules, `${name} in ${file}`); return modules[name]; } };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, context, { filename: file });
