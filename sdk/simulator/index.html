@@ -279,6 +279,7 @@
               <button role="tab" data-tab="mic" aria-selected="false">Microphone</button>
               <button role="tab" data-tab="captions" aria-selected="false">Captions</button>
               <button role="tab" data-tab="display" aria-selected="false">Display</button>
+              <button role="tab" data-tab="phoneData" aria-selected="false">Phone data</button>
               <button role="tab" data-tab="world" aria-selected="false">Clock and network</button>
               <button role="tab" data-tab="model" aria-selected="false">Model</button>
               <button role="tab" data-tab="assistant" aria-selected="false">Assistant</button>
@@ -437,6 +438,59 @@
                   <p class="help">Only how this page draws the display. The colour is a guess at the panel's green.</p>
                 </div>
               </div>
+              <div data-pane="phoneData" hidden>
+                <p class="help">What the phone knows and Faceclaw's own apps show. Used when Faceclaw itself is on the display; an app running alone does not see it.</p>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Weather service answers</div><p class="help">Off is a phone that cannot reach it. The weather also needs the position allowed on the Location tab.</p></div><input class="switch" id="wxOn" type="checkbox" checked aria-label="Weather service answers"></div>
+                <div class="field">
+                  <label class="label" for="wxPlace">Weather now</label>
+                  <div class="row">
+                    <input id="wxPlace" type="text" aria-label="Place">
+                    <input id="wxTemp" type="number" aria-label="Temperature in Fahrenheit">
+                    <select class="button" id="wxCondition" aria-label="Sky"></select>
+                  </div>
+                  <div class="row">
+                    <input id="wxWords" type="text" aria-label="In words">
+                    <input id="wxHumidity" type="number" min="0" max="100" aria-label="Humidity in percent">
+                    <input id="wxWind" type="number" min="0" aria-label="Wind in miles an hour">
+                    <input id="wxWindDir" type="text" aria-label="Wind direction">
+                  </div>
+                  <p class="help">Place, degrees Fahrenheit and sky; then the words, humidity in percent, wind in miles an hour and its direction.</p>
+                </div>
+                <div class="switch-row"><div><div class="label">Daytime</div><p class="help">Picks the day or night picture for now.</p></div><input class="switch" id="wxDay" type="checkbox" checked aria-label="Daytime"></div>
+                <div class="field">
+                  <label class="label" for="wxForecast">Forecast</label>
+                  <textarea id="wxForecast" rows="4"></textarea>
+                  <p class="help">One period a line: name | degrees | sky | words. A name with "night" in it is a night.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Calendar allowed</div><p class="help">Off is the wearer not letting Faceclaw read the phone's calendar.</p></div><input class="switch" id="calOn" type="checkbox" checked aria-label="Calendar allowed"></div>
+                <div class="field">
+                  <label class="label" for="calEvents">Calendar</label>
+                  <textarea id="calEvents" rows="3"></textarea>
+                  <p class="help">One event a line: minutes from now | minutes long | title | place.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">A music player is open</div><p class="help">Off is a phone with nothing to control.</p></div><input class="switch" id="musicOn" type="checkbox" checked aria-label="A music player is open"></div>
+                <div class="switch-row"><div><div class="label">Playing</div><p class="help">Play and pause on the glasses move this switch. No sound plays.</p></div><input class="switch" id="musicPlaying" type="checkbox" aria-label="Playing"></div>
+                <div class="field">
+                  <label class="label" for="musicQueue">Music queue</label>
+                  <textarea id="musicQueue" rows="3"></textarea>
+                  <p class="help" id="musicState"></p>
+                  <p class="help">One track a line: title | artist | album. Next and previous on the glasses move through it.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="noteList">Notifications on the phone</label>
+                  <textarea id="noteList" rows="3"></textarea>
+                  <p class="help">One a line, newest first: app | title | text. Dismissing one on the glasses removes its line.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="noteNew">A new notification</label>
+                  <div class="row"><input id="noteNew" type="text"><button class="button" id="notePost">Post it</button></div>
+                  <p class="help">Written the same way. It goes to the top of the list and pops up on the glasses, if Faceclaw's settings say new ones do.</p>
+                </div>
+              </div>
               <div data-pane="model" hidden>
                 <div class="switch-row"><div><div class="label">The wearer allows the model</div><p class="help">The phone asks once per run. Off is the wearer saying no; sdk.ai.ask is then refused.</p></div><input class="switch" id="allowModel" type="checkbox" checked aria-label="The wearer allows the model"></div>
                 <div class="divider"></div>
@@ -563,6 +617,17 @@ var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with th
 var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
 var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
+// The Phone data tab's starting values. The skies are app/native/weather.ts WeatherCondition: keep in sync.
+var PHONE_WEATHER = { place: "Springfield", temperatureF: 58, condition: "partly-cloudy", words: "Partly cloudy", humidityPercent: 70, windSpeedMph: 6, windDirection: "NW",
+  conditions: ["clear", "partly-cloudy", "cloudy", "fog", "wind", "drizzle", "showers", "rain", "thunderstorm", "snow", "sleet"],
+  forecast: "Tonight | 49 | cloudy | Cloudy\nTomorrow | 61 | rain | Rain likely\nTomorrow night | 47 | showers | Showers\nThe day after | 64 | clear | Sunny",
+  fieldSplit: "|", nightWord: "night", inputs: ["wxOn", "wxPlace", "wxTemp", "wxCondition", "wxWords", "wxHumidity", "wxWind", "wxWindDir", "wxDay", "wxForecast"] };
+var PHONE_CALENDAR = { events: "20 | 30 | Standup | Room 2\n180 | 60 | Lunch with Sam | Cafe\n1500 | 45 | Dentist | ", name: "Simulator", inputs: ["calOn", "calEvents"] };
+var PHONE_MUSIC = { appName: "Player", queue: "First Light | The Examples | Demo Tape\nSecond Wind | The Examples | Demo Tape\nThird Rail | Sample Unit | Singles",
+  trackMs: 215000, inputs: ["musicOn", "musicQueue"], idle: "Nothing is current.", current: "Current track: " };
+var PHONE_NOTES = { list: "Messages | Sam | Running ten minutes late\nMail | Weekly report | The numbers are in", fresh: "Messages | Alex | Are you free at three?",
+  packagePrefix: "simulator.", keyPrefix: "sim:" };
+var MINUTE_MS = 60000;
 var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -66784,244 +66849,6 @@ function describeError(error) {
 exports.toolRegistry = new ToolRegistry();
 
 } },
-"app/g2/android-permissions.ts": { imports: {"@nativescript/core":"@nativescript/core"}, workers: {}, run: function (exports, require, global, module, Worker) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ensureLocationPermission = exports.hasLocationPermission = exports.ensureFineLocationPermission = exports.hasFineLocationPermission = exports.ensureCalendarPermission = exports.hasCalendarPermission = exports.requestMicrophonePermission = exports.hasMicrophonePermission = exports.requestPostNotificationsPermission = exports.hasPostNotificationsPermission = exports.requestBlePermissions = exports.hasBlePermissions = exports.ensureVoicePermissions = exports.ensureBlePermissions = void 0;
-const core_1 = require("@nativescript/core");
-const PERMISSION_REQUEST_CODE = 4242;
-const VOICE_PERMISSION_REQUEST_CODE = 4243;
-const CALENDAR_PERMISSION_REQUEST_CODE = 4244;
-const LOCATION_PERMISSION_REQUEST_CODE = 4245;
-const FINE_LOCATION_PERMISSION_REQUEST_CODE = 4246;
-const BLE_ONLY_PERMISSION_REQUEST_CODE = 4247;
-const POST_NOTIFICATIONS_PERMISSION_REQUEST_CODE = 4248;
-const POST_NOTIFICATIONS_PERMISSION = "android.permission.POST_NOTIFICATIONS";
-const RECORD_AUDIO_PERMISSION = "android.permission.RECORD_AUDIO";
-const READ_CALENDAR_PERMISSION = "android.permission.READ_CALENDAR";
-const ACCESS_COARSE_LOCATION_PERMISSION = "android.permission.ACCESS_COARSE_LOCATION";
-const ACCESS_FINE_LOCATION_PERMISSION = "android.permission.ACCESS_FINE_LOCATION";
-function getActivity() {
-    const activity = core_1.Application.android.foregroundActivity ?? core_1.Application.android.startActivity;
-    if (!activity)
-        throw new Error("No Android activity is available");
-    return activity;
-}
-function getContext() {
-    const context = core_1.Utils.android.getApplicationContext();
-    if (!context)
-        throw new Error("No Android application context is available");
-    return context;
-}
-function toJavaStringArray(values) {
-    const result = Array.create("java.lang.String", values.length);
-    for (let i = 0; i < values.length; i++) {
-        result[i] = values[i];
-    }
-    return result;
-}
-/** The runtime permissions this Android version needs for BLE scan + connect. */
-function getBlePermissions() {
-    if (android.os.Build.VERSION.SDK_INT >= 31) {
-        return [
-            android.Manifest.permission.BLUETOOTH_SCAN,
-            android.Manifest.permission.BLUETOOTH_CONNECT,
-        ];
-    }
-    return [android.Manifest.permission.ACCESS_FINE_LOCATION];
-}
-function getRequiredPermissions() {
-    const permissions = getBlePermissions();
-    if (android.os.Build.VERSION.SDK_INT >= 33) {
-        permissions.push(POST_NOTIFICATIONS_PERMISSION);
-    }
-    return permissions;
-}
-function isPermissionGranted(permission) {
-    const context = getContext();
-    return androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ===
-        android.content.pm.PackageManager.PERMISSION_GRANTED;
-}
-async function ensurePermissions(permissions, requestCode, denialLabel) {
-    if (!global.isAndroid)
-        return;
-    const missing = permissions.filter((permission) => !isPermissionGranted(permission));
-    if (missing.length === 0)
-        return;
-    // Only a request needs an Activity. Checking must not: the glasses session
-    // outlives it (swiping the app away in Recents destroys the Activity while
-    // the foreground service keeps the process running), and voice input
-    // checks the microphone permission on every start.
-    const activity = getActivity();
-    await new Promise((resolve, reject) => {
-        const callback = (args) => {
-            if (args.requestCode !== requestCode)
-                return;
-            core_1.Application.android.off(core_1.Application.android.activityRequestPermissionsEvent, callback);
-            const denied = missing.filter((_permission, index) => args.grantResults[index] !== android.content.pm.PackageManager.PERMISSION_GRANTED);
-            if (denied.length > 0) {
-                reject(new Error(`${denialLabel} permissions denied: ${denied.join(", ")}`));
-                return;
-            }
-            resolve();
-        };
-        core_1.Application.android.on(core_1.Application.android.activityRequestPermissionsEvent, callback);
-        androidx.core.app.ActivityCompat.requestPermissions(activity, toJavaStringArray(missing), requestCode);
-    });
-}
-async function ensureBlePermissions() {
-    await ensurePermissions(getRequiredPermissions(), PERMISSION_REQUEST_CODE, "Bluetooth");
-}
-exports.ensureBlePermissions = ensureBlePermissions;
-async function ensureVoicePermissions() {
-    await ensurePermissions([RECORD_AUDIO_PERMISSION], VOICE_PERMISSION_REQUEST_CODE, "Voice control");
-}
-exports.ensureVoicePermissions = ensureVoicePermissions;
-/** Whether the BLE scan/connect permissions have been granted (false off-Android). */
-function hasBlePermissions() {
-    if (!global.isAndroid)
-        return false;
-    return getBlePermissions().every((permission) => isPermissionGranted(permission));
-}
-exports.hasBlePermissions = hasBlePermissions;
-/**
- * Prompt for just the BLE permissions (without POST_NOTIFICATIONS, which the
- * Permissions screen presents as its own card). Resolves true when granted.
- */
-async function requestBlePermissions() {
-    if (!global.isAndroid)
-        return false;
-    try {
-        await ensurePermissions(getBlePermissions(), BLE_ONLY_PERMISSION_REQUEST_CODE, "Bluetooth");
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-exports.requestBlePermissions = requestBlePermissions;
-/**
- * Whether posting notifications is allowed. Before Android 13 (sdk 33) there
- * is no runtime permission for this, so it reports as granted.
- */
-function hasPostNotificationsPermission() {
-    if (!global.isAndroid)
-        return false;
-    if (android.os.Build.VERSION.SDK_INT < 33)
-        return true;
-    return isPermissionGranted(POST_NOTIFICATIONS_PERMISSION);
-}
-exports.hasPostNotificationsPermission = hasPostNotificationsPermission;
-/** Prompt for POST_NOTIFICATIONS. Resolves true when the permission is held afterward. */
-async function requestPostNotificationsPermission() {
-    if (!global.isAndroid)
-        return false;
-    if (android.os.Build.VERSION.SDK_INT < 33)
-        return true;
-    try {
-        await ensurePermissions([POST_NOTIFICATIONS_PERMISSION], POST_NOTIFICATIONS_PERMISSION_REQUEST_CODE, "Notification");
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-exports.requestPostNotificationsPermission = requestPostNotificationsPermission;
-/** Whether RECORD_AUDIO has been granted (false off-Android). */
-function hasMicrophonePermission() {
-    if (!global.isAndroid)
-        return false;
-    return isPermissionGranted(RECORD_AUDIO_PERMISSION);
-}
-exports.hasMicrophonePermission = hasMicrophonePermission;
-/** Prompt for RECORD_AUDIO. Resolves true when granted, false on denial. */
-async function requestMicrophonePermission() {
-    if (!global.isAndroid)
-        return false;
-    try {
-        await ensureVoicePermissions();
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-exports.requestMicrophonePermission = requestMicrophonePermission;
-/** Whether READ_CALENDAR has been granted (false off-Android). */
-function hasCalendarPermission() {
-    if (!global.isAndroid)
-        return false;
-    return isPermissionGranted(READ_CALENDAR_PERMISSION);
-}
-exports.hasCalendarPermission = hasCalendarPermission;
-/**
- * Prompt for READ_CALENDAR if not already granted. Resolves true when the
- * permission is held afterward, false if the user denied it (or no activity
- * was available to show the prompt).
- */
-async function ensureCalendarPermission() {
-    if (!global.isAndroid)
-        return false;
-    try {
-        await ensurePermissions([READ_CALENDAR_PERMISSION], CALENDAR_PERMISSION_REQUEST_CODE, "Calendar");
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-exports.ensureCalendarPermission = ensureCalendarPermission;
-/** Whether precise (GPS) foreground location access has been granted. */
-function hasFineLocationPermission() {
-    if (!global.isAndroid)
-        return false;
-    return isPermissionGranted(ACCESS_FINE_LOCATION_PERMISSION);
-}
-exports.hasFineLocationPermission = hasFineLocationPermission;
-/**
- * Prompt for precise foreground location access (navigation needs GPS fixes
- * with bearing). Requests coarse alongside fine so Android's "approximate
- * only" choice degrades gracefully rather than denying outright; resolves
- * true only when precise access is actually held.
- */
-async function ensureFineLocationPermission() {
-    if (!global.isAndroid)
-        return false;
-    try {
-        await ensurePermissions([ACCESS_FINE_LOCATION_PERMISSION, ACCESS_COARSE_LOCATION_PERMISSION], FINE_LOCATION_PERMISSION_REQUEST_CODE, "Location");
-    }
-    catch {
-        // Fall through: the user may have granted approximate-only, which still
-        // reports as a denial of fine. Re-check what is actually held.
-    }
-    return hasFineLocationPermission();
-}
-exports.ensureFineLocationPermission = ensureFineLocationPermission;
-/** Whether approximate foreground location access has been granted. */
-function hasLocationPermission() {
-    if (!global.isAndroid)
-        return false;
-    return isPermissionGranted(ACCESS_COARSE_LOCATION_PERMISSION);
-}
-exports.hasLocationPermission = hasLocationPermission;
-/**
- * Prompt for approximate foreground location access. Weather only needs a
- * coarse coordinate, which avoids asking for more precise access than needed.
- */
-async function ensureLocationPermission() {
-    if (!global.isAndroid)
-        return false;
-    try {
-        await ensurePermissions([ACCESS_COARSE_LOCATION_PERMISSION], LOCATION_PERMISSION_REQUEST_CODE, "Location");
-        return true;
-    }
-    catch {
-        return false;
-    }
-}
-exports.ensureLocationPermission = ensureLocationPermission;
-
-} },
 "app/g2/brightness-curve.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -74095,6 +73922,139 @@ function menuScrollList(strip, stripX, viewportHeight, timeline, sourceY, highli
 exports.menuScrollList = menuScrollList;
 
 } },
+"app/graphics/pebble-icons-data.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+// Generated by scripts/generate-pebble-icons.cjs; do not edit by hand.
+//
+// Pebble notification icons from https://github.com/pebble-dev/iconography
+// (commit 16a9ea42ea7ac079127af2ecc54f453dfbc314c8): the original Pebble Technology icons and
+// Rebble community additions, licensed under the Apache License 2.0 (see
+// app/graphics/pebble-icons.LICENSE). Modified: rasterized at 25x25 and
+// inverted for a black display (Pebble draws them black on white).
+//
+// Each icon is SIZE x SIZE pixels at 2 bits each (0, 1, 2 = coverage 0,
+// 128, 255), four pixels to a byte with the first in the high bits,
+// row-major, base64-encoded.
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.PEBBLE_ICON_DATA = exports.PEBBLE_ICON_SIZE = void 0;
+exports.PEBBLE_ICON_SIZE = 25;
+exports.PEBBLE_ICON_DATA = {
+    generic: "AAACgAAAAAAAoAAAAAAAKAAAAAACqqgAAAACqqqAAAACoACoAAACoAAKgAACoAAAqAAAoAAACgAAKAAAAoAACgAAAKAAAoAAACgAAKAAAAoAACgAAAKAACoAAACoACoAAAAKgCqqqAAAqAqqqgAACgKAAAAAAoCgAAAAAKAqqqqqqqgKqqqqqqoAAAAABkAAAAAAAKAAAAAAACgAAA==", // pebbleos/Pebble_25x25_Generic_notification.svg
+    activity: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAAACkAGkAAAAqkKqQAAAKaqhqAAACgagqpAAAoAQaakAAKAABGqkACgAAClqkAoAAAUZqQKqpAAKBqSlWqqqgBooAFVWkAKKAAAAZACilVVValVpqqqqqqqqQAAAAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Activity.svg
+    alarmClock: "AAAAAAAAAAAAAAAAAAoAAACgAAqCqqgqAAqCqqqCoAqCoACoKgKCoAAKgoACoAoAqAACoAKACoACoACgAKgAoAAoAAoAKAAKAAKACgAKgACgAoAKgAAoAKAKgAAKACgKgAACgAqCgAACoACoAAACoAAKgAACoAACqAACqAABmoACpkAAZKqqoZAAKAqqoCgACgAAAAoAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Alarm_clock.svg
+    appStore: "AAAAAAAAAAACqoAAAAACqqgAAAACooqAAAACoKCoAAAAoCgKAAAAKAoCgAAACgKgoAAAAoAqKAAAAKgCqgAAAAqAKgAAAACqqgAAAAAKqgAABAAAAAAARpQAAAAFpGqqqqqqpAGqqqqqkAAoAAAAoAAKAAAAKAACgAAACgAAoAAAAoAAKAAAAKAACqqqqqgAAqqqqqoAAAAAAAAAAA==", // icons/25px_Appstore.svg
+    calendar: "AAKAAKAAAACgACgAAKqqqqqqgCqqqqqqoAoCgACgKAKAoAAoCgCiqoCqooAoqqAqqKAKAAAAACgCgAAAAAoAoAAAAAKAKAAACgCgCgAABoAoAoAABoAKAKAKBoACgCgCkpAAoAoAKpAAKAKABpAACgCgAKAAAoAoAAAAAKAKAAAAACgCgAAAAAoAqqqqqqqAKqqqqqqgAAAAAAAAAA==", // pebbleos/Pebble_25x25_Calendar.svg
+    car: "AAAAAAAAAAqqqqpAAAKqqqqgAAGQAAAoAACgAAAGQAAoAAAAoAAZAAAAKQAKAAAABkCqgAAAAKqqqqqqqqqgqqqqqqqAKAKACgCgCgCgAoAoAqqoAKqqAKqqACqqgCgAKqAAoAoACqgAKAKAAAAACgCqqqqqqoAqqqqqqqAAoKACgoAAKCgAoKAACgoAKCgCqqqqqqqqqqqqqqqqgA==", // pebbleos/Pebble_25x25_Car_rental.svg
+    contacts: "AAAAAAAAACqqqqqqAAqqqqqqgAKAAAAAoAqqAAAAKAKqgAAACgAKAAAAAoACgAAAAKAAoAApACgAKAAaQAoACgAGkAKAKqgAAACgCqoAGAAoACgAGoAKAAoAGqgCgAKACqpAoACgAAAAKAAoAAAACgCqoAAAAoAqqAAAAKAAoAAAACgAKAAAAAoACqqqqqqAAqqqqqqgAAAAAAAAAA==", // icons/25px_Contacts_book.svg
+    dinner: "AAAAAAAAAAAqqqAAAAAqqqoAAAKqAAKqAAKqAAAqoAKigAAKKgKgoAACgqCgKgACoCgoAqACoAoKACgAoAKCoAAAAAKgKgAAAAKgAqoAACqgACqAAAqgAACgAAKAAAAooCigAAAKKAooAAACigKKAAAAqqqqgAAAKqqqoAAACgAAKAAAAoAACgAAAKqqqoAAACqqqqAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Dinner_reservation.svg
+    email: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACqqqqqqqoqqqqqqqqKqAAAACqiioAAACoooKgAACoKKAqAACoCigCoACoAooAKgCoAKKAAqCoACigACqoAAooAoKoKAKKAqAoCoCigqAAAKgooqAAAAqKKqAAAACqiqAAAAAKoqqqqqqqqKqqqqqqqgAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Generic_e-mail.svg
+    flight: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAaAAAAAABqoAAAAAWpagqoABqkCqKqQGqQCqpkpalAAoKZGqQAAACmQpAAAAAooAAAqoAKKAAAKqAChkAUAGQCoZAKACgCoGQCgAoCoAqqoAaqoAKqqAKqoAAACgCgAAAAAoBkAAAAAKqoAAAAACqqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Scheduled_flight.svg
+    glucose: "AAAAAAAAAAAAAAAAAKqqqqqqgCqqqqqqoAoAAAAAKAKAAAAACgCgAAAAooAoAAAAqKAKAAAAqCgCgAoAqAoAoAqgqAKAKAqqqACgCgqCqAAoAoqAKAAKAKKAAAACgCgAAAAAoAoAAAAAKAKKqoAACgCiqqAAAoAoAAAAAKAKAAAAACgCqqqqqqoAqqqqqqqAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Glucose_monitor.svg
+    heart: "AAAAAAAAAAKAACgAAAKoACqAAAKqgCqoAAKgqCoKgAKgCqoAqAKgAKoACoCgAAoAAKAoAAAAACgKAAAAAAoCgAAAAAKAoAAAAACgKAAAAAAoCoAAAAAqAKgAAAAqAAqAAAAqAACoAAAqAAAKgAAqAAAAqAAqAAAACoAqAAAAAKgqAAAAAAqqAAAAAACqAAAAAAAKAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Heart.svg
+    incomingCall: "AAAACgAAAAAAAoAAAAAAqqqqqAAAKqqqqgAACgAAAoAAAoqqqKAAAKKqqigAACigAooAAAooAKKCgAKKACigqACigAooCoAoqqqKAKgKKqqigAqCgAAAoACgoqiqKAAAKKoqiqqgCgAAAqqoAoqiqKAAAKKoqigAKCgAAAoAKgoAAAKAKgKAAACgKgCgAAAoKgAqqqqqCgAKqqqqgA==", // pebbleos/Pebble_25x25_Incoming_call.svg
+    location: "AAACqqqoAAAAqqqqAAAAKAAqAAAACgAqAAAAAoAqAAAAAKAKgAAAACgAqAAAAAoACoAAAAKqqqgAAACqqqoAAAAoAAAAAAAKAAAAAAACgAAAAAAAoAAAAAAAKAAAAAAACgAAAAAAAoAAAAACqqqqAAACqqqqoAACoAoAKgACoAKAAqACoACgACoCoAAAAAKiqqqqqqqqqqqqqqqqgA==", // pebbleos/Pebble_25x25_Location.svg
+    microphone: "AAAqqoAAAAAqqqgAAAAqCgqAAAAKBpSgAAACqqqoAAAAqmmqAAAAKAoCgAAACqqqoAAAAqqqqAAAAKAoCgAAACgKAoAAAAqmmqAAAAKqqqgAAACgaQoAAAAqCgqAAAACqqqAAACgKqqAoAAqAAAAqAACoAAAqAAAKqqqqAAAAqqqqAAAAAAoAAAAAAAKAAAAAAAqqAAAAAAKqgAAAA==", // icons/25px_Microphone.svg
+    missedCall: "AAAACgAAAAAAAoAAAAAAqqqqqAAAKqqqqiqoCgAAAoqqAoqqqKKoAKKqqiiqgCigAoooqAooAKKKCoKKACigAKiigAooACooqqqKACoKKqqigCoCgAAAoCoAoqiqKCoAKKoqiioACgAAAqoAAoqiqKoAAKKoqigAACgAAAoAAAoqiqKAAAKKoqigAACgAAAoAAAqqqqqAAAKqqqqgA==", // pebbleos/Pebble_25x25_Missed_call.svg
+    movie: "AAAAAAAAAAAAAAAAAKqqqqqqACqqqqqqgAoqACoAoAKCoAKgKACgKgAqCgAoAqACooAKqqqqqqACqqqqqqgAoAqACooAKAqACoKACgqACoCgAoqACoAoAKqqqqqqACqqqqqqgAoAAAAAoAKAAAAAKACgAAAACgAoAAAAAoAKqqqqqqACqqqqqqgAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Movie_event.svg
+    music: "AAKQAAAAAACqkAAAAAApqpAAAAAKAaqQAAACgAGqkAAApAABqoAAKqQAAaAACmqkACgAAoBqpAoKqqAAaqaCqqgAAGqgoAoAAABoKAKAAAAKCgCgAAACgoAoAAAAoKAKAAKqqCqqgACqqgqqoAAoAoAAAAAKAKAAAAACgCgAAAAAoAoAAAAAKAKAAAAACqqgAAAAAqqoAAAAAAAAAA==", // icons/25px_Music_note.svg
+    news: "AAAAAAAAAAAAAAAAAAAAAAAAACqqqqqqoAqqqqqqqAKAAAAACgCgAAAAAoAoKqqqoKAKCqqqqCgCgAAAAAoAoKqqqgKAKCqqqoCgCgAAAAAoAoKqqqAKAKCqqqgCgCgAAAAAoAoKqqAAKAKCqqgACgCgAAAAAoAoAAAAAKAKqqqqqqgCqqqqqqoAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_News_event.svg
+    payBill: "AAAAAAAAAAAAAAAAAAAAAAAAApQAAAAAWqqlAABaqplqqAKqpZZAWgClAGSgAZBkACgoACgoAAoKqqqpAAZCqqqqQAGQoAACgAGgKAACkAaoCgACpBqqAoACqmqSgKACoqpAoCgAqCoAKAoACqoACgKAAKoAAoCgAAoAAKAoAAAAACgKqqqqqqoCqqqqqqqAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Pay_bill.svg
+    phone: "AAAACgAAAAAAAoAAAAAAqqqqqAAAKqqqqgAACgAAAoAAAoqqqKAAAKKqqigAACigAooAAAooAKKCgAKKACigqACigAooCoAoqqqKAKgKKqqigAqCgAAAoACgoqiqKAAAKKoqiqqgCgAAAqqoAoqiqKAAAKKoqigAKCgAAAoAKgoAAAKAKgKAAACgKgCgAAAoKgAqqqqqCgAKqqqqgA==", // pebbleos/Pebble_25x25_During_phone_call.svg
+    podcast: "ACgAAAAAAAoAAAAAAAZAAAAAAAGQAAAAAACgAAAAAAAoAAAAAAAZAAAAAAAGQAAAAAAqqqqqqqoKqqqqqqqCgAAAAACgoAAAAAAoKAqoAqqKCgqqgKqigoqAqAAAoKKACgAAKCigAoAACgooAKAAAoKKgKgAAKCgqqgAACgoCqgAAAoKAAAAAAKCgAAAAACgqqqqqqqoKqqqqqqqAA==", // pebbleos/Pebble_25x25_Radio_show.svg
+    reminder: "AAAACqoAAAAAAqqCgAAAAKCioAAAACgqoAAAAAoKoAAAAAKqoAAAAACqqAAqqqqoKoAKqqqqCqgCgoKCgoqAoKCgoKCgKCgoKCgACgoKqqqAAoKCqqqgAKqqoAAoACqqqAAKAAqACqoGgACoAqqGgAAKgAACkAAAoAACkAAAKAAAoAAACgAAKAAAAoAACgAAAKqqqoAAACqqqqAAAA==", // pebbleos/Pebble_25x25_Generic_reminder.svg
+    settings: "AAAKqqAAAAACqqgAAAAAoAoAAqqqqAKqqqqqqgCqqoAAAoAoAAAAAKqqAAAAACqqgAAAAAAAAAAAqqoAAAAAKqqAAAAACgCgAAAAqoAqqqqqqqAKqqqqoCgCgAAAAAqqoAAAAAKqqAAAAAAAAAAKqqAAAAACqqgAAAAAoAqqqqqqqAKqqqqqqgCgAAAAAoAoAAAAAKqqAAAAACqqgA==", // pebbleos/Pebble_25x25_Settings.svg
+    shopping: "AAAAaAAAAAABqoAAAAACqaAAAAAApCgAAAAAKAoAAAAACgKAAACqqqqqqoAqqqqqqqAGgAAAAGQApAAAACgAGgAAAAoAApAAAAZAAGgAAAKAAAoAAACgAAZAAABkAAKAAABoAACgAAGqQABkAAKpoAAoAACkKQAKAAAABoAGQAAAAKQCqqqqqqoAqqqqqqqAAAAAAAAAAAAAAAAAAA==", // icons/25px_Shopping_bag.svg
+    sms: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACqqqqqqqAqqqqqqqoCoAAAAAKgKgAAAAAoAoAAAAAKAKCqqqqCgCgqqqqgoAoAAAAAKAKAAAAACgCgqqgAAoAoKqoAAKAKAAAAACgCgAAAAAoAqAAAAAqACqqqqqqAAKqqqqqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // icons/25px_SMS.svg
+    stocks: "AAAAAAAACgAAAAAAAoAAAAAAAKAAAAAAACgAAAAAAAoAAAAoAAKAAAAqigCgAAAqqqAoAAAqCqoKAoAqCoKigqgqAqCooqqqACqoKqCqAAKoCqAKAAAoAqAAAAAKAKAAAAACgCgAAAAAoAoAAAAAKAKAAAAACgCgAAAAAoAoAAAAAKAKAAAAACgCqqqqqqoAqqqqqqqAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Stocks_event.svg
+    tv: "AAAAAAoAAAAAAAqAAAAKAAqAAAACoAqAAAAAKgqAAAAAAqqAAAKqqqqqqqCqqqqqqqgoAAAAAAoKKqqqqqKCiqqqqqigooAAAAooKKAAAAKKCigAAACigooAAAAooKKAAAAKKCiqqqqqigoqqqqqooKAAAAAAKCgACqgACgoAAqoAAoKAAAAAAKCqqqqqqqgqqqqqqqoAAAAAAAAAA==", // pebbleos/Pebble_25x25_TV_show.svg
+    voicemail: "AABAUAAAAABkaAAAAAAZKQAAAAAKKQAAAAKCigEAAACoABaQAABqgCqQAAApqApAAAAKCoAAAAAGQKgAAAACgAqAAAAAoBqgAAAAZCqQAAAAKQqAAAAACoBpAKAAAKgGkGoAAAaQaSqgAABpBqoqAAAGkCpCoAAAaQKAKgAABpAABqAAAGkAGqgAAAKhqpAAAAAqqQAAAAACkAAAAA==", // icons/25px_Phone.svg
+    warning: "AAAAAAAAAAAAoAAAAAAAaQAAAAAAKoAAAAAAGqQAAAAACgoAAAAABkGQAAAAAoooAAAAAZKGQAAAAaCgpAAAAKQoGgAAAGgKApAAACkCgGgAABoAoApAAApAKAGgAAZAAAAZAAKAAoACgAGQAKAAZACgACgACgCkAAoAAaBoAAAAACkqqqqqqqqKqqqqqqqgAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Generic_warning.svg
+    weather: "AAAAAAKAAAAAAACgAAAACgAoAAAAAqAKAAAAACoAAAAAAAKKqgAAAAAKqqAAAAAKgCoAAKqCgAKAAKqooACgAKgKqAAoKqgAqqqqKqoACqqqqgKgAAACqgAoAAAAKoAAAAAACqAAAAAAAqgAAAAAAKqAAAAAAKiqqqqqqqgKqqqqqqgAAAAAAAAAKCgoAAAACgoKAAAAAoKCgAAAAA==", // pebbleos/Pebble_25x25_Generic_weather.svg
+    airmail: "AAAAAAAAAAAAAAAAAAAqqqoAAAAqqqqgAAAqAAAqAAAqAAACoAAqAAAAKgAqAAAAAqAKkAAAAagCqkAABqoApqkAGqaAKBqkapCgCgBqqkAoAoABqQAKAKAAAAACgCgAAAAAoAoAAAAAKAKgAAAAKgAaQAAAKgABpAAAKgAAGkAAKgAAAKqqqgAAAAqqqgAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Airmail_25px.svg
+    amazon: "AACqqgAAAACqqqAAAACoACoAAACoAAKgAAAqqoAoAAAKqqgKAAAAAAqCgAAAAACgoAAAAqqoKAAAAqqqCgAAAqAAAoAAAqAAAKAAAKAqqCgAACgqqgoAAAoKAoKAAAKCgKCoAACgqqgKgAAoCqgAqAAKgAAoKgKAqAAqqgqoCqqqqgqKgKqqCgqAqAAAAAqACqqqqqqAAKqqqqqAAA==", // pebbleos/Pebble_25x25_Amazon.svg
+    appleShortcuts: "AAAKqAAAAAAKqoAAAAAKgKgAAAAKgAqAAAAKgACoAAAKgAAKgAAKgAAAqAAKgCqgCoACgCqqAKAAoCoCoCgAKgoAKioAAqAAAqoAACoAACoAACqgACqgACoqACoqAAoCoCoCgAKAKqoAoACoAqoAqAAKgAAAqAAAqAAAqAAACoAAqAAAAKgAqAAAAAqAqAAAAACqqAAAAAAKqAAAAA==", // brand-logos/Apple_Shortcuts_25px.svg
+    bbcNews: "qqqqqqqqoAAAAAAAKCqgqoCqCgqqKqiqooKCigooKKCqoqqKACgqqKqigAoKCigooKKCqoqqKqigqoKqAqgoAAAAAAAKAAAKqqACgAACqqgAoAAAoAoAKACqqAKACgAqqgCgAoAKAoAoAKACgKqqACgAoCqqgAoAKqoKAAKACqqCgACgAACqoAAoAAAqqAAKAAAAAAACqqqqqqqqgA==", // brand-logos/BBC_News_25px.svg
+    beeper: "AAqqqqAAAAqqqqoAAAqAAAKgAAqAAAAqAAqAAAACoAKAAAAAKACgAAAACgAoAAAAAoAKAAAAAKACoAAAAKgAKgAAAKgAAqAAAKgAAKqqoKgAACqqqKoAAAoAGaqgAAKACqgqAACgAqgCoAAoAagAKAAKAKgACgACgCgAAoAAoAAAAqAAKAAAAqAACgAAAqAAAqqqqqAAAKqqqqAAAA==", // brand-logos/Beeper_25px.svg
+    bluesky: "AAAAAAAAAGgAAAApAqqAAAAqqKWoAAAqWigKgAAqAooAqAAqAKKACoAqACigAKgqAAooAAqqAAKKAACqAACigAAKAAAopAAAAAAaGgAAAAAKQpAAAAAGgGqoAAKqkAqqAACqoAKpAAAGqACkAAAAGgAoAAAAAoAKAAKAAKACgAGkACgAqACqACoACoBqkCoAAKqpaqoAAAqqCqoAAA==", // brand-logos/Bluesky_25px.svg
+    discord: "AAAAAAAAAAAAAAAAAAAAAAAAAABoAACkAAKqqqqqoAClqqqpaABkAAAABkAoAAAAAKAKAAAAACgGQAAAAAZCgAAAAACgoCqgKqAoZAqoCqgGaAKKAooAqgCqgKqAKoAqoCqgCqAAAAAAAqkAAAAAAaqkCqqoBqhqmqqqmqQBqoAAqpAABoAACkAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Discord_25px.svg
+    duolingo: "AAAAAAAAAAAAAAAAAAoAAAAoAKagAAAqaCqqAAAqqhqmoAAqappoKgAqCmqAAqAqAAUKqCgKCqgKqoAACqqKgKgACoCqgAoAAoAKoKKAAKKCqCigACigqgooAAooKoKKAAKKCqCiiqiigqoCqqqqAqKqqoCqqqAqoqqqKqAAAKqqgAAAAAoCgAAAAAKqoAAAAAAqoAAAAAAAAAAAAA==", // brand-logos/Duolingo_25px.svg
+    ebay: "AAAqqgAAAAAqqqAAAAAqACoAAAAqAAKgAAAKAAAoAAACgAAKAAKqqqqqqqCqqqqqqqgoAKACgAoKACgAoAKCgAoAKACgoAKACgAoKACgAoAKCgAoAKACgoAKACgAoKACgAoAKCgAoAKACgoAKACgAoKACgAoAKCgAoAKACgoAKACgAoKgCgAoAqAqAoAKAqACqqqqqqAAKqqqqqAAA==", // brand-logos/eBay_25px.svg
+    element: "AACqqoAAAAAqqqgAAAAKAAqAAAACgACoAAAAqqgKAACqqqqCgACqqqCgoACoACgoKACoAAoKCqqoCqqCgqqqCqqgqqgqgoAAKqoKoKAAAAKCqCqqAACgqgqqgqqoKqqgoKqoCqqoKCgACoAKCgoACoACgoKqqoAAoKqqqoAAKAqqgAAACoAAoAAAAKgAKAAAAAqqqgAAAACqqoAAAA==", // brand-logos/Element_25px.svg
+    facebook: "AAAAAAAAAAAAAAAAAAAAAAAAAAqqqqqqgAKqqqqqoACgAAAAKAAoAAAACgAKAAAKgoACgAAKoKAAoAAKgCgAKAACgAoACgAAoAKAAoACqqCgAKAAqqgoACgAAoAKAAoAAKACgAKAACgAoACgAAoAKAAoAAKACgAKAACgAoACqqqqqqAAqqqqqqgAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Facebook_notification.svg
+    facetime: "AAAoAAAAAAAKAAAAAoACgAKAAKgAoAKgAAqAKAKgAACoCgKgAAAKgoKgAAAAoACgAAAAAAAAAAAAAAAAAAAAKqqqoACgKqqqqgCoKgAAAqCqKgCqgCqqigCqqAKoooCoCoCoKKAoAKAoCigKACgKAooCgAoCgKKAqAqAqCigCqqAKooqAKqAKqqCoAAAKgqgKqqqqgCoAqqqqgAKAA==", // pebbleos/Pebble_25x25_Facetime_incoming.svg
+    gmail: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKqqqqqqqiqqqqqqqooAqAAqAKKACoAqACigAKgqAAooKAqqAoKKCoCqAqCigqgKAqgooKqAAqoKKCioAqKCigoKgqCgooKCqqgoKKCiqqqKCigqoKCqgooKoAAKoKKCoAAAqCiqqqqqqqoqqqqqqqqAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Gmail_notification.svg
+    googleChat: "AAAAAAAAAAAAAAAAAKqqqqoAACqqqqqgAAoAAAAqAAKAAAACoACgAAAAKgAoCqqqgqAKAqqqoCgCgKAAKAoAoCgACgKAKAoAAoCgCgKAAKAoAoCqqqgKAKAqqqoCgCgKgAAAoAoCgAAAKAKAoAAACgCqqAqqqoAqqgqqqqAAAoqAAAAAAKqAAAAAACqAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Google_Chat_25px.svg
+    googleMaps: "AAAAAKqgAAAAAKqqAKqqqqgCoKqqqqgAKqgAACgAAqgKoAoAAKoKqAKAACqKgACgAAqigqgqAAqooKoCoAqKKgqAKgqCgqqAKoKgoCqAKmWoKAAAKgqqCgAAKgKqgoAAKgBpoKAAKqAKKCgAKioCigoAKgKgAoKAKgAqAKCgKgACoCgoKgAAKgoKqgAAAqqAqqqqqqqACqqqqqqAAA==", // pebbleos/Pebble_25x25_Google_Maps.svg
+    googlePhotos: "AAAAoAAAAAAAKgAAAAAACqAAAAAAAqoAAAAAAKKgAAAAqqgqAAAAqqoCoAAAqAKAKAAAqACgCgAAqACqAoAAqACqoKAAqqqoKqqqKqqqCqqqgAKCqoAKgACgKoAKgAAoAoAKgAAKAKAKgAACoCqqgAAAKgqqgAAAAqKAAAAAACqgAAAAAAKoAAAAAAAqAAAAAAACgAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Google_Photos.svg
+    googleTasks: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAqqqAqAAAqqqoqAAAqAAKqAAAqAAAqAAAqAAAqoAAKAAAqKAACgAAqCgAAooAqAoAAKKgqAKAACgqqACgAAoCqAAoAAKAKAAKAACoAAAKgAAKgAAKgAAAqAAKgAAACqqqgAAAAKqqgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Google_Tasks_25px.svg
+    homeAssistant: "AAAAAAAAAAAAKAAAAAAAKoAAAAAAKqgAAAAAKgqAAAAAKgCoAAAAKgAKgAAAKgAAqAAAKgqqCoAAKgKqgKgAKgCgoAqAKgAoKACoKgAKqgAKigACqoAAooAACgqqKKAAAoKqiiiqoKCgoooqqCgoKKKKCgoKqiiigoKKqoooqqCqgAKKKqoqgACigAKqgAAoqqqqqqqqKqqqqqqqgA==", // brand-logos/Home_Assistant_25px.svg
+    instagram: "AAAAAAAAAAAAAAAAAKqqqqqqgCqqqqqqoAoAAAAAKAKAAAAqqgCgAAAKqoAoAKqoAKAKAKqqgCgCgKgAqAoAqqgACqqAKqgAAKqgCgoAACgoAoKAAAoKAKCgAAKCgCgoAACgoAoKgACoKAKAqACoCgCgCqqoAoAoAKqoAKAKAAAAACgCqqqqqqoAqqqqqqqAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Instagram.svg
+    iosPhotos: "AAAKqAAAAAAKqoAAAAqqgKqoAAqqgAqqgAqBoAKQqAKAKACgCgCgBkBkAoApAKAoAaAKpBkZBqgKqpaKWqqKgGqqqkCqgAGqqQAKoAAKqAACqAAaqpAAqoBqqqpAqKqpaKWqqAqkGRkGqAKQCgKAGgCgBkBkAoAoAoAKAKAKgaACkKgAqqgAqqgACqqAqqgAAACqqAAAAAAKqAAAAA==", // pebbleos/Pebble_25x25_iOS_Photos.svg
+    kakaoTalk: "AAAAAAAAAAAAAAAAAAKqqqqAAAKqqqqoAAKgAAAKgAKgAAAAqAKgAAAACoCgCqqqAKAoAqqqgCgKAACgAAoCgAAoAAKAoAAKAACgKAACgAAoCgAAoAAKAoAAKAACgKAACgAAoCoAAAAAqAKgAAAAqAAqAAAAqAACgKqqqAAAoaqqqAAAKaQAAAAACqQAAAAAAqQAAAAAAKAAAAAAAA==", // pebbleos/Pebble_25x25_KakaoTalk.svg
+    kik: "AoAAAAAAAqgAAAAAAqqAAAAAAKCgAAAAACgoAAAAAAoKAKqAAAKCgKqgAACgoKgoAAAoKKgKAAAKCqgKgCgCgqgKgGqQoKgKgKlqKCgKgCgCigAKgAoAooAKgAKAKKACoACpaigAKgAGqQoKAqAAKAKCoCoAAACgqgKgAAAoKqAqAAAKCioCgAACqoKgoAAAKoAqqAAAAoACqgAAAA==", // pebbleos/Pebble_25x25_Kik.svg
+    line: "AKqqqqqAAKqqqqqoAKgAAAAKgKgAAAAAqKgAAAAACqgAAAAAAKoKAoqoqiqCgKKqKoqgoCiiigKoKAoooqiqCgKKKKoqgoCiiigKoKooooqiqCqKKKKoqoAAAAAAKKgAAAAAKgqAAAAAKgCoAAAAKgAKqqqAKgAAqqqgKgAAAAAZKgAAAAAGagAAAAABqgAAAAAAKgAAAAAACgAAAA==", // pebbleos/Pebble_25x25_Line.svg
+    linkedIn: "AAAAAAAAAAAAAAAAAKqqqqqqgCqqqqqqoAoAAAAAKAKAAAAACgCgKAAAAoAoCgAAAKAKAAAAACgCgKAAAAoAoCgqqAKAKAoKqoCgCgKCgKAoAoCgoCgKAKAoKAoCgCgKCgKAoAoCgoCgKAKAoKAoCgCgAAAAAoAoAAAAAKAKAAAAACgCqqqqqqoAqqqqqqqAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_LinkedIn.svg
+    messenger: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAABqAACgAACqAABqQAGqQAApqAKqgAAZCpamkAAaAGqRoAAKQAKAoAAGgAAApAACgKAAaAACkapAKQABpqWoGQAAqqAKmgAAapAAakAAKoAAAoAAKkAAAAAACgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Facebook_messenger_notification.svg
+    omniFocus: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAKqAAAAAAKioAAAAAKgKAAAAAKgKgAAAAKgKgACoAKgKgACqgKgKgACoqKgKgAAoCqgKgAAKgKgKgAAAqAQKgAAACoAKgAAAAKgKgAAAAAqKgAAAAACqgAAAAAAKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/OmniFocus_25px.svg
+    outlook: "AAAAAAAAAAAAFAAAAAAAapAAAAABqqpAAAAGqQapAAAapAAapABqkAAAapCqQAAAAaopAAAAAAaKAAAAAACikAAAAABqqqqoAAGqqqqqAAaqqAACgBqkqiqooGqQKoqqKqpACqKCiqkAAqigopqkAKoqqKBqgCqKqigBoAqgAAoAKAKqqqqAKgKqqqqgKgKgCqqqqqqgAKqqqqqgAA==", // brand-logos/Outlook_25px.svg
+    reddit: "AAAAAAAAAAAAAAAAAAAAAAqgAAAAAAqqAAAAAAKCgAAAAACgoAAAAAKqqAAAAACmqAAAAABkAAAAAAAoAAAAqkaqpGqAqqqqqqqoqBpAAGkKqAAAAAAAqgAKACgAKqECgAoBKiqQoAKBqgKgAAAAKgAoAqqgCgAKQKqoBoACqQqoGqAAGqQAapAAAGqqqkAAAAGqqQAAAAAAAAAAAA==", // brand-logos/Reddit_25px.svg
+    signal: "AAqqCqgAAAqqgqqAAAKAAACoAAACqqoKAAoCqqqgAAqCoAAqAoqCoAACoKqCoAAAKgqioAAAAqKooAAAACigKAAAAAooCgAAAAKKooAAAACgKKAAAAAoCigAAAAKKooAAAACiqKAAAACoqigAAACoKBkAAACoKgoAAACoKgKBqqqoCgGqqqqoAACqkAAAKAApAqoKqgAAAKqCqgAAA==", // brand-logos/Signal_25px.svg
+    simplex: "AAAAAAAAAAAoAoAAAAAqgqgAAAAqqqqAAAAqCqCoAAAKgKAqAAAoqAAqKAAqipQqKoAqqqpKqqgqCqGQqgqKgKAoCgKgqAAqgAKgCoAqqAKgAqAKqgCoAqAAqgAKgqAoCgKAqKgqhkKoKgqqqpKqqgCqKlCoqgAKKgAKigAAKgKAqAAACoKoKgAAAKqqqgAAAAqgqgAAAACgCgAAAA==", // brand-logos/SimpleX_25px.svg
+    slack: "AAKoCqgAAAKqiqqAAAKgooCgAACgKKAoAAAoCigKAAqqqooCqgqqqqKAqqKAACigKCqgAAooCgKoAAKKAoCqqqqiqqqoqqqgKqqoAAAAAAAACqqqAqqqiqqqoqqqqoCgKKAACqAoCigAAqoKAooAAKKqgKKqqqgqoCiqqqgAKAooCgAACgKKAoAAAoCigqAAAKqoqqAAAAqoCqAAAA==", // brand-logos/Slack_25px.svg
+    snapchat: "AACqqgAAAACqqqAAAACoACoAAACoAAKgAAAoKCgoAAAKCgoKAAKqgoKCqoCqoKCgqqAoACgoACgKQAAAABoCqQAAAGqAGqAAAKpAAGgAACkAAAoAAAoAAAqAAAKgAAqAAAAqAAqAAAACoAqAAAAAKgqAAAAAAqKAAAAAACikAAAAABoqlAAAAWqAapAABqkAAWqqqpQAAAGqqkAAAA==", // pebbleos/Pebble_25x25_Snapchat.svg
+    steam: "AAAAAAAAAAAAAAAAAAAAACqqAAAAACqqoAAAACoAKgAAACoqoqAAAAoqqigAAAKKAooAAACigKKAAAAooCigAAAaKqooAAAKAqoqAAKqQAAqKQKqgCqqCqqgAGqqABqpAKkAAAAqqCgAAAAKGgoAAAACgAKAAAAAqAKgAAAACqqgAAAAAKqgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Steam_25px.svg
+    substack: "AAAAAAAAAAAAAAAAACqqqqqqAAqqqqqqgAKAAAAAoACgAAAAKAAoAAAACgAKqqqqqoACqqqqqqAAoAAAACgAKAAAAAoACqqqqqqAAqqqqqqgAKAAAAAoACgAAAAKAAoAAAACgAKAAAAAoACgAAAAKAAoAGpACgAKAaqpAoAChqkapKAAqqQAaqgAKpAAAaoACkAAAAaAAAAAAAAAAA==", // brand-logos/Substack_25px.svg
+    swarm: "AAAAAKQAAAAAAKqAACkAAKmgACqpACgoACpaqAoKACoAGkKGgApAAaCmkAGgACkqoAApAAaKkAAGqqqgAAAAqqpABqkAAAAAaqqkAAACqqBqgAABpCgBoAAAqQoAKAAAakKACgAAKpBkAoAAGmgKAKAACkoCoCgABoKQKioAApApAqoAAKpGgGoAAAaqqqoAAAAaqqQAAAAAAAAAAA==", // brand-logos/Swarm_25px.svg
+    tapo: "AAABkAAAAAACqgAAAAACoqAAAAACoCoAAAACoCqgAAACoCoqAAACoAoCoAACoAKAKgACoACgAqACoAAoACoCoAAqAAKhoAAqoAApoAAqKgACqAAqAqAAqgAqACoAKoAKAAKACqACgACgAqgAoAAoAKoAKAAKACqACgACgAqgAoAAoAKoAKAAKACqACgACgAqqqoAAqqqqqqAAKqqgA==", // brand-logos/Tapo_25px.svg
+    teams: "AAKoAAAAAAKqgAAAAAKgqAAAAACgCgAAAAAoAoAqgAAKgqAqqAAAqqAKCgAACqACgoACqqqgqqACqqqqCqACoAACqqoCqqqoKqqgqqqqCgAqKAACgoACiiqooKAAooqqKCgAKKAoCgoACigKAoKAAooCgKCgAKKAoCgoACigAAoKAAoqqqqCoAKKqqqgKgKgCqqqqqqgAKqqqqqgAA==", // brand-logos/Teams_25px.svg
+    telegram: "AAAAAAAAAAAAAAAAAAAAAAAAaAAAAAABqgAAAAAWqkAAAABqkpAAAAGqQKAAAAapAGQAAGqQABkAAapAAAoABqkAGgKAWpQBaoGQqkAGqoCgKqRappAoAGqqUaAZAABpAKAGQAAGQKQCgAABkGqRoAAAKCmqpAAACikGqAAAAaoAGgAAAGoAAAAAAApAAAAAAAKAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Telegram_app.svg
+    threads: "AAKqqqgAAAKqqqqAAAKgAACoAAKgAAAKgAKgKqqAqAKgKqqoCoKgKgAKgqCgCoAAoqAoAKqoKqAKAKqqCqACgKgAACoAoKgAAAKgKCgqqAAoCgoKqgoKAoKCgoKCgKCgqqCgoCgoKqgoKAoKgAAqCgKAqAAqAoCoCqqqAqAKgKqqAqAAqAAAAqAACoAAAqAAAKqqqqAAAAqqqqAAAA==", // brand-logos/Threads_25px.svg
+    tiktok: "AAAAAAAAAAAAKqgAAAAACqpAAAAAAoGgAAAAAKAqAAAAACgCpQAAAAoAKoAAAAKAAKAACqigoCgACqooKkoACoKKCqqACoCigpqgCoGooKAAAoGqKCgAAKCkCgoAACgoAoKAAAoKAKCgAAKCkGgoAACgaqkKAAAqBqkKgAACoAAKgAAAKgAKgAAAAqqqgAAAACqqgAAAAAAAAAAAAA==", // brand-logos/TikTok_25px.svg
+    twitch: "AAqqqqqqAAqqqqqqgAqgAAAAoAqoAAAAKAqKAAAACgKCgCgKAoCgoAoCgKAoKAKAoCgKCgCgKAoCgoAoCgKAoKAKAoCgKCgAAAAoCgoAAAAqAoKAAAAqAKCgAAAqACgqqqqqAAoKqqqqAAKAAqAqAACgAKAqAAAqqgqqAAAKqoqqAAAAAKqAAAAAACqAAAAAAAqAAAAAAAKAAAAAAA==", // brand-logos/Twitch_25px.svg
+    twitter: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWgAKQAACqqFqqkAApSqqKqpAZAKaRpaqWQAGgKQGqgACkApABoAAoAGgAAAAKAAaAAAACgACkAAAAoAAaAAAAKAABoAAAGgABqAAAGgACpAAAGkAGoAAACkAKoAAAWkACqpQWqoAABaqqpQAAAAFpQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_Twitter_notification.svg
+    unifiProtect: "AAAAAAAAAAAaqkAAAAAqqqgAAAAqQBqAAAAaCqCkAAAKSqoaAAACgoKCgAAAoKCgoAAAKCqoKAAACgKoCgAAAoAAAoAAAKAAAKAAACgCgCgAAAoAoAoAAAKAKAKAAACgAACgAAAoAAAoAAAKAAAKAAACgAACgAAAoAAAoAAAKAAAKAAACoAAKgAAAKqqqgAAAAqqqgAAAAAAAAAAAA==", // brand-logos/Unifi_Protect_25px.svg
+    viber: "AAAAAAAAAAACqqgAAAAAqqqAAAAAAACoAAKAAAAKgAKoAKqAqAKqgCqoCoKgqAAKgKigCoAAqAooAKgoCoKKACoKgKCigCoAqCgooCoACgoKKAqAAAKCigCoAAAAoqAKgCgAACoAqCqAAAKgCqqoAAAqAKoKgAACoAoAqAAAKgAACoAAAqAAAqAAACoAAqAAAAKqqqAAAAAqqqAAAA==", // pebbleos/Pebble_25x25_Viber.svg
+    waze: "AAAAAAAAAAACqqoAAAACqqqgAAACoAAqAAACoAACoAACoAAAKgACoAFBQqAAoACgoCgAKAAoKAoACgAKCgKAAoABQUCgAKAAAAAoqqgCgCgKKqoAqqoCgqAACqoAoCoAAAAAqAKgAAAAqAAqqgAAqAACqqAAqAAAoCqqqAAAKAqqqgAACgKKAoAAAqqiqqAAACqgKqAAAAAAAAAAAA==", // brand-logos/Waze_25px.svg
+    weChat: "AAAAAAAAACqqqAAAACqqqoAAACoAAKgAACoAAAqAACoAAACoAAoKoKoKAAKCqCqCgACgAAAAoAAoAAAKqqgKAAAKqqqCgAAKgACoqAAKgAAKioACgAAAoKAAoqiqKCqqqKoqigqqqgAAAoKgAoAAAKCgAKgAAKgAAAqAACgAAACqqqoAAAAKqqqAAAAAAAKgAAAAAAAoAAAAAAAAAA==", // pebbleos/Pebble_25x25_WeChat.svg
+    whatsApp: "AAAAAAAAAAAAAAAAAAAKqqoAAAAKqqqgAAAKgAAqAAAKgAACoAAKigAAKgAKiqAAAqAKiqoAACoCgoKgAAKAoKCoAACgKCioAAAoCgoqAAAKAoKCoKACgKCoKqoAoCgKgqqgKAoAqCgqCgKgCoAKioBoAKqqioAZAAqqioAKAAAACoAGlqAACoACqqqqqoAAqVKqqoAAAAAAAAAAAA==", // pebbleos/Pebble_25x25_WhatsApp_notification.svg
+    whatsAppBusiness: "AAAAAKqgAAAAACqoAAAqqqoKAAAqqqqCqgAqACqgqoAqAAoAAKAqKAKAACgqKoCqgqoqKqgqoKqKCgqAKCoCgoKgCqqAoKKgAqqgKCioAAAoCgoKgoAKAoKgqqgCgKAqCqqAoCgCoKCoKAqAKgAqKgGgAqqqKgBkACqqKgAoAAAAKgAaWoAAKgAKqqqqqgACpUqqqgAAAAAAAAAAAA==", // brand-logos/WhatsApp_Business_25px.svg
+    yahooMail: "CqqqqqqgAqqqqqqoAKAAAAAKACgqoAACgAoKqKqAoAKAKiqgKACgAqqACgAoACqAAoAKAAKAAKACgAqqACgAoAKqgAoCqAAAAAKoqgACgACqKoACqAAqiqgCqoAqooqCoKgqKKCqoAqqCigKoACqAooCoAAKgKKCoAAAqCiioAAACooqoAAAAKqKqqqqqqqiqqqqqqqoAAAAAAAAAA==", // pebbleos/Pebble_25x25_Yahoo_mail.svg
+    youtube: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKqqqqqoAKqqqqqqgKgAAAAAqCgAAAAACgoACkAAAoKAAqkAAKCgAKqkACgoAChqgAoKAAoBoAKCgAKGqACgoACqpAAoKAAqkAAKCgAKQAACgoAAAAAAoKgAAAAAqAqqqqqqqACqqqqqqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Youtube_25px.svg
+    zoom: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKqqqqoABqqqqqqgGqoAAAAqaqqAAAACqkqgAAAAKQKoAAAAAACqAAAAAAAqgAAAAAAKoAAAAAACqAAAAAAAqgAAAAAAKoAAAAAACqgAAAApAoqAAAAKpKCoAAACqqgKqqqqoaoAqqqqqAaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==", // brand-logos/Zoom_25px.svg
+};
+
+} },
+"app/graphics/pebble-icons.ts": { imports: {"./image":"app/graphics/image.ts","../util/base64":"app/util/base64.ts","./pebble-icons-data":"app/graphics/pebble-icons-data.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.pebbleIcon = exports.PEBBLE_ICON_SIZE = void 0;
+const image_1 = require("./image");
+const base64_1 = require("../util/base64");
+const pebble_icons_data_1 = require("./pebble-icons-data");
+Object.defineProperty(exports, "PEBBLE_ICON_SIZE", { enumerable: true, get: function () { return pebble_icons_data_1.PEBBLE_ICON_SIZE; } });
+// 2-bit codes in pebble-icons-data.ts -> coverage.
+const LEVELS = [0, 128, 255, 255];
+const cache = new Map();
+/**
+ * One of the bundled Pebble notification icons (see pebble-icons-data.ts and
+ * scripts/generate-pebble-icons.cjs), as a PEBBLE_ICON_SIZE square coverage
+ * bitmap. Decoded once and shared: clone it before drawing on it.
+ */
+function pebbleIcon(name) {
+    let icon = cache.get(name);
+    if (!icon) {
+        const bytes = (0, base64_1.decodeBase64)(pebble_icons_data_1.PEBBLE_ICON_DATA[name]);
+        icon = new image_1.GrayImage(pebble_icons_data_1.PEBBLE_ICON_SIZE, pebble_icons_data_1.PEBBLE_ICON_SIZE, 0);
+        for (let i = 0; i < icon.pixels.length; i++) {
+            icon.pixels[i] = LEVELS[(bytes[i >> 2] >> (6 - 2 * (i & 3))) & 3];
+        }
+        cache.set(name, icon);
+    }
+    return icon;
+}
+exports.pebbleIcon = pebbleIcon;
+
+} },
 "app/graphics/plane.ts": { imports: {"./image":"app/graphics/image.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -79816,95 +79776,62 @@ function postBinary(url, body, headers, timeoutMs) {
 exports.postBinary = postBinary;
 
 } },
-"app/native/calendar-permissions.ts": { imports: {"../g2/android-permissions":"app/g2/android-permissions.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/native/calendar-permissions.ts": { imports: {"../world":"sdk/simulator/faceclaw/world.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.hasCalendarPermission = exports.ensureCalendarPermission = void 0;
-var android_permissions_1 = require("../g2/android-permissions");
-Object.defineProperty(exports, "ensureCalendarPermission", { enumerable: true, get: function () { return android_permissions_1.ensureCalendarPermission; } });
-Object.defineProperty(exports, "hasCalendarPermission", { enumerable: true, get: function () { return android_permissions_1.hasCalendarPermission; } });
+exports.ensureCalendarPermission = exports.hasCalendarPermission = void 0;
+/**
+ * Browser twin of app/native/calendar-permissions.ts for the simulator: the
+ * wearer's answer is the switch in the page's Phone data tab (world.ts).
+ * Keep the exports in step with the phone file.
+ */
+const world_1 = require("../world");
+function hasCalendarPermission() {
+    return world_1.simWorld.calendarAllowed();
+}
+exports.hasCalendarPermission = hasCalendarPermission;
+async function ensureCalendarPermission() {
+    return world_1.simWorld.calendarAllowed();
+}
+exports.ensureCalendarPermission = ensureCalendarPermission;
 
 } },
-"app/native/calendar.ts": { imports: {"@nativescript/core":"@nativescript/core","../g2/android-permissions":"app/g2/android-permissions.ts","./frame-timings":"app/native/frame-timings.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/native/calendar.ts": { imports: {"../../../../app/native/calendar-permissions":"app/native/calendar-permissions.ts","../world":"sdk/simulator/faceclaw/world.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.invalidateCalendarCache = exports.readUpcomingEventsAsync = exports.readUpcomingEvents = exports.getCalendarReadState = exports.onCalendarChanged = void 0;
-const core_1 = require("@nativescript/core");
-const android_permissions_1 = require("../g2/android-permissions");
-const frame_timings_1 = require("./frame-timings");
-/**
- * Reads upcoming calendar events through the Android Calendar provider
- * (FaceclawCalendarProvider). Results are cached briefly so repeated paints of
- * the Calendar app don't re-run the content-provider query every frame.
- */
-// Android reads synchronously; iOS notifies subscribers after background reads.
-function onCalendarChanged(_listener) { return () => { }; }
+const calendar_permissions_1 = require("../../../../app/native/calendar-permissions");
+const world_1 = require("../world");
+// Keep in sync with the same defaults in the phone file.
+const DEFAULT_MAX_EVENTS = 50;
+const DEFAULT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const listeners = new Set();
+world_1.simPhoneDataChanged.calendar = () => { for (const listener of Array.from(listeners))
+    listener(); };
+function onCalendarChanged(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
 exports.onCalendarChanged = onCalendarChanged;
 function getCalendarReadState() { return "ready"; }
 exports.getCalendarReadState = getCalendarReadState;
-const DEFAULT_MAX_EVENTS = 50;
-const DEFAULT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-const CACHE_MS = 30000;
-let cache = null;
-/**
- * Upcoming events from now through the given window, ordered by start time.
- * Returns [] when calendar permission is absent. Cached for CACHE_MS; pass
- * forceRefresh to bypass the cache (e.g. right after the permission grant).
- */
-function readUpcomingEvents(maxEvents = DEFAULT_MAX_EVENTS, windowMs = DEFAULT_WINDOW_MS, forceRefresh = false) {
-    if (!global.isAndroid || !(0, android_permissions_1.hasCalendarPermission)())
+function readUpcomingEvents(maxEvents = DEFAULT_MAX_EVENTS, windowMs = DEFAULT_WINDOW_MS, _forceRefresh = false) {
+    if (!(0, calendar_permissions_1.hasCalendarPermission)())
         return [];
-    const now = Date.now();
-    if (!forceRefresh &&
-        cache &&
-        cache.maxEvents === maxEvents &&
-        cache.windowMs === windowMs &&
-        now - cache.atMs < CACHE_MS) {
-        return cache.events;
-    }
-    const context = core_1.Utils.android.getApplicationContext();
-    if (!context)
-        return [];
-    try {
-        const json = (0, frame_timings_1.spanCurrent)("fetch-calendar-events", () => String(com.faceclaw.app.FaceclawCalendarProvider.getUpcomingEventsJson(context, Math.max(0, Math.round(maxEvents)), Math.max(0, Math.round(windowMs)))));
-        const parsed = JSON.parse(json);
-        const events = Array.isArray(parsed)
-            ? parsed.map(normalizeEvent).filter((event) => Boolean(event))
-            : [];
-        cache = { events, atMs: now, maxEvents, windowMs };
-        return events;
-    }
-    catch {
-        return [];
-    }
+    const nowMs = Date.now();
+    return world_1.simWorld.calendarEvents()
+        .filter((event) => event.endMs > nowMs && event.startMs < nowMs + windowMs)
+        .sort((a, b) => a.startMs - b.startMs)
+        .slice(0, maxEvents);
 }
 exports.readUpcomingEvents = readUpcomingEvents;
-/** Awaitable API shared with the iOS background reader. */
 async function readUpcomingEventsAsync(maxEvents = DEFAULT_MAX_EVENTS, windowMs = DEFAULT_WINDOW_MS) {
     return readUpcomingEvents(maxEvents, windowMs);
 }
 exports.readUpcomingEventsAsync = readUpcomingEventsAsync;
-/** Drop the cached events so the next read re-queries the provider. */
-function invalidateCalendarCache() {
-    cache = null;
-}
+/** Nothing is cached here. */
+function invalidateCalendarCache() { }
 exports.invalidateCalendarCache = invalidateCalendarCache;
-function normalizeEvent(value) {
-    if (!value || typeof value !== "object")
-        return null;
-    const startMs = Number(value.startMs);
-    if (!Number.isFinite(startMs))
-        return null;
-    return {
-        id: Number(value.id) || 0,
-        title: String(value.title ?? ""),
-        startMs,
-        endMs: Number(value.endMs) || startMs,
-        allDay: Boolean(value.allDay),
-        location: String(value.location ?? ""),
-        calendarName: String(value.calendarName ?? ""),
-    };
-}
 
 } },
 "app/native/cloud-stt.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -82507,420 +82434,73 @@ exports.AndroidMediaBrowserBridge = AndroidMediaBrowserBridge;
 exports.mediaBrowserBridge = new AndroidMediaBrowserBridge(new FaceclawMediaBrowserBridge(), () => (0, spotify_1.spotifyService)()?.library ?? null);
 
 } },
-"app/native/media-controller.ts": { imports: {"@nativescript/core":"@nativescript/core","./image-files":"app/native/image-files.ts","./media-apps":"app/native/media-apps.ts","./settings-store":"app/native/settings-store.ts","./notification-access":"app/native/notification-access.ts","./media-types":"app/native/media-types.ts","./spotify":"app/native/spotify.ts","./spotify-player":"app/native/spotify-player.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/native/media-controller.ts": { imports: {"../../../../app/native/media-types":"app/native/media-types.ts","../world":"sdk/simulator/faceclaw/world.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.mediaControllerBridge = exports.withSpotifyExtras = exports.AndroidMediaControllerBridge = exports.chooseAndroidMediaSource = exports.FaceclawMediaControllerBridge = void 0;
-const core_1 = require("@nativescript/core");
-const image_files_1 = require("./image-files");
-const media_apps_1 = require("./media-apps");
-const settings_store_1 = require("./settings-store");
-const notification_access_1 = require("./notification-access");
-const media_types_1 = require("./media-types");
-const spotify_1 = require("./spotify");
-const spotify_player_1 = require("./spotify-player");
-/** Android media sessions (any player that publishes one), through FaceclawMediaController. */
-class FaceclawMediaControllerBridge {
+exports.mediaControllerBridge = void 0;
+const media_types_1 = require("../../../../app/native/media-types");
+const world_1 = require("../world");
+/** The package name the tab's player goes by. */
+const SIM_PLAYER_PACKAGE = "simulator.player";
+const NO_PLAYER_STATUS = "No media player is open on the phone.";
+/** The phone's media volume when the page loads, 0 to 100. */
+const START_VOLUME_PERCENT = 50;
+const NORMAL_SPEED = 1;
+const PAUSED_SPEED = 0;
+class SimMediaControllerBridge {
     constructor() {
-        this.accessPrompt = "Notification access is required to control Android media sessions. Tap to open settings.";
-        this.accessLabel = "Notification access needed";
-        this.accessAction = "open settings";
-        this.skipRebuildsQueue = true;
-        this.stateListeners = new Set();
-        this.controller = null;
-        this.listenerProxy = null;
-        this.state = { ...media_types_1.DEFAULT_MEDIA_STATE };
-        this.stateUpdatedAtMs = Date.now();
-        this.started = false;
-    }
-    onStateChange(listener) {
-        this.stateListeners.add(listener);
-        listener(this.snapshot());
-        return () => this.stateListeners.delete(listener);
-    }
-    snapshot() {
-        return (0, media_types_1.interpolateMediaState)(this.state, this.stateUpdatedAtMs, Date.now());
-    }
-    async start() {
-        if (this.started || !global.isAndroid)
-            return;
-        this.ensureController();
-        this.started = true;
-        this.controller?.start();
-    }
-    async stop() {
-        if (!this.started || !global.isAndroid)
-            return;
-        this.started = false;
-        this.controller?.stop();
-    }
-    async playPause() {
-        this.ensureController();
-        this.controller?.playPause();
-    }
-    async skipNext() {
-        this.ensureController();
-        this.controller?.skipNext();
-    }
-    async skipPrevious() {
-        this.ensureController();
-        this.controller?.skipPrevious();
-    }
-    hasAccess() {
-        return (0, notification_access_1.isNotificationListenerEnabled)();
-    }
-    /** Opens the notification-access settings screen; the grant is only visible once the app resumes. */
-    async requestAccess() {
-        this.ensureController();
-        this.controller?.openNotificationAccessSettings();
-        return false;
-    }
-    /** Jump playback to a queue item (see getQueue). */
-    async skipToQueueItem(id) {
-        this.ensureController();
-        this.controller?.skipToQueueItem(id);
-    }
-    /** Current Android music-stream volume normalized to 0..100. */
-    getMediaVolumePercent() {
-        if (!global.isAndroid)
-            return -1;
-        this.ensureController();
-        if (!this.controller)
-            return -1;
-        return Math.max(-1, Math.min(100, Math.round(Number(this.controller.getMediaVolumePercent()))));
-    }
-    /** Set Android's music-stream volume from a normalized 0..100 value. */
-    setMediaVolumePercent(volumePercent) {
-        if (!global.isAndroid)
-            return;
-        this.ensureController();
-        this.controller?.setMediaVolumePercent(Math.max(0, Math.min(100, Math.round(volumePercent))));
-    }
-    /**
-     * Album art for the current item, grayscale with the shared photo tone
-     * (gamma-corrected and dithered onto the display's 16 levels), scaled to
-     * fit maxSize; null when the player provides none.
-     */
-    getAlbumArt(maxSize) {
-        if (!global.isAndroid)
-            return null;
-        this.ensureController();
-        if (!this.controller)
-            return null;
-        return (0, image_files_1.grayImageFromPacket)(this.controller.getAlbumArtGray(Math.round(maxSize), image_files_1.PHOTO_TONE.gamma, image_files_1.PHOTO_TONE.dither));
-    }
-    /** The player's queue (playlist), empty when the player exposes none. */
-    getQueue() {
-        if (!global.isAndroid)
-            return [];
-        this.ensureController();
-        if (!this.controller)
-            return [];
-        const json = String(this.controller.getQueueJson() ?? "");
-        if (!json)
-            return [];
-        try {
-            const raw = JSON.parse(json);
-            return raw.map((item) => ({
-                id: Number(item.id ?? -1),
-                title: String(item.title ?? ""),
-                active: Boolean(item.active),
-            }));
-        }
-        catch (error) {
-            console.warn(`media queue parse failed: ${error}`);
-            return [];
-        }
-    }
-    ensureController() {
-        if (!global.isAndroid || this.controller)
-            return;
-        const context = core_1.Utils.android.getApplicationContext();
-        if (!context) {
-            throw new Error("Android application context unavailable");
-        }
-        this.controller = new com.faceclaw.app.FaceclawMediaController(context);
-        // Install defaults and saved overrides before starting session discovery.
-        this.controller.setIgnoredPackagesJson(JSON.stringify((0, media_apps_1.ignoredMediaPackages)()));
-        (0, settings_store_1.onSettingsStoreChanged)((key) => {
-            if (key === media_apps_1.MEDIA_APPS_KEY) {
-                this.controller.setIgnoredPackagesJson(JSON.stringify((0, media_apps_1.ignoredMediaPackages)()));
-            }
-        });
-        this.listenerProxy = new com.faceclaw.app.FaceclawMediaControllerListener({
-            onSessionAppsChanged: (appsJson) => {
-                try {
-                    const apps = JSON.parse(String(appsJson));
-                    (0, media_apps_1.rememberMediaApps)(apps);
-                }
-                catch (error) {
-                    console.warn(`media session apps parse failed: ${error}`);
-                }
-            },
-            onStateChange: (playbackState, packageName, appName, title, artist, album, positionMs, durationMs, playbackSpeed, canPlayPause, canSkipNext, canSkipPrevious, accessEnabled, status, artVersion) => {
-                this.state = {
-                    available: Boolean(title || artist || album || packageName) || String(playbackState) !== "idle",
-                    accessEnabled: Boolean(accessEnabled),
-                    packageName: String(packageName),
-                    appName: String(appName),
-                    playbackState: normalizePlaybackState(String(playbackState)),
-                    title: String(title),
-                    artist: String(artist),
-                    album: String(album),
-                    positionMs: Number(positionMs),
-                    durationMs: Number(durationMs),
-                    playbackSpeed: Number(playbackSpeed),
-                    status: String(status),
-                    canPlayPause: Boolean(canPlayPause),
-                    canSkipNext: Boolean(canSkipNext),
-                    canSkipPrevious: Boolean(canSkipPrevious),
-                    artVersion: Number(artVersion),
-                };
-                this.stateUpdatedAtMs = Date.now();
-                for (const listener of this.stateListeners) {
-                    listener(this.snapshot());
-                }
-            },
-        });
-        this.controller.setListener(this.listenerProxy);
-    }
-}
-exports.FaceclawMediaControllerBridge = FaceclawMediaControllerBridge;
-function normalizePlaybackState(value) {
-    switch (value) {
-        case "notification-access-required":
-        case "idle":
-        case "playing":
-        case "paused":
-        case "buffering":
-        case "stopped":
-            return value;
-        default:
-            return "unknown";
-    }
-}
-/**
- * Which to follow: the media session (any player, Spotify included when it
- * runs on this phone) or Spotify's Web API player (signed in; it also sees
- * Spotify playing on a computer or speaker). The one playing; with both
- * playing, the session when it is Spotify's own (the same playback), else the
- * current choice (no flapping); with neither, a Spotify session, then the one
- * that played last, then whichever has something. Without notification
- * access the session shows its access prompt unless Spotify has something.
- */
-function chooseAndroidMediaSource(current, session, spotify, sessionLastPlayingAtMs, spotifyLastPlayingAtMs) {
-    if (!spotify?.accessEnabled)
-        return "session";
-    if (!session.accessEnabled)
-        return spotify.available ? "spotify" : "session";
-    const sessionIsSpotify = session.packageName === spotify_player_1.SPOTIFY_ANDROID_PACKAGE;
-    const sessionPlaying = session.playbackState === "playing";
-    const spotifyPlaying = spotify.playbackState === "playing";
-    if (sessionPlaying && spotifyPlaying)
-        return sessionIsSpotify ? "session" : current;
-    if (sessionPlaying)
-        return "session";
-    if (spotifyPlaying)
-        return "spotify";
-    if (sessionIsSpotify && session.available)
-        return "session";
-    if (sessionLastPlayingAtMs !== spotifyLastPlayingAtMs) {
-        return spotifyLastPlayingAtMs > sessionLastPlayingAtMs ? "spotify" : "session";
-    }
-    return session.available || !spotify.available ? "session" : "spotify";
-}
-exports.chooseAndroidMediaSource = chooseAndroidMediaSource;
-/**
- * The Android Music bridge: media sessions, plus Spotify's Web API once
- * signed in (optional). Spotify playing on this phone stays the session's:
- * its state, art, queue and transport come from the session (instant, no
- * quota), and the Web API adds what the session lacks: shuffle / repeat /
- * like rows and the volume of a Spotify Connect speaker or computer. Spotify
- * playing on another device, with no session here, follows the Web API player.
- */
-class AndroidMediaControllerBridge {
-    constructor(session, spotify, now = Date.now) {
-        this.session = session;
-        this.spotify = spotify;
-        this.now = now;
-        this.source = "session";
-        this.sessionLastPlayingAtMs = 0;
+        // The simulator's phone always lets Faceclaw see the player, so these are never shown.
+        this.accessPrompt = "";
+        this.accessLabel = "";
+        this.accessAction = "";
+        this.skipRebuildsQueue = false;
         this.listeners = new Set();
-        this.unsubscribeSources = [];
-        /** The source and its artVersion the composite artVersion was bumped for. */
-        this.artKey = "";
-        this.artVersion = 0;
-        /** The player the last getQueue listed, so a jump goes to the same one. */
-        this.queueSource = null;
-        /** A Spotify session's item and play state, to re-read the Web API when they change. */
-        this.spotifySessionKey = "";
-        this.accessPrompt = session.accessPrompt;
-        this.accessLabel = session.accessLabel;
-        this.accessAction = session.accessAction;
-    }
-    get skipRebuildsQueue() {
-        return (this.queueSource ?? this.active()).skipRebuildsQueue;
+        this.volumePercent = START_VOLUME_PERCENT;
+        /** Counts changes, for callers that key cached art on it. */
+        this.version = 0;
+        world_1.simPhoneDataChanged.media = () => {
+            this.version += 1;
+            const state = this.snapshot();
+            for (const listener of Array.from(this.listeners))
+                listener(state);
+        };
     }
     onStateChange(listener) {
-        if (!this.listeners.size) {
-            const spotify = this.spotify();
-            this.unsubscribeSources = [
-                this.session.onStateChange((state) => this.sessionChanged(state)),
-                ...(spotify ? [spotify.onStateChange(() => this.emit())] : []),
-            ];
-        }
         this.listeners.add(listener);
         listener(this.snapshot());
-        return () => {
-            this.listeners.delete(listener);
-            if (this.listeners.size)
-                return;
-            for (const unsubscribe of this.unsubscribeSources)
-                unsubscribe();
-            this.unsubscribeSources = [];
-        };
+        return () => this.listeners.delete(listener);
     }
     snapshot() {
-        const session = this.session.snapshot();
-        const spotify = this.spotify()?.snapshot() ?? null;
-        this.select(session, spotify);
-        const state = this.source === "spotify" && spotify ? spotify : withSpotifyExtras(session, spotify);
-        // Changes with the source as well as with that source's art.
-        const artKey = `${this.source}:${state.artVersion}`;
-        if (artKey !== this.artKey) {
-            this.artKey = artKey;
-            this.artVersion++;
-        }
+        const media = world_1.simWorld.media();
+        const item = media?.queue[media.current];
+        if (!media || !item)
+            return { ...media_types_1.DEFAULT_MEDIA_STATE, accessEnabled: true, status: NO_PLAYER_STATUS, artVersion: this.version };
         return {
-            ...state,
-            artVersion: this.artVersion,
-            // A Spotify command can fail while the session is the one shown (playing from the Spotify library).
-            notice: spotify?.notice || state.notice || "",
+            available: true, accessEnabled: true, packageName: SIM_PLAYER_PACKAGE, appName: media.appName,
+            playbackState: media.playing ? "playing" : "paused", title: item.title, artist: item.artist, album: item.album,
+            positionMs: media.positionMs, durationMs: media.durationMs, playbackSpeed: media.playing ? NORMAL_SPEED : PAUSED_SPEED, status: "",
+            canPlayPause: true, canSkipNext: media.current < media.queue.length - 1, canSkipPrevious: media.current > 0, artVersion: this.version,
         };
     }
-    async start() {
-        await this.session.start();
-    }
-    async stop() {
-        await this.session.stop();
-    }
-    playPause() {
-        return this.active().playPause();
-    }
-    skipNext() {
-        return this.active().skipNext();
-    }
-    skipPrevious() {
-        return this.active().skipPrevious();
-    }
-    /** Notification access (what requestAccess opens); Spotify signs in from the Music menu. */
-    hasAccess() {
-        return this.session.hasAccess();
-    }
-    requestAccess() {
-        return this.session.requestAccess();
-    }
-    skipToQueueItem(id) {
-        return (this.queueSource ?? this.active()).skipToQueueItem(id);
-    }
-    /** Spotify's own volume logic (a Connect device's volume, else this phone's) whenever Spotify is shown. */
-    getMediaVolumePercent() {
-        return this.volumeSource().getMediaVolumePercent();
-    }
-    setMediaVolumePercent(volumePercent) {
-        this.volumeSource().setMediaVolumePercent(volumePercent);
-    }
-    getAlbumArt(maxSize) {
-        return this.active().getAlbumArt(maxSize);
-    }
-    /** The session's queue; for a Spotify session that lists none, the Web API's. */
+    async start() { }
+    async stop() { }
+    async playPause() { world_1.simWorld.mediaCommand({ kind: "playPause" }); }
+    async skipNext() { world_1.simWorld.mediaCommand({ kind: "next" }); }
+    async skipPrevious() { world_1.simWorld.mediaCommand({ kind: "previous" }); }
+    hasAccess() { return true; }
+    async requestAccess() { return true; }
+    async skipToQueueItem(id) { world_1.simWorld.mediaCommand({ kind: "jump", index: id }); }
+    getMediaVolumePercent() { return this.volumePercent; }
+    setMediaVolumePercent(volumePercent) { this.volumePercent = volumePercent; }
+    getAlbumArt(_maxSize) { return null; }
     getQueue() {
-        const active = this.active();
-        const queue = active.getQueue();
-        const spotify = this.spotifyExtras();
-        if (queue.length || active !== this.session || !spotify) {
-            this.queueSource = active;
-            return queue;
-        }
-        this.queueSource = spotify;
-        return spotify.getQueue();
-    }
-    /** Spotify's actions (shown with a Spotify session too) go to the Web API player; any others to the session. */
-    async sendCustomAction(action) {
-        const spotify = this.spotify();
-        if (spotify && spotify.snapshot().customActions?.some((custom) => custom.action === action)) {
-            await spotify.sendCustomAction(action);
-        }
-        else {
-            await this.session.sendCustomAction?.(action);
-        }
-    }
-    async refresh() {
-        await this.spotify()?.refresh();
-    }
-    active() {
-        const spotify = this.spotify();
-        this.select(this.session.snapshot(), spotify?.snapshot() ?? null);
-        return this.source === "spotify" && spotify ? spotify : this.session;
-    }
-    /** The signed-in Web API player when it describes what the session shows (Spotify's own session); else null. */
-    spotifyExtras() {
-        const spotify = this.spotify();
-        if (!spotify || this.session.snapshot().packageName !== spotify_player_1.SPOTIFY_ANDROID_PACKAGE)
-            return null;
-        return spotify.snapshot().available ? spotify : null;
-    }
-    volumeSource() {
-        const active = this.active();
-        return active === this.session ? this.spotifyExtras() ?? this.session : active;
-    }
-    select(session, spotify) {
-        if (session.playbackState === "playing")
-            this.sessionLastPlayingAtMs = this.now();
-        this.source = chooseAndroidMediaSource(this.source, session, spotify, this.sessionLastPlayingAtMs, this.spotify()?.lastPlayingAtMs ?? 0);
-    }
-    sessionChanged(state) {
-        // Spotify's session changed track or started / stopped: re-read the Web
-        // API now, so its rows (like this song, shuffle) follow at once rather
-        // than at the next poll. Signed out, the player skips the request.
-        const key = state.packageName === spotify_player_1.SPOTIFY_ANDROID_PACKAGE ? `${state.title}\n${state.playbackState}` : "";
-        if (key !== this.spotifySessionKey) {
-            this.spotifySessionKey = key;
-            if (key)
-                void this.spotify()?.refresh();
-        }
-        this.emit();
-    }
-    /** Forward every source update: each drops its own repeats, and Spotify also signals queue changes. */
-    emit() {
-        if (!this.listeners.size)
-            return;
-        const state = this.snapshot();
-        for (const listener of this.listeners)
-            listener(state);
+        const media = world_1.simWorld.media();
+        if (!media)
+            return [];
+        return media.queue.map((item, index) => ({ id: index, title: item.title, subtitle: item.artist, active: index === media.current }));
     }
 }
-exports.AndroidMediaControllerBridge = AndroidMediaControllerBridge;
-/**
- * Spotify's session state plus what only the Web API knows: its custom rows
- * and, when it plays elsewhere, the device ("Spotify · Kitchen"). "Like
- * song" names the Web API's current item, so it is left out until both agree
- * on the track (the API lags a skip by up to a poll).
- */
-function withSpotifyExtras(session, spotify) {
-    if (!spotify?.available || session.packageName !== spotify_player_1.SPOTIFY_ANDROID_PACKAGE)
-        return session;
-    const sameItem = spotify.title === session.title;
-    const actions = (spotify.customActions ?? []).filter((custom) => sameItem || custom.action !== "like");
-    return {
-        ...session,
-        appName: sameItem ? spotify.appName : session.appName,
-        customActions: [...(session.customActions ?? []), ...actions],
-    };
-}
-exports.withSpotifyExtras = withSpotifyExtras;
-const sessionBridge = new FaceclawMediaControllerBridge();
-exports.mediaControllerBridge = new AndroidMediaControllerBridge(sessionBridge, () => (0, spotify_1.spotifyService)()?.player ?? null);
+exports.mediaControllerBridge = new SimMediaControllerBridge();
 
 } },
 "app/native/media-types.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -83430,6 +83010,182 @@ function notificationEmptyMessage() {
 exports.notificationEmptyMessage = notificationEmptyMessage;
 
 } },
+"app/native/notification-app-icons.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.allNotificationAppIcons = exports.notificationCategoryIcon = exports.notificationAppIcon = void 0;
+const APP_ICONS = [
+    // Apple's built-in apps.
+    { icon: "sms", bundleIds: ["com.apple.MobileSMS"] },
+    { icon: "email", bundleIds: ["com.apple.mobilemail"] },
+    { icon: "calendar", bundleIds: ["com.apple.mobilecal"] },
+    { icon: "reminder", bundleIds: ["com.apple.reminders"] },
+    { icon: "facetime", bundleIds: ["com.apple.facetime"] },
+    { icon: "iosPhotos", bundleIds: ["com.apple.mobileslideshow"] },
+    { icon: "alarmClock", bundleIds: ["com.apple.mobiletimer"] },
+    { icon: "weather", bundleIds: ["com.apple.weather"] },
+    { icon: "location", bundleIds: ["com.apple.findmy", "com.apple.Maps"] },
+    { icon: "settings", bundleIds: ["com.apple.Preferences"] },
+    { icon: "heart", bundleIds: ["com.apple.Health"] },
+    { icon: "activity", bundleIds: ["com.apple.Fitness"] },
+    { icon: "news", bundleIds: ["com.apple.news"] },
+    { icon: "podcast", bundleIds: ["com.apple.podcasts"] },
+    { icon: "music", bundleIds: ["com.apple.Music"] },
+    { icon: "tv", bundleIds: ["com.apple.tv"] },
+    { icon: "payBill", bundleIds: ["com.apple.Passbook"] },
+    { icon: "stocks", bundleIds: ["com.apple.stocks"] },
+    { icon: "appStore", bundleIds: ["com.apple.AppStore"] },
+    { icon: "appleShortcuts", bundleIds: ["com.apple.shortcuts"] },
+    { icon: "microphone", bundleIds: ["com.apple.VoiceMemos"] },
+    { icon: "contacts", bundleIds: ["com.apple.MobileAddressBook"] },
+    { icon: "shopping", bundleIds: ["com.apple.store.Jolly"] },
+    // Apps with an icon of their own.
+    { icon: "airmail", bundleIds: ["com.airmailapp.iphone"], names: ["Airmail"] },
+    { icon: "amazon", bundleIds: ["com.amazon.Amazon"], names: ["Amazon"] },
+    { icon: "bbcNews", bundleIds: ["uk.co.bbc.news"], names: ["BBC News"] },
+    { icon: "beeper", bundleIds: ["com.automattic.beeper"], names: ["Beeper"] },
+    { icon: "bluesky", bundleIds: ["xyz.blueskyweb.app"], names: ["Bluesky"] },
+    { icon: "discord", bundleIds: ["com.hammerandchisel.discord"], names: ["Discord"] },
+    { icon: "duolingo", bundleIds: ["com.duolingo.DuolingoMobile"], names: ["Duolingo"] },
+    { icon: "ebay", bundleIds: ["com.ebay.iphone"], names: ["eBay"] },
+    { icon: "element", bundleIds: ["im.vector.app", "io.element.elementx"], names: ["Element", "Element X", "Element Classic"] },
+    { icon: "facebook", bundleIds: ["com.facebook.Facebook"], names: ["Facebook"] },
+    { icon: "gmail", bundleIds: ["com.google.Gmail"], names: ["Gmail"] },
+    { icon: "googleChat", bundleIds: ["com.google.Dynamite"], names: ["Google Chat"] },
+    { icon: "googleMaps", bundleIds: ["com.google.Maps"], names: ["Google Maps"] },
+    { icon: "googlePhotos", bundleIds: ["com.google.photos"], names: ["Google Photos"] },
+    { icon: "googleTasks", bundleIds: ["com.google.tasks"], names: ["Google Tasks"] },
+    { icon: "homeAssistant", bundleIds: ["io.robbie.HomeAssistant"], names: ["Home Assistant"] },
+    { icon: "instagram", bundleIds: ["com.burbn.instagram"], names: ["Instagram"] },
+    { icon: "kakaoTalk", bundleIds: ["com.iwilab.KakaoTalk"], names: ["KakaoTalk"] },
+    { icon: "kik", bundleIds: ["com.kik.chat"], names: ["Kik"] },
+    { icon: "line", bundleIds: ["jp.naver.line"], names: ["LINE"] },
+    { icon: "linkedIn", bundleIds: ["com.linkedin.LinkedIn"], names: ["LinkedIn"] },
+    { icon: "messenger", bundleIds: ["com.facebook.Messenger"], names: ["Messenger"] },
+    { icon: "omniFocus", bundleIds: ["com.omnigroup.OmniFocus4", "com.omnigroup.OmniFocus3.iOS"], names: ["OmniFocus"] },
+    { icon: "outlook", bundleIds: ["com.microsoft.Office.Outlook"], names: ["Outlook"] },
+    { icon: "reddit", bundleIds: ["com.reddit.Reddit"], names: ["Reddit"] },
+    { icon: "signal", bundleIds: ["org.whispersystems.signal"], names: ["Signal"] },
+    { icon: "simplex", bundleIds: ["chat.simplex.app"], names: ["SimpleX"] },
+    { icon: "slack", bundleIds: ["com.tinyspeck.chatlyio"], names: ["Slack"] },
+    { icon: "snapchat", bundleIds: ["com.toyopagroup.picaboo"], names: ["Snapchat"] },
+    { icon: "steam", bundleIds: ["com.valvesoftware.Steam"], names: ["Steam"] },
+    { icon: "substack", bundleIds: ["com.substack.Substack"], names: ["Substack"] },
+    { icon: "swarm", bundleIds: ["com.foursquare.robin"], names: ["Swarm"] },
+    { icon: "tapo", bundleIds: ["com.tplink.tapo"], names: ["Tapo"] },
+    { icon: "teams", bundleIds: ["com.microsoft.skype.teams"], names: ["Teams", "Microsoft Teams"] },
+    { icon: "telegram", bundleIds: ["ph.telegra.Telegraph"], names: ["Telegram"] },
+    { icon: "threads", bundleIds: ["com.burbn.barcelona"], names: ["Threads"] },
+    { icon: "tiktok", bundleIds: ["com.zhiliaoapp.musically"], names: ["TikTok"] },
+    { icon: "twitch", bundleIds: ["tv.twitch"], names: ["Twitch"] },
+    // X, still under Twitter's bundle ID and drawn with its bird, as on Pebble.
+    { icon: "twitter", bundleIds: ["com.atebits.Tweetie2"], names: ["X", "Twitter"] },
+    { icon: "unifiProtect", bundleIds: ["com.ubnt.protect"], names: ["UniFi Protect"] },
+    { icon: "viber", bundleIds: ["com.viber"], names: ["Viber"] },
+    { icon: "waze", bundleIds: ["com.waze.iphone"], names: ["Waze"] },
+    { icon: "weChat", bundleIds: ["com.tencent.xin"], names: ["WeChat"] },
+    { icon: "whatsApp", bundleIds: ["net.whatsapp.WhatsApp"], names: ["WhatsApp"] },
+    { icon: "whatsAppBusiness", bundleIds: ["net.whatsapp.WhatsAppSMB"], names: ["WA Business", "WhatsApp Business"] },
+    { icon: "yahooMail", bundleIds: ["com.yahoo.Aerogram"], names: ["Yahoo Mail"] },
+    { icon: "youtube", bundleIds: ["com.google.ios.youtube"], names: ["YouTube"] },
+    { icon: "zoom", bundleIds: ["us.zoom.videomeetings"], names: ["Zoom"] },
+    // Apps drawn with a generic pictogram.
+    { icon: "calendar", bundleIds: ["com.google.calendar", "com.flexibits.fantastical2.iphone"], names: ["Google Calendar", "Fantastical"] },
+    { icon: "email", bundleIds: ["com.readdle.smartemail", "ch.protonmail.protonmail"], names: ["Proton Mail"] },
+    { icon: "sms", bundleIds: ["com.google.GVDialer", "ch.threema.iapp", "com.groupme.iphone-app"], names: ["Threema", "GroupMe"] },
+    { icon: "reminder", bundleIds: ["com.todoist.ios", "com.culturedcode.ThingsiPhone", "com.microsoft.to-do"], names: ["Todoist"] },
+    { icon: "car", bundleIds: ["com.ubercab.UberClient", "com.zimride.instant"], names: ["Uber", "Lyft"] },
+    { icon: "dinner", bundleIds: ["com.ubercab.UberEats", "doordash.DoorDashConsumer", "com.grubhub.search"], names: ["Uber Eats", "DoorDash", "Grubhub"] },
+    {
+        icon: "glucose",
+        bundleIds: [
+            "com.dexcom.G6", "com.dexcom.g7app", "com.dexcom.dexcomone", "com.dexcom.stelo", "com.dexcom.followglobal",
+            "org.nativescript.LibreLinkUp",
+        ],
+        bundlePrefixes: ["com.abbott.librelink.", "com.abbott.libre3."],
+        names: ["Dexcom G6", "Dexcom G7", "Dexcom ONE", "LibreLink", "LibreLinkUp", "Loop", "Trio", "LoopFollow", "xDrip4iOS"],
+    },
+    { icon: "music", bundleIds: ["com.spotify.client", "com.google.ios.youtubemusic", "com.pandora"], names: ["Spotify", "YouTube Music", "Pandora"] },
+    { icon: "podcast", bundleIds: ["fm.overcast.overcast", "au.com.shiftyjelly.podcasts"], names: ["Overcast", "Pocket Casts"] },
+    {
+        icon: "tv",
+        bundleIds: ["com.netflix.Netflix", "com.hulu.plus", "com.disney.disneyplus", "com.amazon.aiv.AIVApp"],
+        names: ["Netflix", "Hulu", "Disney+", "Prime Video"],
+    },
+    {
+        icon: "payBill",
+        bundleIds: [
+            "net.kortina.labs.Venmo", "com.squareup.cash", "com.yourcompany.PPClient", "com.chase", "com.bankofamerica.BofA",
+            "com.wf.mobilebanking", "com.capitalone.enterprisemobilebanking",
+            "com.revolut.revolut", "com.transferwise.Transferwise", "de.no26.Number26", "com.bunq.ios",
+        ],
+        names: ["Venmo", "Cash App", "PayPal", "Revolut", "N26", "bunq"],
+    },
+    { icon: "stocks", bundleIds: ["com.robinhood.release.Robinhood", "com.vilcsak.bitcoin2"], names: ["Robinhood", "Coinbase"] },
+    {
+        icon: "flight",
+        bundleIds: [
+            "com.united.UnitedCustomerFacingIPhone", "com.delta.iphone.ver1", "com.aa.AmericanAirlines",
+            "com.southwest.iphoneprod", "com.flightyapp.flighty",
+        ],
+        names: ["Fly Delta", "Flighty"],
+    },
+    { icon: "weather", bundleIds: ["com.weather.TWC", "com.grailr.CARROTweather"] },
+    { icon: "activity", bundleIds: ["com.strava.stravaride", "com.nike.nikeplus-gps", "com.fitbit.FitbitMobile"], names: ["Strava", "Fitbit"] },
+    { icon: "heart", bundleIds: ["com.ouraring.oura"], names: ["Oura"] },
+    { icon: "news", bundleIds: ["com.nytimes.NYTimes", "com.google.GoogleDigitalEditions"], names: ["Google News"] },
+];
+/**
+ * Icons for the ANCS categories (CategoryID: Other, IncomingCall,
+ * MissedCall, Voicemail, Social, Schedule, Email, News, HealthAndFitness,
+ * BusinessAndFinance, Location, Entertainment), for apps not listed above.
+ */
+const CATEGORY_ICONS = [
+    "generic", "incomingCall", "missedCall", "voicemail", "sms", "calendar",
+    "email", "news", "heart", "stocks", "location", "tv",
+];
+let index = null;
+function buildIndex() {
+    const built = { bundleIds: new Map(), prefixes: [], names: new Map() };
+    for (const app of APP_ICONS) {
+        for (const id of app.bundleIds)
+            built.bundleIds.set(id.toLowerCase(), app.icon);
+        for (const prefix of app.bundlePrefixes ?? [])
+            built.prefixes.push([prefix.toLowerCase(), app.icon]);
+        for (const name of app.names ?? [])
+            built.names.set(name.toLowerCase(), app.icon);
+    }
+    return built;
+}
+/**
+ * The icon for a notification's source app, by bundle ID (ignoring case;
+ * Apple treats bundle IDs case-insensitively), else by its display name;
+ * null when the app isn't known.
+ */
+function notificationAppIcon(bundleId, appName) {
+    index ?? (index = buildIndex());
+    const id = bundleId.trim().toLowerCase();
+    if (id) {
+        const byId = index.bundleIds.get(id) ?? index.prefixes.find(([prefix]) => id.startsWith(prefix))?.[1];
+        if (byId)
+            return byId;
+    }
+    const name = appName.trim().toLowerCase();
+    return (name && index.names.get(name)) || null;
+}
+exports.notificationAppIcon = notificationAppIcon;
+/** The icon for an ANCS category (a CategoryID as a string); the bell for anything unknown. */
+function notificationCategoryIcon(category) {
+    return CATEGORY_ICONS[Number(category)] ?? "generic";
+}
+exports.notificationCategoryIcon = notificationCategoryIcon;
+/** Every icon the table refers to, for tests. */
+function allNotificationAppIcons() {
+    return Array.from(new Set(APP_ICONS.map((app) => app.icon).concat(CATEGORY_ICONS)));
+}
+exports.allNotificationAppIcons = allNotificationAppIcons;
+
+} },
 "app/native/notification-icon-size.ts": { imports: {"../graphics/screen-size":"app/graphics/screen-size.ts","./notification-types":"app/native/notification-types.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -83448,397 +83204,99 @@ function notificationIconSize() {
 exports.notificationIconSize = notificationIconSize;
 
 } },
-"app/native/notification-icons.ts": { imports: {"../graphics/image":"app/graphics/image.ts","./frame-timings":"app/native/frame-timings.ts","../util/array-util":"app/util/array-util.ts","./notification-sources":"app/native/notification-sources.ts","./image-files":"app/native/image-files.ts","./notification-icon-size":"app/native/notification-icon-size.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/native/notification-icons.ts": { imports: {"../../../../app/graphics/pebble-icons":"app/graphics/pebble-icons.ts","../../../../app/native/notification-app-icons":"app/native/notification-app-icons.ts","../../../../app/native/notification-sources":"app/native/notification-sources.ts","../world":"sdk/simulator/faceclaw/world.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onAndroidNotificationsChanged = exports.onAndroidNotificationRemoved = exports.onAndroidNotificationPosted = exports.dismissNotification = exports.invokeNotificationAction = exports.readActiveNotifications = exports.readNotificationCustomView = exports.readNotificationLargeIcon = exports.readNotificationPicture = exports.readNotificationIconByKey = exports.readActiveNotificationIcons = exports.ALL_NOTIFICATIONS = void 0;
-const image_1 = require("../graphics/image");
-const frame_timings_1 = require("./frame-timings");
-const array_util_1 = require("../util/array-util");
-const notification_sources_1 = require("./notification-sources");
-const image_files_1 = require("./image-files");
-const notification_icon_size_1 = require("./notification-icon-size");
-/** Ask the native listener for every active source, including those below the list's display limit. */
+exports.onAndroidNotificationsChanged = exports.onAndroidNotificationRemoved = exports.onAndroidNotificationPosted = exports.dismissNotification = exports.invokeNotificationAction = exports.readNotificationCustomView = exports.readNotificationLargeIcon = exports.readNotificationPicture = exports.readNotificationIconByKey = exports.readActiveNotificationIcons = exports.readActiveNotifications = exports.ALL_NOTIFICATIONS = void 0;
+const pebble_icons_1 = require("../../../../app/graphics/pebble-icons");
+const notification_app_icons_1 = require("../../../../app/native/notification-app-icons");
+const notification_sources_1 = require("../../../../app/native/notification-sources");
+const world_1 = require("../world");
+/** Keep in sync with ALL_NOTIFICATIONS in the phone file. */
 exports.ALL_NOTIFICATIONS = 0x7fffffff;
-// Backstop TTL only: the icon caches are invalidated eagerly whenever a
-// notification is posted or removed (see invalidateIconCaches callers), so
-// the tray is kept fresh by invalidation, not by expiry. A short TTL just
-// forced a blocking main-thread re-fetch (~40-100ms of Java icon
-// rasterization) every few seconds — usually producing a no-change frame that
-// was then discarded. A long backstop keeps that off the render hot path.
-const ICON_CACHE_MS = 60000;
-let cachedIcons = [];
-let cachedKeys = [];
-let cachedAtMs = 0;
-/** The size the cached icons were fetched at (notificationIconSize follows the paired glasses). */
-let cachedIconSize = 0;
-const keyedIconCache = new Map();
-const KEYED_ICON_CACHE_MAX = 128;
-let notificationListenerProxy = null;
-const notificationPostedListeners = new Set();
-const notificationRemovedListeners = new Set();
-let listenerStateObserver = null;
-const listenerStateListeners = new Set();
-function invalidateIconCaches() {
-    cachedAtMs = 0;
-    keyedIconCache.clear();
+const DEFAULT_MAX_NOTIFICATIONS = 50;
+const NO_IMAGE = { image: null, stale: false };
+const postedListeners = new Set();
+const removedListeners = new Set();
+const changedListeners = new Set();
+world_1.simPhoneDataChanged.notifications = (postedKey) => {
+    (0, notification_sources_1.rememberNotificationSources)(world_1.simWorld.notifications());
+    if (postedKey)
+        for (const listener of Array.from(postedListeners))
+            listener(postedKey);
+    for (const listener of Array.from(changedListeners))
+        listener();
+    if (postedKey)
+        world_1.simWorld.popUpNotification(postedKey);
+};
+function subscribe(listeners, listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
 }
-/**
- * The size to fetch and serve icons at now. Icons cached at another size
- * (other glasses were paired since) are dropped, even as stale stand-ins:
- * callers lay out by this size.
- */
-function currentIconSize() {
-    const size = (0, notification_icon_size_1.notificationIconSize)();
-    if (size !== cachedIconSize) {
-        cachedIconSize = size;
-        cachedIcons = [];
-        cachedKeys = [];
-        invalidateIconCaches();
-    }
-    return size;
+function notificationIcon(notification) {
+    const name = (0, notification_app_icons_1.notificationAppIcon)(notification.packageName, notification.appName) ?? (0, notification_app_icons_1.notificationCategoryIcon)(notification.category);
+    return (0, pebble_icons_1.pebbleIcon)(name).clone();
 }
-/**
- * With allowStale, this always returns immediately: expired cached icons (or
- * none at all, right after startup or a cache invalidation) come back with
- * stale=true, and the caller is expected to repaint with allowStale=false
- * once the current frame is done. Only an allowStale=false call actually
- * fetches from the notification listener service, which can be slow depending
- * on what is in the tray.
- */
-function readActiveNotificationIcons(maxIcons, allowStale) {
-    if (!global.isAndroid || maxIcons <= 0)
-        return { icons: [], keys: [], stale: false };
-    const iconSize = currentIconSize();
-    const now = Date.now();
-    if (cachedAtMs > 0 && now - cachedAtMs < ICON_CACHE_MS) {
-        (0, frame_timings_1.logCurrent)("notification icons served from cache");
-        return cachedIconsResult(maxIcons, false);
-    }
-    if (allowStale) {
-        (0, frame_timings_1.logCurrent)("notification icons served stale");
-        return cachedIconsResult(maxIcons, true);
-    }
-    // Every icon, whatever this caller wants: the cache serves callers asking
-    // for different counts (the switcher row needs them all to lay itself out).
-    const keyList = new java.util.ArrayList();
-    const bytes = (0, frame_timings_1.spanCurrent)("fetch-notification-icons", () => (0, array_util_1.toUint8Array)(com.faceclaw.app.FaceclawMediaNotificationListenerService.getActiveNotificationIconGrays(iconSize, exports.ALL_NOTIFICATIONS, keyList)));
-    const iconByteLength = iconSize * iconSize;
-    const iconCount = Math.floor(bytes.length / iconByteLength);
-    const icons = [];
-    for (let index = 0; index < iconCount; index++) {
-        const icon = new image_1.GrayImage(iconSize, iconSize, 0);
-        icon.pixels.set(bytes.subarray(index * iconByteLength, (index + 1) * iconByteLength));
-        icons.push(icon);
-    }
-    const keys = [];
-    for (let index = 0; index < iconCount; index++) {
-        keys.push(index < keyList.size() ? String(keyList.get(index)) : "");
-    }
-    cachedIcons = icons;
-    cachedKeys = keys;
-    cachedAtMs = now;
-    return cachedIconsResult(maxIcons, false);
-}
-exports.readActiveNotificationIcons = readActiveNotificationIcons;
-/** Copies of the first maxIcons cached icons, with their keys. */
-function cachedIconsResult(maxIcons, stale) {
-    return { icons: cachedIcons.slice(0, maxIcons).map(icon => icon.clone()), keys: cachedKeys.slice(0, maxIcons), stale };
-}
-/**
- * Icon for one notification, identified by its key, with the same allow-stale
- * contract as readActiveNotificationIcons: an allowStale call never blocks on
- * the notification listener service, and stale=true asks the caller to repaint
- * with allowStale=false once the current frame is done. A null icon with
- * stale=false is definitive (notification gone or icon unavailable) and is
- * cached too, so failing icons do not refetch every paint.
- */
-function readNotificationIconByKey(key, allowStale) {
-    if (!global.isAndroid || !key)
-        return { icon: null, stale: false };
-    const iconSize = currentIconSize();
-    const now = Date.now();
-    const cached = keyedIconCache.get(key);
-    if (cached && now - cached.atMs < ICON_CACHE_MS) {
-        return { icon: cached.icon?.clone() ?? null, stale: false };
-    }
-    if (allowStale) {
-        return { icon: cached?.icon?.clone() ?? null, stale: true };
-    }
-    const bytes = (0, frame_timings_1.spanCurrent)("fetch-notification-icon", () => (0, array_util_1.toUint8Array)(com.faceclaw.app.FaceclawMediaNotificationListenerService.getNotificationIconGrayForKey(key, iconSize)));
-    let icon = null;
-    if (bytes.length >= iconSize * iconSize) {
-        icon = new image_1.GrayImage(iconSize, iconSize, 0);
-        icon.pixels.set(bytes.subarray(0, iconSize * iconSize));
-    }
-    keyedIconCache.delete(key);
-    keyedIconCache.set(key, { icon, atMs: now });
-    while (keyedIconCache.size > KEYED_ICON_CACHE_MAX) {
-        const oldestKey = keyedIconCache.keys().next().value;
-        if (oldestKey === undefined)
-            break;
-        keyedIconCache.delete(oldestKey);
-    }
-    return { icon: icon?.clone() ?? null, stale: false };
-}
-exports.readNotificationIconByKey = readNotificationIconByKey;
-/**
- * Images belonging to one notification (its picture, large icon or custom
- * layout), fetched to fit a box, under the allow-stale contract of
- * readNotificationIconByKey. Cached per post of the notification: an ongoing
- * notification updated in place (Dexcom redraws its graph and reading every
- * few minutes) fires no posted event, but its postTime moves. ICON_CACHE_MS
- * is the backstop here too. Under allowStale an earlier fetch stands in, if
- * it fits.
- */
-class NotificationImageCache {
-    constructor(maxEntries, span) {
-        this.maxEntries = maxEntries;
-        this.span = span;
-        this.entries = new Map();
-    }
-    read(notification, maxWidth, maxHeight, allowStale, fetch) {
-        const width = Math.round(maxWidth);
-        const height = Math.round(maxHeight);
-        if (!global.isAndroid || width <= 0 || height <= 0)
-            return { image: null, stale: false };
-        const now = Date.now();
-        const cached = this.entries.get(notification.key);
-        if (cached && cached.postTime === notification.postTime && cached.maxWidth === width
-            && cached.maxHeight === height && now - cached.atMs < ICON_CACHE_MS) {
-            return { image: cached.image, stale: false };
-        }
-        if (allowStale) {
-            const fits = cached?.image && cached.image.width <= width && cached.image.height <= height;
-            return { image: fits ? cached.image : null, stale: true };
-        }
-        const image = (0, frame_timings_1.spanCurrent)(this.span, () => fetch(width, height));
-        this.entries.delete(notification.key);
-        this.entries.set(notification.key, { postTime: notification.postTime, maxWidth: width, maxHeight: height, image, atMs: now });
-        while (this.entries.size > this.maxEntries) {
-            const oldestKey = this.entries.keys().next().value;
-            if (oldestKey === undefined)
-                break;
-            this.entries.delete(oldestKey);
-        }
-        return { image, stale: false };
-    }
-}
-/** Pictures and custom layouts are the size of a detail view, not icons: keep just the recently viewed few. */
-const pictureCache = new NotificationImageCache(8, "fetch-notification-picture");
-const customViewCache = new NotificationImageCache(8, "fetch-notification-custom-view");
-/** Large icons show on every list card drawn, so keep a screenful and then some. */
-const largeIconCache = new NotificationImageCache(32, "fetch-notification-large-icon");
-/** Avatars and logos: photographic tone, but undithered, which at icon size reads as noise. */
-const LARGE_ICON_TONE = { gamma: image_files_1.PHOTO_TONE.gamma, dither: false };
-/**
- * The picture attached to a notification (hasPicture), scaled to fit
- * maxWidth x maxHeight with the photo tone and inverted if it is drawn on a
- * light background (GrayPacket.hasLightBackground); see NotificationImageCache.
- */
-function readNotificationPicture(notification, maxWidth, maxHeight, allowStale) {
-    if (!notification.hasPicture)
-        return { image: null, stale: false };
-    return pictureCache.read(notification, maxWidth, maxHeight, allowStale, (width, height) => (0, image_files_1.grayImageFromPacket)(com.faceclaw.app.FaceclawMediaNotificationListenerService.getNotificationPictureGray(notification.key, width, height, image_files_1.PHOTO_TONE.gamma, image_files_1.PHOTO_TONE.dither, 
-    // A chart or screenshot made for a light theme would be a glaring
-    // lit panel on the glasses: show it light-on-dark.
-    true)));
-}
-exports.readNotificationPicture = readNotificationPicture;
-/**
- * A notification's large icon (hasLargeIcon: a sender's avatar, a site's
- * logo), scaled to fit size x size, a light background inverted as for
- * pictures; see NotificationImageCache.
- */
-function readNotificationLargeIcon(notification, size, allowStale) {
-    if (!notification.hasLargeIcon)
-        return { image: null, stale: false };
-    return largeIconCache.read(notification, size, size, allowStale, (width) => (0, image_files_1.grayImageFromPacket)(com.faceclaw.app.FaceclawMediaNotificationListenerService.getNotificationLargeIconGray(notification.key, width, LARGE_ICON_TONE.gamma, LARGE_ICON_TONE.dither)));
-}
-exports.readNotificationLargeIcon = readNotificationLargeIcon;
-/**
- * A notification's own layout (hasCustomView) drawn as the phone's shade
- * draws it, at most a pixel per dp and trimmed to what it draws, so usually
- * smaller than maxWidth x maxHeight; dark-on-light layouts come out
- * light-on-dark. See NotificationCustomViews.renderGray and
- * NotificationImageCache.
- */
-function readNotificationCustomView(notification, maxWidth, maxHeight, allowStale) {
-    if (!notification.hasCustomView)
-        return { image: null, stale: false };
-    return customViewCache.read(notification, maxWidth, maxHeight, allowStale, (width, height) => (0, image_files_1.grayImageFromPacket)(
-    // Flat UI tone: it is mostly text and icons.
-    com.faceclaw.app.FaceclawMediaNotificationListenerService.getNotificationCustomViewGray(notification.key, width, height, 1, false)));
-}
-exports.readNotificationCustomView = readNotificationCustomView;
-function readActiveNotifications(maxNotifications = 50) {
-    if (!global.isAndroid || maxNotifications <= 0)
-        return [];
-    try {
-        const json = (0, frame_timings_1.spanCurrent)("fetch-notifications-json", () => String(com.faceclaw.app.FaceclawMediaNotificationListenerService.getActiveNotificationsJson(Math.max(0, Math.round(maxNotifications)))));
-        const parsed = JSON.parse(json);
-        if (!Array.isArray(parsed))
-            return [];
-        const notifications = parsed.map(normalizeNotification).filter((item) => Boolean(item));
-        (0, notification_sources_1.rememberNotificationSources)(notifications);
-        return notifications;
-    }
-    catch {
-        return [];
-    }
+function readActiveNotifications(maxNotifications = DEFAULT_MAX_NOTIFICATIONS) {
+    return world_1.simWorld.notifications().slice(0, Math.max(0, maxNotifications));
 }
 exports.readActiveNotifications = readActiveNotifications;
-function invokeNotificationAction(notificationKey, actionIndex) {
-    if (!global.isAndroid || !notificationKey)
-        return false;
-    invalidateIconCaches();
-    return Boolean(com.faceclaw.app.FaceclawMediaNotificationListenerService.invokeNotificationAction(notificationKey, Math.round(actionIndex)));
+function readActiveNotificationIcons(maxIcons, _allowStale) {
+    // One icon per source, standing for its first notification.
+    const sources = new Map();
+    for (const notification of readActiveNotifications(exports.ALL_NOTIFICATIONS)) {
+        if (!sources.has(notification.packageName))
+            sources.set(notification.packageName, notification);
+    }
+    const shown = Array.from(sources.values()).slice(0, Math.max(0, maxIcons));
+    return { icons: shown.map(notificationIcon), keys: shown.map((notification) => notification.key), stale: false };
+}
+exports.readActiveNotificationIcons = readActiveNotificationIcons;
+function readNotificationIconByKey(key, _allowStale) {
+    const notification = readActiveNotifications(exports.ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);
+    return { icon: notification ? notificationIcon(notification) : null, stale: false };
+}
+exports.readNotificationIconByKey = readNotificationIconByKey;
+function readNotificationPicture(_notification, _maxWidth, _maxHeight, _allowStale) {
+    return NO_IMAGE;
+}
+exports.readNotificationPicture = readNotificationPicture;
+function readNotificationLargeIcon(_notification, _size, _allowStale) {
+    return NO_IMAGE;
+}
+exports.readNotificationLargeIcon = readNotificationLargeIcon;
+function readNotificationCustomView(_notification, _maxWidth, _maxHeight, _allowStale) {
+    return NO_IMAGE;
+}
+exports.readNotificationCustomView = readNotificationCustomView;
+/** The tab's notifications have no actions of their own. */
+function invokeNotificationAction(_notificationKey, _actionIndex) {
+    return false;
 }
 exports.invokeNotificationAction = invokeNotificationAction;
 function dismissNotification(notificationKey) {
-    if (!global.isAndroid || !notificationKey)
+    if (!world_1.simWorld.notifications().some((notification) => notification.key === notificationKey))
         return false;
-    invalidateIconCaches();
-    return Boolean(com.faceclaw.app.FaceclawMediaNotificationListenerService.dismissNotification(notificationKey));
+    world_1.simWorld.dismissNotification(notificationKey);
+    for (const listener of Array.from(removedListeners))
+        listener(notificationKey);
+    for (const listener of Array.from(changedListeners))
+        listener();
+    return true;
 }
 exports.dismissNotification = dismissNotification;
 function onAndroidNotificationPosted(listener) {
-    return addNotificationListener(notificationPostedListeners, listener);
+    return subscribe(postedListeners, listener);
 }
 exports.onAndroidNotificationPosted = onAndroidNotificationPosted;
-/**
- * A listed notification went away: cancelled by its source (including one
- * withdrawn moments after it was posted), dismissed on the phone or from the
- * glasses, or updated into one the glasses don't list.
- */
 function onAndroidNotificationRemoved(listener) {
-    return addNotificationListener(notificationRemovedListeners, listener);
+    return subscribe(removedListeners, listener);
 }
 exports.onAndroidNotificationRemoved = onAndroidNotificationRemoved;
-/**
- * Any change to the listed notifications (a post, a removal, or the listener
- * connecting or going missing), for views that just repaint.
- */
 function onAndroidNotificationsChanged(listener) {
-    const offPosted = onAndroidNotificationPosted(listener);
-    const offRemoved = onAndroidNotificationRemoved(listener);
-    const offState = onListenerStateChanged(listener);
-    return () => {
-        offPosted();
-        offRemoved();
-        offState();
-    };
+    return subscribe(changedListeners, listener);
 }
 exports.onAndroidNotificationsChanged = onAndroidNotificationsChanged;
-function onListenerStateChanged(listener) {
-    listenerStateListeners.add(listener);
-    if (global.isAndroid && !listenerStateObserver) {
-        listenerStateObserver = new java.lang.Runnable({
-            run: () => {
-                invalidateIconCaches();
-                const snapshot = Array.from(listenerStateListeners);
-                setTimeout(() => {
-                    for (const each of snapshot) {
-                        each();
-                    }
-                }, 0);
-            },
-        });
-        com.faceclaw.app.FaceclawMediaNotificationListenerService.addListenerStateObserver(listenerStateObserver);
-    }
-    return () => {
-        listenerStateListeners.delete(listener);
-        if (listenerStateListeners.size === 0 && listenerStateObserver) {
-            com.faceclaw.app.FaceclawMediaNotificationListenerService.removeListenerStateObserver(listenerStateObserver);
-            listenerStateObserver = null;
-        }
-    };
-}
-function addNotificationListener(listeners, listener) {
-    listeners.add(listener);
-    ensureNativeNotificationListener();
-    return () => {
-        listeners.delete(listener);
-        if (notificationPostedListeners.size === 0 && notificationRemovedListeners.size === 0) {
-            removeNativeNotificationListener();
-        }
-    };
-}
-function normalizeNotification(value) {
-    if (!value || typeof value !== "object")
-        return null;
-    const key = String(value.key ?? "");
-    if (!key)
-        return null;
-    const actions = Array.isArray(value.actions)
-        ? value.actions.map(normalizeAction).filter((item) => Boolean(item))
-        : [];
-    return {
-        key,
-        packageName: String(value.packageName ?? ""),
-        appName: String(value.appName ?? value.packageName ?? ""),
-        title: String(value.title ?? ""),
-        text: String(value.text ?? ""),
-        bigText: String(value.bigText ?? ""),
-        subText: String(value.subText ?? ""),
-        infoText: String(value.infoText ?? ""),
-        summaryText: String(value.summaryText ?? ""),
-        category: String(value.category ?? ""),
-        lines: Array.isArray(value.lines) ? value.lines.map((line) => String(line)).filter(Boolean) : [],
-        postTime: Number(value.postTime) || 0,
-        when: Number(value.when) || 0,
-        actions,
-        foregroundService: Boolean(value.foregroundService),
-        hasPicture: Boolean(value.hasPicture),
-        hasLargeIcon: Boolean(value.hasLargeIcon),
-        hasCustomView: Boolean(value.hasCustomView),
-        customText: Array.isArray(value.customText) ? value.customText.map((text) => String(text)).filter(Boolean) : [],
-    };
-}
-function ensureNativeNotificationListener() {
-    if (!global.isAndroid || notificationListenerProxy)
-        return;
-    notificationListenerProxy = new com.faceclaw.app.FaceclawNotificationListener({
-        onNotificationPosted: (notificationKey) => {
-            dispatchNotificationEvent(notificationPostedListeners, notificationKey);
-        },
-        onNotificationRemoved: (notificationKey) => {
-            dispatchNotificationEvent(notificationRemovedListeners, notificationKey);
-        },
-    });
-    com.faceclaw.app.FaceclawMediaNotificationListenerService.addNotificationListener(notificationListenerProxy);
-}
-function dispatchNotificationEvent(listeners, notificationKey) {
-    invalidateIconCaches();
-    const key = String(notificationKey);
-    const snapshot = Array.from(listeners);
-    setTimeout(() => {
-        for (const listener of snapshot) {
-            listener(key);
-        }
-    }, 0);
-}
-function removeNativeNotificationListener() {
-    if (!global.isAndroid || !notificationListenerProxy)
-        return;
-    com.faceclaw.app.FaceclawMediaNotificationListenerService.removeNotificationListener(notificationListenerProxy);
-    notificationListenerProxy = null;
-}
-function normalizeAction(value) {
-    if (!value || typeof value !== "object")
-        return null;
-    const title = String(value.title ?? "");
-    if (!title)
-        return null;
-    const index = Number(value.index);
-    if (!Number.isFinite(index))
-        return null;
-    return {
-        index,
-        title,
-        enabled: Boolean(value.enabled),
-    };
-}
 
 } },
 "app/native/notification-sources.ts": { imports: {"./settings-store":"app/native/settings-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -85034,29 +84492,6 @@ function sampleResourceUsage() {
     };
 }
 exports.sampleResourceUsage = sampleResourceUsage;
-
-} },
-"app/native/reverse-geocode.ts": { imports: {"@nativescript/core":"@nativescript/core"}, workers: {}, run: function (exports, require, global, module, Worker) {
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.reverseGeocode = void 0;
-const core_1 = require("@nativescript/core");
-/** The place at a coordinate from Android's Geocoder, or null when the phone can't name it. */
-function reverseGeocode(latitude, longitude) {
-    const context = core_1.Utils.android.getApplicationContext();
-    if (!context)
-        return Promise.resolve(null);
-    return new Promise((resolve) => {
-        const geocoder = new com.faceclaw.app.FaceclawReverseGeocoder(context);
-        // The lookup thread holds the listener proxy until its one callback.
-        geocoder.lookup(latitude, longitude, new com.faceclaw.app.FaceclawReverseGeocoder.Listener({
-            onResult: (locality, region, country) => {
-                resolve({ locality: locality ? String(locality) : "", region: region ? String(region) : "", country: country ? String(country) : "" });
-            },
-        }));
-    });
-}
-exports.reverseGeocode = reverseGeocode;
 
 } },
 "app/native/ring-status.ts": { imports: {"@nativescript/core":"@nativescript/core"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -87605,81 +87040,57 @@ class WearBridge {
 exports.wearBridge = new WearBridge();
 
 } },
-"app/native/weather.ts": { imports: {"./location-permissions":"app/native/location-permissions.ts","./location":"app/native/location.ts","./reverse-geocode":"app/native/reverse-geocode.ts","./settings-store":"app/native/settings-store.ts","../util/http":"app/util/http.ts","../version":"app/version.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/native/weather.ts": { imports: {"../../../../app/native/location-permissions":"app/native/location-permissions.ts","../world":"sdk/simulator/faceclaw/world.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.weatherBridge = exports.WeatherBridge = exports.WEATHER_SOURCE_NAMES = void 0;
-const location_permissions_1 = require("./location-permissions");
-const location_1 = require("./location");
-const reverse_geocode_1 = require("./reverse-geocode");
-const settings_store_1 = require("./settings-store");
-const http_1 = require("../util/http");
-const version_1 = require("../version");
-/** Short source names for the Weather app's credit line. */
+const location_permissions_1 = require("../../../../app/native/location-permissions");
+const world_1 = require("../world");
+/** Keep in sync with WEATHER_SOURCE_NAMES in the phone file. */
 exports.WEATHER_SOURCE_NAMES = {
     nws: "NWS",
     "open-meteo": "Open-Meteo",
 };
-const NWS_API_ROOT = "https://api.weather.gov";
-const NWS_HEADERS = {
-    Accept: "application/geo+json",
-    // NWS asks callers to identify themselves with a contact address.
-    "User-Agent": `${version_1.USER_AGENT} (https://github.com/jimrandomh/faceclaw)`,
+/** The source the tab's weather is credited to. */
+const SIM_SOURCE = "open-meteo";
+/** How far apart the forecast's periods start: the phone's services give a day and a night each day. */
+const PERIOD_MS = 12 * 60 * 60 * 1000;
+// Keep in sync with the same messages in the phone file (DEFAULT_STATE, refresh, the fetch failure text).
+const STATUS = {
+    noPermission: "Location permission is required for local weather.",
+    updated: "Weather updated.",
+    unreachable: "Couldn't reach the weather service. Check the phone's connection and retry.",
 };
-// Free for non-commercial use without a key; data is CC BY 4.0, credited
-// on the Weather app's source line and in ACKNOWLEDGEMENTS.md.
-const OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
-/**
- * Days of hourly forecast to ask Open-Meteo for, from local midnight today:
- * enough that MAX_FORECAST_PERIODS periods from any hour end before it does.
- */
-const OPEN_METEO_FORECAST_DAYS = 8;
-/** Local hours Open-Meteo forecast days and nights start at, as NWS periods do. */
-const DAY_START_HOUR = 6;
-const NIGHT_START_HOUR = 18;
-/** How long a place-name lookup may hold up an Open-Meteo refresh. */
-const GEOCODE_TIMEOUT_MS = 10000;
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-/** Refresh period while the Weather app is open. */
-const APP_REFRESH_MS = 30 * 60 * 1000;
-/** Refresh period for the status-bar and system-card indicators. */
-const BACKGROUND_REFRESH_MS = 60 * 60 * 1000;
-/** Delay before retrying after a failed refresh (capped at the period). */
-const RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 20000;
-const MAX_FORECAST_PERIODS = 14;
-/** Settings-store key holding the last successful refresh. */
-const CACHE_KEY = "weather.cache";
-const CACHE_VERSION = 1;
-const DEFAULT_STATE = {
-    phase: "permission-required",
-    status: "Location permission is required for local weather.",
-    source: null,
-    locationName: "",
-    current: null,
-    forecast: [],
-    lastUpdatedMs: null,
-};
-/**
- * Shared weather state, refreshed on a schedule while anything shows it:
- * every 30 minutes while the Weather app is open, and hourly while a weather
- * indicator (status bar or Glanceboard system card) is enabled and the
- * glasses session is up. The last successful refresh is persisted, so a
- * restart shows it at once and the schedule counts from its age.
- */
+const EMPTY = { source: null, locationName: "", current: null, forecast: [], lastUpdatedMs: null };
+function stateNow() {
+    if (!(0, location_permissions_1.hasLocationPermission)())
+        return { ...EMPTY, phase: "permission-required", status: STATUS.noPermission };
+    const weather = world_1.simWorld.weather();
+    if (!weather)
+        return { ...EMPTY, phase: "error", status: STATUS.unreachable };
+    const nowMs = Date.now();
+    return {
+        phase: "ready",
+        status: STATUS.updated,
+        source: SIM_SOURCE,
+        locationName: weather.place,
+        current: {
+            temperatureF: weather.temperatureF, description: weather.description, humidityPercent: weather.humidityPercent,
+            windSpeedMph: weather.windSpeedMph, windDirection: weather.windDirection, timestampMs: nowMs, observed: true,
+            condition: weather.condition, isDaytime: weather.daytime,
+        },
+        forecast: weather.forecast.map((period, index) => ({
+            name: period.name, startTimeMs: nowMs + index * PERIOD_MS, temperatureF: period.temperatureF,
+            shortForecast: period.description, detailedForecast: period.description, precipitationPercent: null,
+            windSpeed: `${weather.windSpeedMph} mph`, windDirection: weather.windDirection, isDaytime: period.daytime, condition: period.condition,
+        })),
+        lastUpdatedMs: nowMs,
+    };
+}
 class WeatherBridge {
     constructor() {
         this.listeners = new Set();
-        this.loadedState = null;
-        this.refreshTimer = null;
-        this.refreshInFlight = null;
-        /** Start of the latest refresh attempt, successful or not. */
-        this.lastAttemptMs = null;
-        this.appOpen = false;
-        this.sessionActive = false;
-        this.backgroundWanted = false;
+        world_1.simPhoneDataChanged.weather = () => this.emit();
     }
     onStateChange(listener) {
         this.listeners.add(listener);
@@ -87687,653 +87098,20 @@ class WeatherBridge {
         return () => this.listeners.delete(listener);
     }
     snapshot() {
-        return cloneState(this.state);
+        return stateNow();
     }
-    /** The Weather app opened (or asked to retry): refresh now, then every 30 minutes. */
-    start() {
-        this.appOpen = true;
-        void this.refreshNow();
-    }
-    /** The Weather app closed; any indicator schedule continues. */
-    stop() {
-        this.appOpen = false;
-        this.schedule();
-    }
-    /** Whether a glasses session is up; indicator refreshes only run during one. */
-    setSessionActive(active) {
-        if (active === this.sessionActive)
-            return;
-        this.sessionActive = active;
-        this.schedule();
-    }
-    /** Whether an indicator wants hourly refreshes (see app/apps/weather/weather-indicators.ts). */
-    setBackgroundRefresh(enabled) {
-        if (enabled === this.backgroundWanted)
-            return;
-        this.backgroundWanted = enabled;
-        this.schedule();
-    }
-    async refreshNow() {
-        if (this.refreshInFlight)
-            return this.refreshInFlight;
-        this.clearRefreshTimer();
-        this.lastAttemptMs = Date.now();
-        if (!(0, location_permissions_1.hasLocationPermission)()) {
-            this.state = cloneState(DEFAULT_STATE);
-            this.emit();
-            this.schedule();
-            return;
-        }
-        this.refreshInFlight = this.refresh();
-        try {
-            await this.refreshInFlight;
-        }
-        finally {
-            this.refreshInFlight = null;
-            this.schedule();
-        }
-    }
-    get state() {
-        if (!this.loadedState)
-            this.loadedState = loadCachedState();
-        return this.loadedState;
-    }
-    set state(state) {
-        this.loadedState = state;
-    }
-    refreshIntervalMs() {
-        if (this.appOpen)
-            return APP_REFRESH_MS;
-        if (this.sessionActive && this.backgroundWanted)
-            return BACKGROUND_REFRESH_MS;
-        return null;
-    }
-    /**
-     * Arm the timer for the next refresh: one period after the last success,
-     * but no sooner than the retry delay after a failed attempt.
-     */
-    schedule() {
-        this.clearRefreshTimer();
-        // A running refresh reschedules when it settles.
-        if (this.refreshInFlight)
-            return;
-        const intervalMs = this.refreshIntervalMs();
-        if (intervalMs === null)
-            return;
-        const lastSuccessMs = this.state.lastUpdatedMs ?? -Infinity;
-        const lastAttemptMs = this.lastAttemptMs ?? -Infinity;
-        const dueMs = Math.max(lastSuccessMs + intervalMs, lastAttemptMs + Math.min(intervalMs, RETRY_AFTER_FAILURE_MS));
-        this.refreshTimer = setTimeout(() => {
-            this.refreshTimer = null;
-            void this.refreshNow();
-        }, Math.max(0, dueMs - Date.now()));
-    }
-    clearRefreshTimer() {
-        if (this.refreshTimer) {
-            clearTimeout(this.refreshTimer);
-            this.refreshTimer = null;
-        }
-    }
-    async refresh() {
-        try {
-            this.state = { ...this.state, phase: "locating", status: "Getting current location..." };
-            this.emit();
-            const location = await (0, location_1.getCurrentLocation)();
-            this.state = { ...this.state, phase: "loading", status: "Loading weather..." };
-            this.emit();
-            const weather = await loadWeather(location);
-            this.state = {
-                phase: "ready",
-                status: "Weather updated.",
-                source: weather.source,
-                locationName: weather.locationName,
-                current: weather.current,
-                forecast: weather.forecast,
-                lastUpdatedMs: Date.now(),
-            };
-            saveCachedState(this.state);
-            this.emit();
-        }
-        catch (error) {
-            const message = friendlyWeatherError(error);
-            console.warn(`weather refresh failed: ${message}`);
-            this.state = {
-                ...this.state,
-                phase: "error",
-                status: message,
-            };
-            this.emit();
-        }
-    }
+    start() { this.emit(); }
+    stop() { }
+    setSessionActive(_active) { }
+    setBackgroundRefresh(_enabled) { }
+    async refreshNow() { this.emit(); }
     emit() {
-        const snapshot = this.snapshot();
-        for (const listener of this.listeners)
-            listener(snapshot);
+        const state = this.snapshot();
+        for (const listener of Array.from(this.listeners))
+            listener(state);
     }
 }
 exports.WeatherBridge = WeatherBridge;
-/** The persisted last refresh, or the default state when there is none (or no permission to refresh it). */
-function loadCachedState() {
-    try {
-        if (!(0, location_permissions_1.hasLocationPermission)())
-            return cloneState(DEFAULT_STATE);
-        const raw = (0, settings_store_1.getStringSetting)(CACHE_KEY, "");
-        if (!raw)
-            return cloneState(DEFAULT_STATE);
-        const cache = JSON.parse(raw);
-        if (!cache ||
-            cache.version !== CACHE_VERSION ||
-            typeof cache.lastUpdatedMs !== "number" ||
-            !Array.isArray(cache.forecast)) {
-            return cloneState(DEFAULT_STATE);
-        }
-        return cloneState({
-            phase: "ready",
-            status: "Weather updated.",
-            source: cache.source === "open-meteo" ? "open-meteo" : "nws",
-            locationName: typeof cache.locationName === "string" ? cache.locationName : "",
-            current: cache.current && typeof cache.current === "object" ? cache.current : null,
-            forecast: cache.forecast,
-            lastUpdatedMs: cache.lastUpdatedMs,
-        });
-    }
-    catch (error) {
-        console.warn(`weather cache unreadable: ${error}`);
-        return cloneState(DEFAULT_STATE);
-    }
-}
-function saveCachedState(state) {
-    if (state.lastUpdatedMs === null)
-        return;
-    const cache = {
-        version: CACHE_VERSION,
-        source: state.source ?? undefined,
-        locationName: state.locationName,
-        current: state.current,
-        forecast: state.forecast,
-        lastUpdatedMs: state.lastUpdatedMs,
-    };
-    try {
-        (0, settings_store_1.setStringSetting)(CACHE_KEY, JSON.stringify(cache));
-    }
-    catch (error) {
-        console.warn(`weather cache write failed: ${error}`);
-    }
-}
-/** NWS where it has coverage (the US and its territories), Open-Meteo everywhere else. */
-async function loadWeather(location) {
-    return (await loadNwsWeather(location)) ?? loadOpenMeteoWeather(location);
-}
-/** NWS weather, or null when the location is outside its coverage. */
-async function loadNwsWeather(location) {
-    // NWS recommends no more than four decimals for its point lookup.
-    const latitude = location.latitude.toFixed(4);
-    const longitude = location.longitude.toFixed(4);
-    let point;
-    try {
-        point = await fetchNwsJson(`${NWS_API_ROOT}/points/${latitude},${longitude}`);
-    }
-    catch (error) {
-        if (error instanceof WeatherHttpError && error.status === 404)
-            return null;
-        throw error;
-    }
-    const properties = point.properties;
-    const forecastUrl = stringValue(properties?.forecast);
-    const hourlyUrl = stringValue(properties?.forecastHourly);
-    const stationsUrl = stringValue(properties?.observationStations);
-    if (!forecastUrl)
-        throw new Error("NWS did not provide a forecast for this location.");
-    const [forecastResponse, hourlyResponse, observation] = await Promise.all([
-        fetchNwsJson(forecastUrl),
-        hourlyUrl ? fetchNwsJson(hourlyUrl).catch(() => null) : Promise.resolve(null),
-        stationsUrl ? loadLatestObservation(stationsUrl).catch(() => null) : Promise.resolve(null),
-    ]);
-    const forecast = (forecastResponse.properties?.periods ?? [])
-        .map(normalizeForecastPeriod)
-        .filter((period) => period !== null)
-        .slice(0, MAX_FORECAST_PERIODS);
-    if (!forecast.length)
-        throw new Error("NWS returned an empty forecast.");
-    const hourly = (hourlyResponse?.properties?.periods ?? [])
-        .map(normalizeForecastPeriod)
-        .find((period) => period !== null);
-    return {
-        source: "nws",
-        locationName: pointLocationName(point, latitude, longitude),
-        current: observation ? normalizeObservation(observation, hourly) : currentFromHourly(hourly, forecast[0]),
-        forecast,
-    };
-}
-async function loadLatestObservation(stationsUrl) {
-    const stations = await fetchNwsJson(stationsUrl);
-    const stationUrl = stringValue(stations.features?.[0]?.id);
-    if (!stationUrl)
-        return null;
-    return fetchNwsJson(`${stationUrl}/observations/latest`);
-}
-function fetchNwsJson(url) {
-    return fetchWeatherJson(url, "National Weather Service", NWS_HEADERS);
-}
-/** A weather request the server answered with an error status. */
-class WeatherHttpError extends Error {
-    constructor(sourceName, status) {
-        super(`${sourceName} request failed (HTTP ${status}).`);
-        this.status = status;
-    }
-}
-async function fetchWeatherJson(url, sourceName, headers) {
-    const request = (0, http_1.fetchWithUserAgent)(url, headers ? { headers } : undefined);
-    let timeoutHandle = null;
-    const timeout = new Promise((_resolve, reject) => {
-        timeoutHandle = setTimeout(() => reject(new Error("Weather request timed out.")), FETCH_TIMEOUT_MS);
-    });
-    try {
-        const response = await Promise.race([request, timeout]);
-        if (!response.ok)
-            throw new WeatherHttpError(sourceName, response.status);
-        return (await response.json());
-    }
-    finally {
-        if (timeoutHandle)
-            clearTimeout(timeoutHandle);
-    }
-}
-function normalizeObservation(response, hourly) {
-    const properties = response.properties;
-    const temperatureF = convertTemperatureToF(properties?.temperature);
-    const windSpeedMph = convertSpeedToMph(properties?.windSpeed);
-    const windDegrees = finiteNumber(properties?.windDirection?.value);
-    const textDescription = stringValue(properties?.textDescription);
-    const icon = parseNwsIcon(properties?.icon);
-    return {
-        temperatureF: temperatureF ?? hourly?.temperatureF ?? null,
-        description: textDescription || hourly?.shortForecast || "Current conditions",
-        humidityPercent: finiteNumber(properties?.relativeHumidity?.value),
-        windSpeedMph,
-        windDirection: windDegrees === null ? hourly?.windDirection ?? "" : degreesToCompass(windDegrees),
-        timestampMs: timestampValue(properties?.timestamp),
-        observed: true,
-        condition: icon.condition ?? conditionFromText(textDescription) ?? hourly?.condition ?? null,
-        isDaytime: icon.isDaytime ?? hourly?.isDaytime ?? isLocalDaytime(),
-    };
-}
-function currentFromHourly(hourly, fallback) {
-    const source = hourly ?? fallback;
-    return {
-        temperatureF: source.temperatureF,
-        description: source.shortForecast || "Current forecast",
-        humidityPercent: null,
-        windSpeedMph: firstNumberInText(source.windSpeed),
-        windDirection: source.windDirection,
-        timestampMs: source.startTimeMs || null,
-        observed: false,
-        condition: source.condition,
-        isDaytime: source.isDaytime,
-    };
-}
-function normalizeForecastPeriod(value) {
-    if (!value || typeof value !== "object")
-        return null;
-    const name = stringValue(value.name);
-    const temperature = finiteNumber(value.temperature);
-    const unit = stringValue(value.temperatureUnit).toUpperCase();
-    const shortForecast = stringValue(value.shortForecast);
-    const icon = parseNwsIcon(value.icon);
-    return {
-        name: name || "Forecast",
-        startTimeMs: timestampValue(value.startTime) ?? 0,
-        temperatureF: temperature === null ? null : unit === "C" ? temperature * 9 / 5 + 32 : temperature,
-        shortForecast,
-        detailedForecast: stringValue(value.detailedForecast),
-        precipitationPercent: finiteNumber(value.probabilityOfPrecipitation?.value),
-        windSpeed: stringValue(value.windSpeed),
-        windDirection: stringValue(value.windDirection),
-        isDaytime: icon.isDaytime ?? Boolean(value.isDaytime),
-        condition: icon.condition ?? conditionFromText(shortForecast),
-    };
-}
-// NWS icon codes (https://api.weather.gov/icons) by the condition they show.
-const NWS_ICON_CONDITIONS = {
-    skc: "clear",
-    hot: "clear",
-    cold: "clear",
-    few: "partly-cloudy",
-    sct: "partly-cloudy",
-    bkn: "cloudy",
-    ovc: "cloudy",
-    wind_skc: "wind",
-    wind_few: "wind",
-    wind_sct: "wind",
-    wind_bkn: "wind",
-    wind_ovc: "wind",
-    fog: "fog",
-    haze: "fog",
-    smoke: "fog",
-    dust: "fog",
-    rain: "rain",
-    rain_showers: "rain",
-    rain_showers_hi: "showers",
-    tsra: "thunderstorm",
-    tsra_sct: "thunderstorm",
-    tsra_hi: "thunderstorm",
-    tornado: "thunderstorm",
-    hurricane: "thunderstorm",
-    tropical_storm: "thunderstorm",
-    snow: "snow",
-    blizzard: "snow",
-    sleet: "sleet",
-    fzra: "sleet",
-    rain_fzra: "sleet",
-    snow_fzra: "sleet",
-    rain_sleet: "sleet",
-    snow_sleet: "sleet",
-    rain_snow: "sleet",
-};
-/**
- * Condition and day/night from an NWS icon URL such as
- * ".../icons/land/day/tsra_sct,40/rain,20?size=medium". A period that
- * changes partway lists two codes; the first is the one in effect now.
- */
-function parseNwsIcon(value) {
-    const match = stringValue(value).match(/\/icons\/[^/]+\/(day|night)\/([a-z_]+)/);
-    if (!match)
-        return { condition: null, isDaytime: null };
-    return { condition: NWS_ICON_CONDITIONS[match[2]] ?? null, isDaytime: match[1] === "day" };
-}
-/** Condition from an NWS text description ("Chance Rain Showers"), for when there is no icon. */
-function conditionFromText(text) {
-    const lower = text.toLowerCase();
-    if (/thunder|t-storm|tstorm/.test(lower))
-        return "thunderstorm";
-    if (/freezing|sleet|ice pellets|wintry|hail|rain and snow|snow and rain/.test(lower))
-        return "sleet";
-    if (/snow|flurr|blizzard/.test(lower))
-        return "snow";
-    if (/drizzle/.test(lower))
-        return "drizzle";
-    if (/rain|showers/.test(lower))
-        return /chance|slight|scattered|isolated|patchy/.test(lower) ? "showers" : "rain";
-    if (/fog|haze|smoke|dust|mist/.test(lower))
-        return "fog";
-    if (/windy|breezy|blustery/.test(lower))
-        return "wind";
-    if (/partly|few clouds|mostly sunny|mostly clear/.test(lower))
-        return "partly-cloudy";
-    if (/cloud|overcast/.test(lower))
-        return "cloudy";
-    if (/sunny|clear|fair/.test(lower))
-        return "clear";
-    return null;
-}
-async function loadOpenMeteoWeather(location) {
-    const latitude = location.latitude.toFixed(4);
-    const longitude = location.longitude.toFixed(4);
-    const query = [
-        `latitude=${latitude}`,
-        `longitude=${longitude}`,
-        "current=temperature_2m,relative_humidity_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m",
-        "hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m",
-        `forecast_days=${OPEN_METEO_FORECAST_DAYS}`,
-        // Local-time periods need the location's UTC offset, which timezone=auto adds.
-        "timezone=auto",
-        "timeformat=unixtime",
-        "temperature_unit=fahrenheit",
-        "wind_speed_unit=mph",
-    ].join("&");
-    const [response, placeName] = await Promise.all([
-        fetchWeatherJson(`${OPEN_METEO_FORECAST_URL}?${query}`, "Open-Meteo"),
-        lookUpPlaceName(location),
-    ]);
-    const forecast = openMeteoForecastPeriods(response, Date.now()).slice(0, MAX_FORECAST_PERIODS);
-    if (!forecast.length)
-        throw new Error("Open-Meteo returned an empty forecast.");
-    return {
-        source: "open-meteo",
-        locationName: placeName || `${latitude}, ${longitude}`,
-        current: normalizeOpenMeteoCurrent(response) ?? currentFromHourly(undefined, forecast[0]),
-        forecast,
-    };
-}
-/** Open-Meteo's current conditions, which come from its forecast models rather than a station. */
-function normalizeOpenMeteoCurrent(response) {
-    const current = response.current;
-    if (!current || typeof current !== "object")
-        return null;
-    const wmo = wmoCode(finiteNumber(current.weather_code));
-    const windDegrees = finiteNumber(current.wind_direction_10m);
-    const time = finiteNumber(current.time);
-    const isDay = finiteNumber(current.is_day);
-    return {
-        temperatureF: finiteNumber(current.temperature_2m),
-        description: wmo?.description ?? "Current conditions",
-        humidityPercent: finiteNumber(current.relative_humidity_2m),
-        windSpeedMph: finiteNumber(current.wind_speed_10m),
-        windDirection: windDegrees === null ? "" : degreesToCompass(windDegrees),
-        timestampMs: time === null ? null : time * 1000,
-        observed: false,
-        condition: wmo?.condition ?? null,
-        isDaytime: isDay === null ? isLocalDaytime() : isDay === 1,
-    };
-}
-/**
- * NWS-style day (6am-6pm) and night periods from Open-Meteo's hourly
- * forecast, in the location's local time: each has its warmest daytime or
- * coolest nighttime temperature, its highest chance of rain, and the weather
- * from periodWeatherCode. The current period counts only the hours left in
- * it. Local time uses today's UTC offset, so periods after a DST change are
- * an hour off.
- */
-function openMeteoForecastPeriods(response, nowMs) {
-    const hourly = response.hourly;
-    const times = numberArray(hourly?.time);
-    const temperatures = numberArray(hourly?.temperature_2m);
-    const precipitation = numberArray(hourly?.precipitation_probability);
-    const codes = numberArray(hourly?.weather_code);
-    const windSpeeds = numberArray(hourly?.wind_speed_10m);
-    const windDirections = numberArray(hourly?.wind_direction_10m);
-    const offsetMs = (finiteNumber(response.utc_offset_seconds) ?? 0) * 1000;
-    const todayIndex = Math.floor((nowMs + offsetMs) / DAY_MS);
-    // The hourly indexes of each period still to come, in order.
-    const groups = [];
-    times.forEach((time, index) => {
-        if (time === null || time * 1000 + HOUR_MS <= nowMs)
-            return;
-        const localMs = time * 1000 + offsetMs;
-        const hour = new Date(localMs).getUTCHours();
-        const isDaytime = hour >= DAY_START_HOUR && hour < NIGHT_START_HOUR;
-        // A night belongs to the date it starts on.
-        const dayIndex = Math.floor(localMs / DAY_MS) - (hour < DAY_START_HOUR ? 1 : 0);
-        const last = groups[groups.length - 1];
-        if (last && last.dayIndex === dayIndex && last.isDaytime === isDaytime)
-            last.hours.push(index);
-        else
-            groups.push({ dayIndex, isDaytime, hours: [index] });
-    });
-    return groups.map(({ dayIndex, isDaytime, hours }) => {
-        const during = (values) => hours.map((index) => values[index] ?? null);
-        const wmo = wmoCode(periodWeatherCode(during(codes)));
-        const speeds = during(windSpeeds);
-        const windiest = maxValue(speeds);
-        const windDegrees = windiest === null ? null : windDirections[hours[speeds.indexOf(windiest)]] ?? null;
-        return {
-            name: openMeteoPeriodName(dayIndex, isDaytime, todayIndex),
-            startTimeMs: times[hours[0]] * 1000,
-            temperatureF: isDaytime ? maxValue(during(temperatures)) : minValue(during(temperatures)),
-            shortForecast: wmo?.description ?? "",
-            detailedForecast: "",
-            precipitationPercent: maxValue(during(precipitation)),
-            windSpeed: windiest === null ? "" : `${Math.round(windiest)} mph`,
-            windDirection: windDegrees === null ? "" : degreesToCompass(windDegrees),
-            isDaytime,
-            condition: wmo?.condition ?? null,
-        };
-    });
-}
-/**
- * The most severe weather code that lasts at least two hours of a period (or
- * its only hour), so one stray hour of drizzle doesn't name it. WMO codes
- * rise with severity, as Open-Meteo's own daily summaries assume.
- */
-function periodWeatherCode(codes) {
-    const known = codes.filter((code) => code !== null).sort((a, b) => b - a);
-    return known.length ? known[Math.min(1, known.length - 1)] : null;
-}
-/** "Today", "Tonight", "Friday", "Friday Night", or "Overnight" for last night's remainder. */
-function openMeteoPeriodName(dayIndex, isDaytime, todayIndex) {
-    if (dayIndex < todayIndex)
-        return "Overnight";
-    if (dayIndex === todayIndex)
-        return isDaytime ? "Today" : "Tonight";
-    const weekday = WEEKDAYS[new Date(dayIndex * DAY_MS).getUTCDay()];
-    return isDaytime ? weekday : `${weekday} Night`;
-}
-// WMO weather interpretation codes, as Open-Meteo reports them
-// (https://open-meteo.com/en/docs#weather_variable_documentation).
-const WMO_CODES = {
-    0: { description: "Clear", condition: "clear" },
-    1: { description: "Mostly Clear", condition: "partly-cloudy" },
-    2: { description: "Partly Cloudy", condition: "partly-cloudy" },
-    3: { description: "Overcast", condition: "cloudy" },
-    45: { description: "Fog", condition: "fog" },
-    48: { description: "Freezing Fog", condition: "fog" },
-    51: { description: "Light Drizzle", condition: "drizzle" },
-    53: { description: "Drizzle", condition: "drizzle" },
-    55: { description: "Heavy Drizzle", condition: "drizzle" },
-    56: { description: "Light Freezing Drizzle", condition: "sleet" },
-    57: { description: "Freezing Drizzle", condition: "sleet" },
-    61: { description: "Light Rain", condition: "rain" },
-    63: { description: "Rain", condition: "rain" },
-    65: { description: "Heavy Rain", condition: "rain" },
-    66: { description: "Light Freezing Rain", condition: "sleet" },
-    67: { description: "Freezing Rain", condition: "sleet" },
-    71: { description: "Light Snow", condition: "snow" },
-    73: { description: "Snow", condition: "snow" },
-    75: { description: "Heavy Snow", condition: "snow" },
-    77: { description: "Snow Grains", condition: "snow" },
-    80: { description: "Light Rain Showers", condition: "showers" },
-    81: { description: "Rain Showers", condition: "showers" },
-    82: { description: "Heavy Rain Showers", condition: "rain" },
-    85: { description: "Light Snow Showers", condition: "snow" },
-    86: { description: "Heavy Snow Showers", condition: "snow" },
-    95: { description: "Thunderstorms", condition: "thunderstorm" },
-    96: { description: "Thunderstorms and Hail", condition: "thunderstorm" },
-    99: { description: "Thunderstorms and Heavy Hail", condition: "thunderstorm" },
-};
-function wmoCode(code) {
-    return code === null ? undefined : WMO_CODES[code];
-}
-/** "Sydney, Australia" from the phone's geocoder, or "" when it can't name the place in time. */
-async function lookUpPlaceName(location) {
-    let timeoutHandle = null;
-    const timeout = new Promise((resolve) => {
-        timeoutHandle = setTimeout(() => resolve(null), GEOCODE_TIMEOUT_MS);
-    });
-    try {
-        const place = await Promise.race([
-            (0, reverse_geocode_1.reverseGeocode)(location.latitude, location.longitude).catch((error) => {
-                console.warn(`weather place lookup failed: ${error}`);
-                return null;
-            }),
-            timeout,
-        ]);
-        return placeLabel(place);
-    }
-    finally {
-        if (timeoutHandle)
-            clearTimeout(timeoutHandle);
-    }
-}
-/** The city (or failing that, the region) and country. */
-function placeLabel(place) {
-    if (!place)
-        return "";
-    const local = place.locality || place.region;
-    if (!local || local === place.country)
-        return place.country;
-    return place.country ? `${local}, ${place.country}` : local;
-}
-/** Rough day/night by the phone's clock, for when NWS gives no hint. */
-function isLocalDaytime() {
-    const hour = new Date().getHours();
-    return hour >= 6 && hour < 18;
-}
-function convertTemperatureToF(measure) {
-    const value = finiteNumber(measure?.value);
-    if (value === null)
-        return null;
-    const unit = stringValue(measure?.unitCode).toLowerCase();
-    if (unit.includes("degc"))
-        return value * 9 / 5 + 32;
-    return value;
-}
-function convertSpeedToMph(measure) {
-    const value = finiteNumber(measure?.value);
-    if (value === null)
-        return null;
-    const unit = stringValue(measure?.unitCode).toLowerCase();
-    if (unit.includes("km_h"))
-        return value * 0.621371;
-    if (unit.includes("m_s"))
-        return value * 2.23694;
-    return value;
-}
-function pointLocationName(point, latitude, longitude) {
-    const relative = point.properties?.relativeLocation?.properties;
-    const city = stringValue(relative?.city);
-    const state = stringValue(relative?.state);
-    return [city, state].filter(Boolean).join(", ") || `${latitude}, ${longitude}`;
-}
-function degreesToCompass(value) {
-    const directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    return directions[Math.round((((value % 360) + 360) % 360) / 45) % directions.length];
-}
-function firstNumberInText(value) {
-    const match = value.match(/\d+(?:\.\d+)?/);
-    return match ? Number(match[0]) : null;
-}
-function finiteNumber(value) {
-    if (value === null || value === undefined || typeof value === "boolean")
-        return null;
-    if (typeof value === "string" && !value.trim())
-        return null;
-    const number = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(number) ? number : null;
-}
-function numberArray(value) {
-    return Array.isArray(value) ? value.map((item) => finiteNumber(item)) : [];
-}
-function maxValue(values) {
-    const numbers = values.filter((value) => value !== null);
-    return numbers.length ? Math.max(...numbers) : null;
-}
-function minValue(values) {
-    const numbers = values.filter((value) => value !== null);
-    return numbers.length ? Math.min(...numbers) : null;
-}
-function timestampValue(value) {
-    if (typeof value !== "string")
-        return null;
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) ? timestamp : null;
-}
-function stringValue(value) {
-    return typeof value === "string" ? value.trim() : "";
-}
-function friendlyWeatherError(error) {
-    const message = error?.message || String(error);
-    if (/network request failed|failed to fetch|unable to resolve host/i.test(message)) {
-        return "Couldn't reach the weather service. Check the phone's connection and retry.";
-    }
-    return message;
-}
-function cloneState(state) {
-    return {
-        ...state,
-        current: state.current ? { ...state.current } : null,
-        forecast: state.forecast.map((period) => ({ ...period })),
-    };
-}
 exports.weatherBridge = new WeatherBridge();
 
 } },
@@ -139583,10 +138361,10 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simVoice = exports.simWorld = void 0;
+exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simPhoneDataChanged = exports.simVoice = exports.simWorld = void 0;
 /**
  * The simulator's host for Faceclaw's own shell, launcher and windows: what
  * app/g2/dashboard-controller.ts is on Android and ios-preview-controller.ts
@@ -139609,6 +138387,9 @@ const ehpk_1 = require("../../../app/apps/evenhub/ehpk");
 const single_file_1 = require("../../../app/apps/evenhub/sdk/single-file");
 const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
 const voice_control_1 = require("../../../app/native/voice-control");
+const notification_icons_1 = require("../../../app/native/notification-icons");
+const dashboard_settings_1 = require("../../../app/ui/dashboard-settings");
+const notifications_app_1 = require("../../../app/apps/notifications/notifications-app");
 const world_1 = require("./world");
 const worker_window_1 = require("../../../app/ui/shell/worker-window");
 const running_1 = require("../../../app/apps/evenhub/sdk/running");
@@ -139616,6 +138397,7 @@ const log_store_1 = require("../../../app/apps/evenhub/sdk/log-store");
 var world_2 = require("./world");
 Object.defineProperty(exports, "simWorld", { enumerable: true, get: function () { return world_2.simWorld; } });
 Object.defineProperty(exports, "simVoice", { enumerable: true, get: function () { return world_2.simVoice; } });
+Object.defineProperty(exports, "simPhoneDataChanged", { enumerable: true, get: function () { return world_2.simPhoneDataChanged; } });
 /** Frames reach the page at most this often. */
 const FRAME_INTERVAL_MS = 33;
 /** What a one-file app's page reports as the host's version (webview.ts sends "Faceclaw/" and the app's). */
@@ -139716,7 +138498,17 @@ class SimController {
                 this.requestShellRender();
             },
             onScreenStateChanged: () => this.requestShellRender(),
+            openNotificationsWindow: () => this.openInProcessApp(notifications_app_1.NOTIFICATIONS_WINDOW_ID, notifications_app_1.NOTIFICATIONS_SURFACE_ID, (windowOptions) => (0, notifications_app_1.createNotificationsAppWindow)(windowOptions, () => { void this.launchApp("settings"); }), false),
         });
+        // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
+        world_1.simWorld.popUpNotification = (key) => {
+            const notification = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);
+            if (!notification || !(0, dashboard_settings_1.shouldPopUpNewNotification)(notification.packageName))
+                return;
+            const woke = !shell_1.shell.isScreenOn() && shell_1.shell.wake("sidebar");
+            shell_1.shell.openNotificationModal(key, woke);
+            this.requestShellRender();
+        };
         const launcher = (0, launcher_app_1.createLauncherWindow)({
             actions: this.actions,
             apps: () => options.apps
@@ -140003,7 +138795,8 @@ exports.simApps = simApps;
 "sdk/simulator/faceclaw/world.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.simWorld = exports.simVoice = void 0;
+exports.simWorld = exports.simVoice = exports.simPhoneDataChanged = void 0;
+exports.simPhoneDataChanged = { weather: () => { }, calendar: () => { }, media: () => { }, notifications: () => { } };
 exports.simVoice = { feedPcm: () => { }, feedLevel: () => { }, feedTranscript: () => { } };
 exports.simWorld = {
     locationAllowed: () => false,
@@ -140015,6 +138808,14 @@ exports.simWorld = {
     submitSurfaceFrame: () => { },
     canTranscribe: () => false,
     onVoiceWanted: () => { },
+    weather: () => null,
+    calendarAllowed: () => false,
+    calendarEvents: () => [],
+    media: () => null,
+    mediaCommand: () => { },
+    notifications: () => [],
+    dismissNotification: () => { },
+    popUpNotification: () => { },
 };
 
 } }
@@ -140022,7 +138823,7 @@ exports.simWorld = {
   // What phone code reads from the platform's global object.
   var platformGlobal = {"isAndroid":false,"isIOS":false};
   var platformGlobalFor = {"app/native/font-files.ts":{"isAndroid":false,"isIOS":true},"app/graphics/ttf-font.ts":{"isAndroid":false,"isIOS":true}};
-  var sharedModules = ["sdk/simulator/faceclaw/world.ts","app/native/active-display.ts","app/native/compass.ts","app/native/file-access.ts","app/native/imu.ts","app/native/location-permissions.ts","app/native/location-tracker.ts","app/native/location.ts","app/native/lvgl-font.ts","app/native/settings-store.ts","app/native/svg-rasterizer.ts","app/native/voice-control.ts","app/apps/evenhub/sdk/ai.ts"];
+  var sharedModules = ["sdk/simulator/faceclaw/world.ts","app/native/active-display.ts","app/native/calendar-permissions.ts","app/native/calendar.ts","app/native/compass.ts","app/native/file-access.ts","app/native/imu.ts","app/native/location-permissions.ts","app/native/location-tracker.ts","app/native/location.ts","app/native/lvgl-font.ts","app/native/media-controller.ts","app/native/notification-icons.ts","app/native/settings-store.ts","app/native/svg-rasterizer.ts","app/native/voice-control.ts","app/native/weather.ts","app/apps/evenhub/sdk/ai.ts"];
   // The modules this bundle takes from the page's platform stand-ins (SIM_PLATFORM); another bundle on the page may carry its own.
   var platformIds = ["@nativescript/core","app/native/font-renderer.ts","app/graphics/installed-fonts.ts"];
   // One set of module instances per isolate: the page, and each worker. A worker's shared modules come from the page's.
@@ -140093,6 +138894,7 @@ var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself"
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
 var faceclawDeviceListeners = [];   // told when the Glasses tab changes
+var faceclawPhoneData = null;  // told when the Phone data tab changes (world.ts simPhoneDataChanged)
 var faceclawVoice = null;      // where the Microphone and Captions tabs send sound and words in this mode (world.ts simVoice)
 var faceclawListens = false;   // Faceclaw's speech-to-text is running
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
@@ -140626,6 +139428,14 @@ function openFaceclaw() {
       module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
       module.simWorld.onVoiceWanted = faceclawVoiceWanted;
       faceclawVoice = module.simVoice;
+      module.simWorld.weather = phoneWeather;
+      module.simWorld.calendarAllowed = function () { return el("calOn").checked; };
+      module.simWorld.calendarEvents = phoneCalendar;
+      module.simWorld.media = phoneMedia;
+      module.simWorld.mediaCommand = phoneMediaCommand;
+      module.simWorld.notifications = phoneNotifications;
+      module.simWorld.dismissNotification = phoneDismissNotification;
+      faceclawPhoneData = module.simPhoneDataChanged;
       module.simWorld.askModel = function (request) {
         note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
         return Promise.resolve(el("modelReply").value);
@@ -140831,6 +139641,115 @@ function sendMicFrame() {
   }
   if (faceclawOn) { faceclawVoice.feedPcm(new Uint8Array(bytes)); return; }
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "audioEvent", jsonData: { audioPcm: bytes, direction: null, speakerRole: "unknown" } } } });
+}
+// ---- phone data ----
+// The weather the Phone data tab describes, or null when its service is switched off.
+function phoneWeather() {
+  if (!el("wxOn").checked) return null;
+  return {
+    place: el("wxPlace").value, temperatureF: Number(el("wxTemp").value), condition: el("wxCondition").value, description: el("wxWords").value,
+    humidityPercent: Number(el("wxHumidity").value), windSpeedMph: Number(el("wxWind").value), windDirection: el("wxWindDir").value, daytime: el("wxDay").checked,
+    forecast: el("wxForecast").value.split("\n").map(function (line) {
+      var parts = phoneFields(line);
+      return { name: parts[0], temperatureF: Number(parts[1]), condition: PHONE_WEATHER.conditions.indexOf(parts[2]) >= 0 ? parts[2] : PHONE_WEATHER.condition,
+        description: parts[3] || "", daytime: parts[0].toLowerCase().indexOf(PHONE_WEATHER.nightWord) < 0 };
+    }).filter(function (period) { return period.name; })
+  };
+}
+function phoneFields(line) { return line.split(PHONE_WEATHER.fieldSplit).map(function (part) { return part.trim(); }); }
+function phoneLines(id) { return el(id).value.split("\n").filter(function (line) { return line.trim(); }); }
+function phoneChanged(kind) { if (faceclawPhoneData) faceclawPhoneData[kind](); }
+// The calendar's events, timed from the moment they are asked for.
+function phoneCalendar() {
+  var nowMs = Date.now();
+  return phoneLines("calEvents").map(function (line, index) {
+    var parts = phoneFields(line);
+    var startMs = nowMs + Number(parts[0]) * MINUTE_MS;
+    return { id: index, title: parts[2] || "", startMs: startMs, endMs: startMs + Number(parts[1]) * MINUTE_MS, allDay: false, location: parts[3] || "", calendarName: PHONE_CALENDAR.name };
+  }).filter(function (event) { return event.title && isFinite(event.startMs) && isFinite(event.endMs); });
+}
+// The music player: which track of the queue is current, and how far in it was when it last started, stopped or changed.
+var music = { current: 0, positionMs: 0, sinceMs: 0 };
+function musicQueue() {
+  return phoneLines("musicQueue").map(function (line) { var parts = phoneFields(line); return { title: parts[0], artist: parts[1] || "", album: parts[2] || "" }; });
+}
+function musicPosition() {
+  var playedMs = el("musicPlaying").checked ? Date.now() - music.sinceMs : 0;
+  return Math.min(PHONE_MUSIC.trackMs, music.positionMs + playedMs);
+}
+function phoneMedia() {
+  if (!el("musicOn").checked) return null;
+  var queue = musicQueue();
+  return { appName: PHONE_MUSIC.appName, playing: el("musicPlaying").checked, queue: queue, current: Math.min(music.current, queue.length - 1),
+    positionMs: musicPosition(), durationMs: PHONE_MUSIC.trackMs };
+}
+function musicMoved(index) {
+  music.current = Math.max(0, Math.min(index, musicQueue().length - 1));
+  music.positionMs = 0;
+  music.sinceMs = Date.now();
+}
+function showMusic() {
+  var track = el("musicOn").checked && musicQueue()[music.current];
+  el("musicState").textContent = track ? PHONE_MUSIC.current + track.title : PHONE_MUSIC.idle;
+}
+// A transport button pressed on the glasses (native/media-controller.ts).
+function phoneMediaCommand(command) {
+  if (command.kind === "playPause") {
+    music.positionMs = musicPosition();
+    music.sinceMs = Date.now();
+    el("musicPlaying").checked = !el("musicPlaying").checked;
+  } else if (command.kind === "jump") musicMoved(command.index);
+  else musicMoved(music.current + (command.kind === "next" ? 1 : -1));
+  note("music: " + command.kind);
+  showMusic();
+  phoneChanged("media");
+}
+// The phone's notifications. A line is its own key, so one keeps its place on the glasses while the others change.
+function phoneNotifications() {
+  var nowMs = Date.now();
+  return phoneLines("noteList").map(function (line) {
+    var parts = phoneFields(line);
+    return { key: PHONE_NOTES.keyPrefix + line.trim(), packageName: PHONE_NOTES.packagePrefix + parts[0].toLowerCase(), appName: parts[0], title: parts[1] || "", text: parts[2] || "",
+      bigText: "", subText: "", infoText: "", summaryText: "", category: "", lines: [], postTime: nowMs, when: nowMs, actions: [] };
+  });
+}
+function phoneDismissNotification(key) {
+  el("noteList").value = phoneLines("noteList").filter(function (line) { return PHONE_NOTES.keyPrefix + line.trim() !== key; }).join("\n");
+  note("notification dismissed on the glasses");
+}
+function postNotification() {
+  var line = el("noteNew").value.trim();
+  if (!line) return;
+  el("noteList").value = [line].concat(phoneLines("noteList").filter(function (other) { return other.trim() !== line; })).join("\n");
+  note("notification posted: " + line);
+  if (faceclawPhoneData) faceclawPhoneData.notifications(PHONE_NOTES.keyPrefix + line);
+}
+function initPhoneData() {
+  el("calEvents").value = PHONE_CALENDAR.events;
+  PHONE_CALENDAR.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("calendar"); }); });
+  el("musicQueue").value = PHONE_MUSIC.queue;
+  PHONE_MUSIC.inputs.forEach(function (id) { el(id).addEventListener("change", function () { musicMoved(music.current); showMusic(); phoneChanged("media"); }); });
+  el("musicPlaying").addEventListener("change", function () {
+    // The switch has already moved: the time played so far is what the other position would have counted.
+    music.positionMs = el("musicPlaying").checked ? music.positionMs : Math.min(PHONE_MUSIC.trackMs, music.positionMs + Date.now() - music.sinceMs);
+    music.sinceMs = Date.now();
+    phoneChanged("media");
+  });
+  showMusic();
+  el("noteList").value = PHONE_NOTES.list;
+  el("noteNew").value = PHONE_NOTES.fresh;
+  el("noteList").addEventListener("change", function () { phoneChanged("notifications"); });
+  el("notePost").onclick = postNotification;
+  PHONE_WEATHER.conditions.forEach(function (name) { el("wxCondition").appendChild(make("option", "", name)); });
+  el("wxPlace").value = PHONE_WEATHER.place;
+  el("wxTemp").value = PHONE_WEATHER.temperatureF;
+  el("wxCondition").value = PHONE_WEATHER.condition;
+  el("wxWords").value = PHONE_WEATHER.words;
+  el("wxHumidity").value = PHONE_WEATHER.humidityPercent;
+  el("wxWind").value = PHONE_WEATHER.windSpeedMph;
+  el("wxWindDir").value = PHONE_WEATHER.windDirection;
+  el("wxForecast").value = PHONE_WEATHER.forecast;
+  PHONE_WEATHER.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("weather"); }); });
 }
 // Faceclaw's speech stand-in says what it wants: raw sound opens the Microphone tab's feed, speech-to-text arms the Captions tab.
 function faceclawVoiceWanted(wanted) {
@@ -141203,6 +140122,7 @@ function init() {
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
   el("faceclawMode").onclick = function () { el("faceclawApp").setAttribute("aria-current", "false"); openFaceclaw(); };
   el("faceclawApp").onclick = openAppInFaceclaw;
+  initPhoneData();
   el("capScript").value = CAPTION.script;
   el("capState").textContent = CAPTION_STATE.off;
   el("capPlay").onclick = playCaptions;

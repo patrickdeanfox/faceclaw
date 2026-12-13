@@ -36,6 +36,26 @@ async function standInPairs() {
   return native.concat(Object.entries(FACECLAW_STAND_IN_FILES));
 }
 
+// Names a phone file exports that its stand-in leaves out, because they are one phone's own machinery and no other file in the app uses them.
+const NOT_STOOD_IN = {
+  "app/native/media-controller.ts": ["FaceclawMediaControllerBridge", "AndroidMediaSource", "chooseAndroidMediaSource", "AndroidMediaControllerBridge", "withSpotifyExtras"],
+};
+
+test("a name a stand-in leaves out is used by no other app file", () => {
+  const appFiles = fs.readdirSync(path.join(root, "app"), { recursive: true }).filter((name) => name.endsWith(".ts")).map((name) => `app/${name}`);
+  for (const [phoneFile, names] of Object.entries(NOT_STOOD_IN)) {
+    const module = path.basename(phoneFile, ".ts");
+    for (const file of appFiles) {
+      // The phone file and its other-platform twins (name.ios.ts) are what the stand-in replaces.
+      if (path.basename(file).split(".")[0] === module) continue;
+      const source = fs.readFileSync(path.join(root, file), "utf8");
+      for (const line of source.split("\n").filter((text) => text.includes(`/${module}"`))) {
+        for (const name of names) assert.ok(!new RegExp(`\\b${name}\\b`).test(line), `${file} imports ${name}`);
+      }
+    }
+  }
+});
+
 test("a stand-in exports every name its phone file exports", async () => {
   // Names declared in the file, and names passed on from another file in braces; a star re-export must be matched by one.
   const exported = (source) => [...source.matchAll(/^export (?:async )?(?:function|const|let|class|type) (\w+)/gm)].map((match) => match[1])
@@ -44,7 +64,8 @@ test("a stand-in exports every name its phone file exports", async () => {
   for (const [phoneFile, standInFile] of await standInPairs()) {
     const phone = fs.readFileSync(path.join(root, phoneFile), "utf8");
     const standIn = fs.readFileSync(path.join(root, standInFile), "utf8");
-    for (const member of exported(phone)) assert.ok(exported(standIn).includes(member), `${standInFile} lacks ${member}`);
+    const leftOut = NOT_STOOD_IN[phoneFile] ?? [];
+    for (const member of exported(phone)) assert.ok(leftOut.includes(member) || exported(standIn).includes(member), `${standInFile} lacks ${member}`);
     assert.deepEqual(stars(standIn), stars(phone), `${standInFile} passes on different files than ${phoneFile}`);
   }
 });

@@ -24,12 +24,15 @@ import type { EvenHubDeviceStatusSource } from "../../../app/apps/evenhub/device
 
 import { voiceControlBridge } from "../../../app/native/voice-control";
 
+import { readActiveNotifications, ALL_NOTIFICATIONS } from "../../../app/native/notification-icons";
+import { shouldPopUpNewNotification } from "../../../app/ui/dashboard-settings";
+import { createNotificationsAppWindow, NOTIFICATIONS_SURFACE_ID, NOTIFICATIONS_WINDOW_ID } from "../../../app/apps/notifications/notifications-app";
 import { simWorld } from "./world";
 import { WorkerAppHost } from "../../../app/ui/shell/worker-window";
 import { runningSdkApp } from "../../../app/apps/evenhub/sdk/running";
 import { readSdkLog, type SdkLogEntry } from "../../../app/apps/evenhub/sdk/log-store";
 
-export { simWorld, simVoice } from "./world";
+export { simWorld, simVoice, simPhoneDataChanged } from "./world";
 import type { AppContext, AppDefinition } from "../../../app/apps/app-definition";
 import type { InProcessAppOptions, InProcessWindow } from "../../../app/ui/shell/in-process-window";
 
@@ -176,7 +179,18 @@ export class SimController {
         this.requestShellRender();
       },
       onScreenStateChanged: () => this.requestShellRender(),
+      openNotificationsWindow: () =>
+        this.openInProcessApp(NOTIFICATIONS_WINDOW_ID, NOTIFICATIONS_SURFACE_ID,
+          (windowOptions) => createNotificationsAppWindow(windowOptions, () => { void this.launchApp("settings"); }), false),
     });
+    // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
+    simWorld.popUpNotification = (key) => {
+      const notification = readActiveNotifications(ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);
+      if (!notification || !shouldPopUpNewNotification(notification.packageName)) return;
+      const woke = !shell.isScreenOn() && shell.wake("sidebar");
+      shell.openNotificationModal(key, woke);
+      this.requestShellRender();
+    };
     const launcher = createLauncherWindow({
       actions: this.actions,
       apps: () => options.apps

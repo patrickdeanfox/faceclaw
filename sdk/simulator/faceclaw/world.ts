@@ -6,6 +6,23 @@
  * nothing to offer.
  */
 import type { TrackedLocation } from "../../../app/native/location-types";
+import type { WeatherCondition } from "../../../app/native/weather";
+import type { CalendarEvent } from "../../../app/native/calendar-types";
+import type { AndroidNotification } from "../../../app/native/notification-types";
+
+/** The weather as the page's Phone data tab gives it. */
+export type SimWeather = {
+  place: string;
+  temperatureF: number;
+  condition: WeatherCondition;
+  description: string;
+  humidityPercent: number;
+  windSpeedMph: number;
+  windDirection: string;
+  daytime: boolean;
+  /** The periods after now, soonest first. */
+  forecast: { name: string; temperatureF: number; condition: WeatherCondition; description: string; daytime: boolean }[];
+};
 
 export type SimWorld = {
   /** Whether the wearer lets apps have the phone's position. */
@@ -26,7 +43,52 @@ export type SimWorld = {
   canTranscribe: () => boolean;
   /** Told when Faceclaw starts or stops wanting the microphone's raw sound, or continuous speech-to-text. */
   onVoiceWanted: (wanted: { raw: boolean; transcript: boolean }) => void;
+  /** The weather where the phone is, or null when the weather service cannot be reached. */
+  weather: () => SimWeather | null;
+  /** Whether the wearer lets Faceclaw read the phone's calendar. */
+  calendarAllowed: () => boolean;
+  /** The phone's calendar: coming events, soonest first. */
+  calendarEvents: () => CalendarEvent[];
+  /** What the phone's music player has, or null when no player is open. */
+  media: () => SimMedia | null;
+  /** A transport button pressed on the glasses, or a jump to a place in the queue. */
+  mediaCommand: (command: SimMediaCommand) => void;
+  /** The phone's current notifications, newest first. */
+  notifications: () => AndroidNotification[];
+  /** The wearer dismissed a notification on the glasses. */
+  dismissNotification: (key: string) => void;
+  /** A notification was just posted: pop it up on the glasses if the settings say so. Set by the controller. */
+  popUpNotification: (key: string) => void;
 };
+
+/** The phone's music player as the page's Phone data tab gives it. */
+export type SimMedia = {
+  appName: string;
+  playing: boolean;
+  /** The queue, in order: each a title, artist and album. */
+  queue: { title: string; artist: string; album: string }[];
+  /** Which queue entry is the current one. */
+  current: number;
+  /** How far into the current entry playback was when it last started, stopped or changed, and when that was. */
+  positionMs: number;
+  durationMs: number;
+};
+
+export type SimMediaCommand = { kind: "playPause" } | { kind: "next" } | { kind: "previous" } | { kind: "jump"; index: number };
+
+/**
+ * The page telling Faceclaw's stand-ins that something on the Phone data tab
+ * changed. Each stand-in fills in its own function when it loads.
+ */
+export type SimPhoneDataChanged = {
+  weather: () => void;
+  calendar: () => void;
+  media: () => void;
+  /** With a key, that notification was just posted and may pop up; without, the list changed some other way. */
+  notifications: (postedKey?: string) => void;
+};
+
+export const simPhoneDataChanged: SimPhoneDataChanged = { weather: () => {}, calendar: () => {}, media: () => {}, notifications: () => {} };
 
 /**
  * The other direction: what the page hands to Faceclaw's speech stand-in
@@ -53,4 +115,12 @@ export const simWorld: SimWorld = {
   submitSurfaceFrame: () => {},
   canTranscribe: () => false,
   onVoiceWanted: () => {},
+  weather: () => null,
+  calendarAllowed: () => false,
+  calendarEvents: () => [],
+  media: () => null,
+  mediaCommand: () => {},
+  notifications: () => [],
+  dismissNotification: () => {},
+  popUpNotification: () => {},
 };

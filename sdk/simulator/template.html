@@ -278,6 +278,7 @@
               <button role="tab" data-tab="mic" aria-selected="false">Microphone</button>
               <button role="tab" data-tab="captions" aria-selected="false">Captions</button>
               <button role="tab" data-tab="display" aria-selected="false">Display</button>
+              <button role="tab" data-tab="phoneData" aria-selected="false">Phone data</button>
               <button role="tab" data-tab="world" aria-selected="false">Clock and network</button>
               <button role="tab" data-tab="model" aria-selected="false">Model</button>
               <button role="tab" data-tab="assistant" aria-selected="false">Assistant</button>
@@ -436,6 +437,59 @@
                   <p class="help">Only how this page draws the display. The colour is a guess at the panel's green.</p>
                 </div>
               </div>
+              <div data-pane="phoneData" hidden>
+                <p class="help">What the phone knows and Faceclaw's own apps show. Used when Faceclaw itself is on the display; an app running alone does not see it.</p>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Weather service answers</div><p class="help">Off is a phone that cannot reach it. The weather also needs the position allowed on the Location tab.</p></div><input class="switch" id="wxOn" type="checkbox" checked aria-label="Weather service answers"></div>
+                <div class="field">
+                  <label class="label" for="wxPlace">Weather now</label>
+                  <div class="row">
+                    <input id="wxPlace" type="text" aria-label="Place">
+                    <input id="wxTemp" type="number" aria-label="Temperature in Fahrenheit">
+                    <select class="button" id="wxCondition" aria-label="Sky"></select>
+                  </div>
+                  <div class="row">
+                    <input id="wxWords" type="text" aria-label="In words">
+                    <input id="wxHumidity" type="number" min="0" max="100" aria-label="Humidity in percent">
+                    <input id="wxWind" type="number" min="0" aria-label="Wind in miles an hour">
+                    <input id="wxWindDir" type="text" aria-label="Wind direction">
+                  </div>
+                  <p class="help">Place, degrees Fahrenheit and sky; then the words, humidity in percent, wind in miles an hour and its direction.</p>
+                </div>
+                <div class="switch-row"><div><div class="label">Daytime</div><p class="help">Picks the day or night picture for now.</p></div><input class="switch" id="wxDay" type="checkbox" checked aria-label="Daytime"></div>
+                <div class="field">
+                  <label class="label" for="wxForecast">Forecast</label>
+                  <textarea id="wxForecast" rows="4"></textarea>
+                  <p class="help">One period a line: name | degrees | sky | words. A name with "night" in it is a night.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Calendar allowed</div><p class="help">Off is the wearer not letting Faceclaw read the phone's calendar.</p></div><input class="switch" id="calOn" type="checkbox" checked aria-label="Calendar allowed"></div>
+                <div class="field">
+                  <label class="label" for="calEvents">Calendar</label>
+                  <textarea id="calEvents" rows="3"></textarea>
+                  <p class="help">One event a line: minutes from now | minutes long | title | place.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">A music player is open</div><p class="help">Off is a phone with nothing to control.</p></div><input class="switch" id="musicOn" type="checkbox" checked aria-label="A music player is open"></div>
+                <div class="switch-row"><div><div class="label">Playing</div><p class="help">Play and pause on the glasses move this switch. No sound plays.</p></div><input class="switch" id="musicPlaying" type="checkbox" aria-label="Playing"></div>
+                <div class="field">
+                  <label class="label" for="musicQueue">Music queue</label>
+                  <textarea id="musicQueue" rows="3"></textarea>
+                  <p class="help" id="musicState"></p>
+                  <p class="help">One track a line: title | artist | album. Next and previous on the glasses move through it.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="noteList">Notifications on the phone</label>
+                  <textarea id="noteList" rows="3"></textarea>
+                  <p class="help">One a line, newest first: app | title | text. Dismissing one on the glasses removes its line.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="noteNew">A new notification</label>
+                  <div class="row"><input id="noteNew" type="text"><button class="button" id="notePost">Post it</button></div>
+                  <p class="help">Written the same way. It goes to the top of the list and pops up on the glasses, if Faceclaw's settings say new ones do.</p>
+                </div>
+              </div>
               <div data-pane="model" hidden>
                 <div class="switch-row"><div><div class="label">The wearer allows the model</div><p class="help">The phone asks once per run. Off is the wearer saying no; sdk.ai.ask is then refused.</p></div><input class="switch" id="allowModel" type="checkbox" checked aria-label="The wearer allows the model"></div>
                 <div class="divider"></div>
@@ -562,6 +616,17 @@ var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with th
 var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
 var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
+// The Phone data tab's starting values. The skies are app/native/weather.ts WeatherCondition: keep in sync.
+var PHONE_WEATHER = { place: "Springfield", temperatureF: 58, condition: "partly-cloudy", words: "Partly cloudy", humidityPercent: 70, windSpeedMph: 6, windDirection: "NW",
+  conditions: ["clear", "partly-cloudy", "cloudy", "fog", "wind", "drizzle", "showers", "rain", "thunderstorm", "snow", "sleet"],
+  forecast: "Tonight | 49 | cloudy | Cloudy\nTomorrow | 61 | rain | Rain likely\nTomorrow night | 47 | showers | Showers\nThe day after | 64 | clear | Sunny",
+  fieldSplit: "|", nightWord: "night", inputs: ["wxOn", "wxPlace", "wxTemp", "wxCondition", "wxWords", "wxHumidity", "wxWind", "wxWindDir", "wxDay", "wxForecast"] };
+var PHONE_CALENDAR = { events: "20 | 30 | Standup | Room 2\n180 | 60 | Lunch with Sam | Cafe\n1500 | 45 | Dentist | ", name: "Simulator", inputs: ["calOn", "calEvents"] };
+var PHONE_MUSIC = { appName: "Player", queue: "First Light | The Examples | Demo Tape\nSecond Wind | The Examples | Demo Tape\nThird Rail | Sample Unit | Singles",
+  trackMs: 215000, inputs: ["musicOn", "musicQueue"], idle: "Nothing is current.", current: "Current track: " };
+var PHONE_NOTES = { list: "Messages | Sam | Running ten minutes late\nMail | Weekly report | The numbers are in", fresh: "Messages | Alex | Are you free at three?",
+  packagePrefix: "simulator.", keyPrefix: "sim:" };
+var MINUTE_MS = 60000;
 var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
@@ -604,6 +669,7 @@ var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself"
 var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
 var faceclawFrame = null;     // its newest picture: { pixels, width, height }
 var faceclawDeviceListeners = [];   // told when the Glasses tab changes
+var faceclawPhoneData = null;  // told when the Phone data tab changes (world.ts simPhoneDataChanged)
 var faceclawVoice = null;      // where the Microphone and Captions tabs send sound and words in this mode (world.ts simVoice)
 var faceclawListens = false;   // Faceclaw's speech-to-text is running
 var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
@@ -1137,6 +1203,14 @@ function openFaceclaw() {
       module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
       module.simWorld.onVoiceWanted = faceclawVoiceWanted;
       faceclawVoice = module.simVoice;
+      module.simWorld.weather = phoneWeather;
+      module.simWorld.calendarAllowed = function () { return el("calOn").checked; };
+      module.simWorld.calendarEvents = phoneCalendar;
+      module.simWorld.media = phoneMedia;
+      module.simWorld.mediaCommand = phoneMediaCommand;
+      module.simWorld.notifications = phoneNotifications;
+      module.simWorld.dismissNotification = phoneDismissNotification;
+      faceclawPhoneData = module.simPhoneDataChanged;
       module.simWorld.askModel = function (request) {
         note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
         return Promise.resolve(el("modelReply").value);
@@ -1342,6 +1416,115 @@ function sendMicFrame() {
   }
   if (faceclawOn) { faceclawVoice.feedPcm(new Uint8Array(bytes)); return; }
   toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "audioEvent", jsonData: { audioPcm: bytes, direction: null, speakerRole: "unknown" } } } });
+}
+// ---- phone data ----
+// The weather the Phone data tab describes, or null when its service is switched off.
+function phoneWeather() {
+  if (!el("wxOn").checked) return null;
+  return {
+    place: el("wxPlace").value, temperatureF: Number(el("wxTemp").value), condition: el("wxCondition").value, description: el("wxWords").value,
+    humidityPercent: Number(el("wxHumidity").value), windSpeedMph: Number(el("wxWind").value), windDirection: el("wxWindDir").value, daytime: el("wxDay").checked,
+    forecast: el("wxForecast").value.split("\n").map(function (line) {
+      var parts = phoneFields(line);
+      return { name: parts[0], temperatureF: Number(parts[1]), condition: PHONE_WEATHER.conditions.indexOf(parts[2]) >= 0 ? parts[2] : PHONE_WEATHER.condition,
+        description: parts[3] || "", daytime: parts[0].toLowerCase().indexOf(PHONE_WEATHER.nightWord) < 0 };
+    }).filter(function (period) { return period.name; })
+  };
+}
+function phoneFields(line) { return line.split(PHONE_WEATHER.fieldSplit).map(function (part) { return part.trim(); }); }
+function phoneLines(id) { return el(id).value.split("\n").filter(function (line) { return line.trim(); }); }
+function phoneChanged(kind) { if (faceclawPhoneData) faceclawPhoneData[kind](); }
+// The calendar's events, timed from the moment they are asked for.
+function phoneCalendar() {
+  var nowMs = Date.now();
+  return phoneLines("calEvents").map(function (line, index) {
+    var parts = phoneFields(line);
+    var startMs = nowMs + Number(parts[0]) * MINUTE_MS;
+    return { id: index, title: parts[2] || "", startMs: startMs, endMs: startMs + Number(parts[1]) * MINUTE_MS, allDay: false, location: parts[3] || "", calendarName: PHONE_CALENDAR.name };
+  }).filter(function (event) { return event.title && isFinite(event.startMs) && isFinite(event.endMs); });
+}
+// The music player: which track of the queue is current, and how far in it was when it last started, stopped or changed.
+var music = { current: 0, positionMs: 0, sinceMs: 0 };
+function musicQueue() {
+  return phoneLines("musicQueue").map(function (line) { var parts = phoneFields(line); return { title: parts[0], artist: parts[1] || "", album: parts[2] || "" }; });
+}
+function musicPosition() {
+  var playedMs = el("musicPlaying").checked ? Date.now() - music.sinceMs : 0;
+  return Math.min(PHONE_MUSIC.trackMs, music.positionMs + playedMs);
+}
+function phoneMedia() {
+  if (!el("musicOn").checked) return null;
+  var queue = musicQueue();
+  return { appName: PHONE_MUSIC.appName, playing: el("musicPlaying").checked, queue: queue, current: Math.min(music.current, queue.length - 1),
+    positionMs: musicPosition(), durationMs: PHONE_MUSIC.trackMs };
+}
+function musicMoved(index) {
+  music.current = Math.max(0, Math.min(index, musicQueue().length - 1));
+  music.positionMs = 0;
+  music.sinceMs = Date.now();
+}
+function showMusic() {
+  var track = el("musicOn").checked && musicQueue()[music.current];
+  el("musicState").textContent = track ? PHONE_MUSIC.current + track.title : PHONE_MUSIC.idle;
+}
+// A transport button pressed on the glasses (native/media-controller.ts).
+function phoneMediaCommand(command) {
+  if (command.kind === "playPause") {
+    music.positionMs = musicPosition();
+    music.sinceMs = Date.now();
+    el("musicPlaying").checked = !el("musicPlaying").checked;
+  } else if (command.kind === "jump") musicMoved(command.index);
+  else musicMoved(music.current + (command.kind === "next" ? 1 : -1));
+  note("music: " + command.kind);
+  showMusic();
+  phoneChanged("media");
+}
+// The phone's notifications. A line is its own key, so one keeps its place on the glasses while the others change.
+function phoneNotifications() {
+  var nowMs = Date.now();
+  return phoneLines("noteList").map(function (line) {
+    var parts = phoneFields(line);
+    return { key: PHONE_NOTES.keyPrefix + line.trim(), packageName: PHONE_NOTES.packagePrefix + parts[0].toLowerCase(), appName: parts[0], title: parts[1] || "", text: parts[2] || "",
+      bigText: "", subText: "", infoText: "", summaryText: "", category: "", lines: [], postTime: nowMs, when: nowMs, actions: [] };
+  });
+}
+function phoneDismissNotification(key) {
+  el("noteList").value = phoneLines("noteList").filter(function (line) { return PHONE_NOTES.keyPrefix + line.trim() !== key; }).join("\n");
+  note("notification dismissed on the glasses");
+}
+function postNotification() {
+  var line = el("noteNew").value.trim();
+  if (!line) return;
+  el("noteList").value = [line].concat(phoneLines("noteList").filter(function (other) { return other.trim() !== line; })).join("\n");
+  note("notification posted: " + line);
+  if (faceclawPhoneData) faceclawPhoneData.notifications(PHONE_NOTES.keyPrefix + line);
+}
+function initPhoneData() {
+  el("calEvents").value = PHONE_CALENDAR.events;
+  PHONE_CALENDAR.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("calendar"); }); });
+  el("musicQueue").value = PHONE_MUSIC.queue;
+  PHONE_MUSIC.inputs.forEach(function (id) { el(id).addEventListener("change", function () { musicMoved(music.current); showMusic(); phoneChanged("media"); }); });
+  el("musicPlaying").addEventListener("change", function () {
+    // The switch has already moved: the time played so far is what the other position would have counted.
+    music.positionMs = el("musicPlaying").checked ? music.positionMs : Math.min(PHONE_MUSIC.trackMs, music.positionMs + Date.now() - music.sinceMs);
+    music.sinceMs = Date.now();
+    phoneChanged("media");
+  });
+  showMusic();
+  el("noteList").value = PHONE_NOTES.list;
+  el("noteNew").value = PHONE_NOTES.fresh;
+  el("noteList").addEventListener("change", function () { phoneChanged("notifications"); });
+  el("notePost").onclick = postNotification;
+  PHONE_WEATHER.conditions.forEach(function (name) { el("wxCondition").appendChild(make("option", "", name)); });
+  el("wxPlace").value = PHONE_WEATHER.place;
+  el("wxTemp").value = PHONE_WEATHER.temperatureF;
+  el("wxCondition").value = PHONE_WEATHER.condition;
+  el("wxWords").value = PHONE_WEATHER.words;
+  el("wxHumidity").value = PHONE_WEATHER.humidityPercent;
+  el("wxWind").value = PHONE_WEATHER.windSpeedMph;
+  el("wxWindDir").value = PHONE_WEATHER.windDirection;
+  el("wxForecast").value = PHONE_WEATHER.forecast;
+  PHONE_WEATHER.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("weather"); }); });
 }
 // Faceclaw's speech stand-in says what it wants: raw sound opens the Microphone tab's feed, speech-to-text arms the Captions tab.
 function faceclawVoiceWanted(wanted) {
@@ -1714,6 +1897,7 @@ function init() {
   ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
   el("faceclawMode").onclick = function () { el("faceclawApp").setAttribute("aria-current", "false"); openFaceclaw(); };
   el("faceclawApp").onclick = openAppInFaceclaw;
+  initPhoneData();
   el("capScript").value = CAPTION.script;
   el("capState").textContent = CAPTION_STATE.off;
   el("capPlay").onclick = playCaptions;
