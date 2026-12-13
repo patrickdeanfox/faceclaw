@@ -79,6 +79,7 @@ import { updateGlassesPresence } from "./glasses-presence";
 import { timerEngine } from "../apps/timer/timer-engine";
 import { registerNavigateTools } from "../assistant/navigate-tools";
 import { registerRoamTools } from "../assistant/roam-tools";
+import { registerMemoryTools } from "../assistant/memory-tools";
 import { syncAssistantBridge } from "../assistant/bridge-sync";
 import { registerWindowTools } from "../assistant/window-tools";
 import { registerSdkTools } from "../assistant/sdk-tools";
@@ -443,6 +444,8 @@ class DashboardController {
     registerNavigateTools((appId) => this.launchApp(appId));
     // roam.* tools launch the Roam app on demand likewise.
     registerRoamTools((appId) => this.launchApp(appId));
+    // memory.search answers questions from saved conversations (Android only).
+    registerMemoryTools();
     // apps.* tools mirror the launcher grid and sidebar (launch, focus, close).
     registerWindowTools({
       apps: launchableApps,

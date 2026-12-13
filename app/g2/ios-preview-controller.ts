@@ -13,6 +13,7 @@ import { registerSdkTools } from '../assistant/sdk-tools'
 import { confirmSdkAppPermissions } from '../apps/evenhub/sdk/install-prompt'
 import { registerNavigateTools } from '../assistant/navigate-tools'
 import { registerRoamTools } from '../assistant/roam-tools'
+import { registerMemoryTools } from '../assistant/memory-tools'
 import { stopAssistantBridge, syncAssistantBridge } from '../assistant/bridge-sync'
 import { IosNavigationSensors } from '../native/ios-navigation-sensors'
 import { bindCompassSession, receiveCompassEvent } from '../native/compass.ios'
@@ -314,6 +315,7 @@ export class IosPreviewController {
       launchApp: id => this.launchApp(id), requestShellRender: () => this.requestShellRender() })
     registerNavigateTools(id => this.launchApp(id))
     registerRoamTools(id => this.launchApp(id))
+    registerMemoryTools()
     registerSdkTools({ launchApp: id => this.launchApp(id), confirmPermissions: confirmSdkAppPermissions })
     iosVoiceInput.onSpeechEnd(() => this.handleVoiceCaptureEnded())
     for (const app of ALL_APPS) if (app.appId !== 'launcher' && !iosAppUnavailableReason(app.appId)) app.boot?.(this.buildAppContext(app))

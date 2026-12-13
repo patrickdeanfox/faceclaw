@@ -96,7 +96,7 @@ function formatWhen(ms: number): string {
  * session metadata, and the transcript lines most relevant to the question.
  * Returns the context text plus a short human-readable note about coverage.
  */
-function buildContext(question: string): { context: string; note: string } {
+export function buildContext(question: string): { context: string; note: string } {
   const filters = parseConversationQuery(question);
   const filterJson: Record<string, unknown> = {};
   if (filters.sinceMs !== null) filterJson.sinceMs = filters.sinceMs;

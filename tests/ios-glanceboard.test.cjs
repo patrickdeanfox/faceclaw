@@ -152,6 +152,7 @@ function fixture() {
     '../apps/evenhub/sdk/install-prompt': { confirmSdkAppPermissions: async () => false },
     '../assistant/navigate-tools': { registerNavigateTools() {} },
     '../assistant/roam-tools': { registerRoamTools() {} },
+    '../assistant/memory-tools': { registerMemoryTools() {} },
     '../assistant/bridge-sync': { syncAssistantBridge: () => agentBridge.push('sync'), stopAssistantBridge: () => agentBridge.push('stop') },
     "../native/ios-navigation-sensors": {},
     '../native/notification-icons.ios': { bindIosNotifications() {}, iosNotificationsChanged() {}, onIosNotificationPopup: () => () => {}, readActiveNotifications: () => [] },
