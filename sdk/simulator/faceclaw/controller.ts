@@ -142,6 +142,9 @@ export class SimController {
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     requestRender: () => this.requestShellRender(),
+    // The shell's voice dialog. The words come from the page's Captions tab, through the speech stand-in.
+    startVoiceCapture: () => voiceControlBridge.startPushToTalk({} as Parameters<typeof voiceControlBridge.startPushToTalk>[0]),
+    stopVoiceCapture: () => voiceControlBridge.stopPushToTalk(),
     startContinuousVoiceCapture: (client) => {
       this.continuousClients.add(client);
       // The phone passes the glasses link and the engine's settings; the simulator's speech stand-in reads neither.
@@ -163,7 +166,7 @@ export class SimController {
     };
     shell.configure({
       actions: this.actions,
-      voiceInputEnabled: false,
+      voiceInputEnabled: true,
       getScreenTimeoutMs: () => null,
       requestShellRender: () => this.requestShellRender(),
       onWindowsChanged: () => this.requestShellRender(),
@@ -203,6 +206,18 @@ export class SimController {
       this.requestShellRender();
       this.options.note(`${type}: ${shell.describeInputTarget()}`);
     }).catch((error) => this.fail(error));
+  }
+
+  /** Whether the window in front takes typed text. */
+  acceptsText(): boolean {
+    return !!shell.foregroundWindow()?.receiveTextInput;
+  }
+
+  /** Text typed on the phone or a watch for the window in front, as the phones' remote input delivers it. */
+  typeText(text: string, submit: boolean): void {
+    if (!shell.isScreenOn()) shell.wake("window");
+    shell.sendTextToForegroundWindow(text, { submit });
+    this.requestShellRender();
   }
 
   /** Turn the display off as the idle timeout does, or on as a wake gesture does. */

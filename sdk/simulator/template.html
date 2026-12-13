@@ -562,6 +562,7 @@ var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with th
 var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
 var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
+var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -1551,7 +1552,11 @@ function onKey(event, down) {
 function sendText(submit) {
   var text = el("typed").value;
   if (!text) return;
-  pushExtension("text", submit ? { text: text, submit: true } : { text: text });
+  if (faceclawOn) {
+    // Inside Faceclaw the text goes to the window in front, as text typed on the phone does; a window may not take any.
+    if (!faceclaw.acceptsText()) { note(FACECLAW_NO_TEXT); return; }
+    faceclaw.typeText(text, submit);
+  } else pushExtension("text", submit ? { text: text, submit: true } : { text: text });
   note("text sent to the app: " + text + (submit ? " (submitted)" : ""));
   el("typed").value = "";
 }

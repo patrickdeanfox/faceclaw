@@ -563,6 +563,7 @@ var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with th
 var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
 var FACECLAW_SERIAL = "SIMULATOR";
 var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
+var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
 var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
   undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
   denied: "The app asked for the microphone and the wearer said no." };
@@ -139681,6 +139682,9 @@ class SimController {
         this.actions = {
             ...layers_1.noopLayerActions,
             requestRender: () => this.requestShellRender(),
+            // The shell's voice dialog. The words come from the page's Captions tab, through the speech stand-in.
+            startVoiceCapture: () => voice_control_1.voiceControlBridge.startPushToTalk({}),
+            stopVoiceCapture: () => voice_control_1.voiceControlBridge.stopPushToTalk(),
             startContinuousVoiceCapture: (client) => {
                 this.continuousClients.add(client);
                 // The phone passes the glasses link and the engine's settings; the simulator's speech stand-in reads neither.
@@ -139702,7 +139706,7 @@ class SimController {
         };
         shell_1.shell.configure({
             actions: this.actions,
-            voiceInputEnabled: false,
+            voiceInputEnabled: true,
             getScreenTimeoutMs: () => null,
             requestShellRender: () => this.requestShellRender(),
             onWindowsChanged: () => this.requestShellRender(),
@@ -139742,6 +139746,17 @@ class SimController {
             this.requestShellRender();
             this.options.note(`${type}: ${shell_1.shell.describeInputTarget()}`);
         }).catch((error) => this.fail(error));
+    }
+    /** Whether the window in front takes typed text. */
+    acceptsText() {
+        return !!shell_1.shell.foregroundWindow()?.receiveTextInput;
+    }
+    /** Text typed on the phone or a watch for the window in front, as the phones' remote input delivers it. */
+    typeText(text, submit) {
+        if (!shell_1.shell.isScreenOn())
+            shell_1.shell.wake("window");
+        shell_1.shell.sendTextToForegroundWindow(text, { submit });
+        this.requestShellRender();
     }
     /** Turn the display off as the idle timeout does, or on as a wake gesture does. */
     setScreenOn(on) {
@@ -141026,7 +141041,11 @@ function onKey(event, down) {
 function sendText(submit) {
   var text = el("typed").value;
   if (!text) return;
-  pushExtension("text", submit ? { text: text, submit: true } : { text: text });
+  if (faceclawOn) {
+    // Inside Faceclaw the text goes to the window in front, as text typed on the phone does; a window may not take any.
+    if (!faceclaw.acceptsText()) { note(FACECLAW_NO_TEXT); return; }
+    faceclaw.typeText(text, submit);
+  } else pushExtension("text", submit ? { text: text, submit: true } : { text: text });
   note("text sent to the app: " + text + (submit ? " (submitted)" : ""));
   el("typed").value = "";
 }
