@@ -29,7 +29,7 @@ A page that does not declare the `network` permission is installed with a policy
 
 ## Apps made by the assistant
 
-Ask the assistant for an app ("make me an app that counts my laps"). It has three tools:
+Ask the assistant for an app ("make me an app that counts my laps"). You can also say "quip", short for quick app: "make me a quip that counts my laps". It has three tools:
 
 | Tool | Does |
 |---|---|

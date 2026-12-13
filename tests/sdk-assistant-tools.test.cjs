@@ -113,6 +113,8 @@ test("the tools are always on and usable outside a voice turn", () => {
     assert.equal(spec.inputSchema.type, "object");
   }
   assert.ok(registered.get("sdk.install_app").spec.timeoutMs > 10000);
+  assert.match(registered.get("sdk.get_guide").spec.description, /quip/);
+  assert.match(SDK_GUIDE, /quip/);
 });
 
 test("get_guide returns the guide; list_apps shows only SDK apps", async () => {

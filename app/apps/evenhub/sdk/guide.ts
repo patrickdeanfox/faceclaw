@@ -7,7 +7,7 @@
  */
 export const SDK_GUIDE = `# Writing a Faceclaw glasses app
 
-An app is ONE complete HTML file. It runs in a web view on the phone and draws on the glasses through window.faceclawSdk. Return the whole file; never a fragment.
+An app is ONE complete HTML file, also called a quip (a quick app). It runs in a web view on the phone and draws on the glasses through window.faceclawSdk. Return the whole file; never a fragment.
 
 ## File rules
 - Start the head with: <script type="application/faceclaw-manifest+json">{ "title": "My App", "sdk": 1 }</script>

@@ -48,7 +48,7 @@ export function registerSdkTools(options: SdkToolsOptions, registry: ToolRegistr
     {
       name: "sdk.get_guide",
       description:
-        "Get the rules and API for writing a glasses app as one HTML file. Read this before writing or changing an app for sdk.install_app.",
+        "Get the rules and API for writing a glasses app as one HTML file. The user may call such an app a quip (a quick app): asked to make or change a quip, build an app, not a joke. Read this before writing or changing an app for sdk.install_app.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       proactive: true,
     },
