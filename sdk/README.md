@@ -116,6 +116,8 @@ The page is built from `sdk/simulator/template.html`, `platform.js` and `sdk/sim
 1. Serve this folder from a computer on the same network: `python3 -m http.server 8000 --directory sdk/examples`.
 2. In Faceclaw open Developer, choose "Load app from URL" and enter `http://<computer>:8000/hello.html`.
 
+To check the simulator itself in a real browser, point two environment variables at a `playwright-core` package folder and a Chromium executable, then run the tests: `FACECLAW_PLAYWRIGHT=... FACECLAW_BROWSER=... npm test`. Four tests then open the page, run examples alone and inside Faceclaw's shell, flip the display and focus switches, and open every built-in app. Without the variables they are skipped.
+
 ## The canvas
 
 - `sdk.canvas` is `{ width, height }`: 576 x 452 in a normal window. Read it; do not assume it.
