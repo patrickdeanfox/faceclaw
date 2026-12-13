@@ -10,7 +10,7 @@ import { MENU_ANIMATION_KEY, menuAnimationDurationMs, nextAnimationToken, setMen
 import { Menu, MENU_HIGHLIGHT_FILL, MENU_HIGHLIGHT_STROKE, setHaloStyleReader } from "./menu-core";
 import { haloFont, haloStyle, HALO_BRIGHT, HALO_CARD_RADIUS, HALO_DIM, HALO_FAINT, HALO_ROW_INSET, outlineHaloPill } from "./halo/halo";
 
-import { GESTURE_DOUBLE_CLICK, InputEvent } from "./gestures";
+import { GESTURE_DOUBLE_CLICK, InputEvent, gestureHints } from "./gestures";
 import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight, menuTitleHeight } from "./metrics";
 
 // Menu<T> and IconGrid consult this (through their motion classes) at each
@@ -766,7 +766,7 @@ export class TextPageLayer implements Layer {
     for (let index = 0; index < Math.min(wrapped.length, maxBodyLines); index++) {
       image.drawText(font, box.x + 12, bodyTop + index * step, wrapped[index]!, 190);
     }
-    image.drawText(font, box.x + 12, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+    image.drawText(font, box.x + 12, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
     return image;
   }
 

@@ -14,14 +14,14 @@
   <script>
     // ---- config ----
     var DEBUG = false;
-    var MARGIN = 24;
-    var BODY = { top: 96, lineHeight: 34, maxLines: 7 };
-    var GRAY = { title: 15, value: 13, label: 8, hint: 7 };
+    var MARGIN = 20;
+    var BODY = { top: 40, lineHeight: 34, maxLines: 7 };
+    var GRAY = { title: 9, value: 15, label: 9, hint: 9 };
     var FILE_NAME = "code.txt";
     var WEB_ADDRESS = /^https?:\/\//i;
     var TEXT = { start: "Tap to scan a QR code with the phone.", scanning: "Look at the phone and point it at the code.", translating: "Translating...",
       saved: "Saved to ", opened: "Opened on the phone.", notLink: "That code is not a web address.", nothing: "Scan a code first.",
-      hint: "tap: scan   down: to English   up: save   hold: open link" };
+      hint: "Tap to scan · Swipe down for English · Swipe up to save · Hold to open the link" };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -38,10 +38,10 @@
       var canvas = sdk.canvas;
       var width = canvas.width - 2 * MARGIN;
       sdk.begin();
-      sdk.text(MARGIN, 28, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.LEFT, 0, "Scan");
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "What the code says");
       sdk.text(MARGIN, BODY.top, width, BODY.lineHeight * BODY.maxLines, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.LEFT, BODY.lineHeight, lines.slice(0, BODY.maxLines).join("\n"));
-      if (note) sdk.text(MARGIN, canvas.height - 84, width, 30, GRAY.label, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, note);
-      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, TEXT.hint);
+      if (note) sdk.text(MARGIN, canvas.height - 56, width, 30, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, note);
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
       sdk.present();
     }
     // Text does not wrap by itself: the phone says where the lines break.

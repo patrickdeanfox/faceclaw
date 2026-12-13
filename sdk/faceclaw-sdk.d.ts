@@ -209,7 +209,11 @@ interface FaceclawDeviceStatus {
 interface FaceclawSdk {
   readonly apiVersion: number;
   readonly EVENT: { readonly TAP: 0; readonly PREVIOUS: 1; readonly NEXT: 2; readonly DOUBLE_TAP: 3; readonly LONG_PRESS: 9; readonly HOLD_END: 12; readonly LEFT: 13; readonly RIGHT: 14 };
-  readonly FONTS: { readonly BODY: 0; readonly SMALL: 1; readonly LARGE: 2; readonly TITLE: 3 };
+  /**
+   * Text sizes: BODY 24, SMALL 18, LARGE 32 and TITLE 40 pixels, then Halo's
+   * CAPTION 14 (a label, a hint line) and READOUT 72 (the one big value).
+   */
+  readonly FONTS: { readonly BODY: 0; readonly SMALL: 1; readonly LARGE: 2; readonly TITLE: 3; readonly CAPTION: 4; readonly READOUT: 5 };
   readonly ALIGN: { readonly LEFT: 0; readonly CENTER: 1; readonly RIGHT: 2 };
   readonly LIMITS: { readonly ops: number; readonly textOps: number; readonly imageOps: number; readonly imagePixels: number; readonly textLength: number };
   /** The app's drawing area. Updated when the window is resized. */
@@ -239,6 +243,12 @@ interface FaceclawSdk {
   fillTriangle(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, gray: FaceclawGray): boolean;
   /** Text clipped to its box. Lines split at "\n"; `lineSpacing` 0 uses the font's own. */
   text(x: number, y: number, w: number, h: number, gray: FaceclawGray, font: number, align: number, lineSpacing: number, text: string): boolean;
+  /**
+   * Halo's selection, as Faceclaw's own lists show it: what is already drawn
+   * in the box turns dark on a bright pill. Draw the row's text first, then
+   * this over it. `radius` defaults to half the height (fully round).
+   */
+  highlight(x: number, y: number, w: number, h: number, radius?: number): boolean;
   /** 16-level image: rows of ceil(w / 2) bytes, left pixel in the high half; level 15 is see-through. */
   bitmap4(x: number, y: number, w: number, h: number, pixels: ArrayLike<number>): boolean;
   /** One-colour mask up to 64 x 64: rows of ceil(w / 8) bytes, highest bit first. */

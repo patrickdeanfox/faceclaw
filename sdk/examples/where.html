@@ -15,15 +15,15 @@
     // ---- config ----
     var DEBUG = false;
     var WATCH_INTERVAL_MS = 1000;
-    var MARGIN = 24;
-    var ROW = { top: 96, step: 46, height: 40 };
-    var GRAY = { title: 15, value: 13, label: 8, hint: 7 };
+    var MARGIN = 20;
+    var ROW = { top: 40, step: 42, height: 38 };
+    var GRAY = { title: 9, value: 15, label: 9, hint: 9 };
     var COORDINATE_DIGITS = 5;
     var KMH_PER_MPS = 3.6;
     var COMPASS_POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     var FULL_TURN = 360;
     var TEXT = { waiting: "Waiting for a position...", none: "none", still: "standing still",
-      hint: "tap to read once, tap then hold to stop or start" };
+      hint: "Tap to read once · Tap and hold to stop or start" };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -54,15 +54,14 @@
       var width = canvas.width - 2 * MARGIN;
       var half = width / 2;
       sdk.begin();
-      sdk.text(MARGIN, 28, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.LEFT, 0, "Where");
-      sdk.text(MARGIN, 40, width, 30, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.RIGHT, 0, (stopWatch ? "watching" : "stopped") + ", " + readings + " readings");
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, (stopWatch ? "Watching" : "Stopped") + " · " + readings + " readings");
       rows().forEach(function (row, index) {
         var y = ROW.top + index * ROW.step;
         sdk.text(MARGIN, y, half, ROW.height, GRAY.label, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, row[0]);
         sdk.text(MARGIN + half, y, half, ROW.height, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.RIGHT, 0, row[1]);
       });
       if (message) sdk.text(MARGIN, ROW.top + 5 * ROW.step + 8, width, 60, GRAY.value, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
-      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, TEXT.hint);
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
       sdk.present();
     }
     function show(next) {

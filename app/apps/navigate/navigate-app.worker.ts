@@ -66,6 +66,7 @@ import {
   GESTURE_DOUBLE_CLICK,
   GESTURE_SCROLL,
   GESTURE_SHORT_THEN_LONG_PRESS,
+  gestureHints,
   type InputEvent,
 } from "../../ui/gestures";
 import {
@@ -1507,7 +1508,7 @@ function paintEdit(image: GrayImage, win: NavWindow, edit: DestinationEdit): voi
     truncateText(smallFont, value || "(empty)", text.width),
     value ? 225 : 130,
   );
-  drawFooter(image, win.viewport, `${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} cancel`);
+  drawFooter(image, win.viewport, gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "cancel"]]));
 }
 
 function paintIdle(image: GrayImage, win: NavWindow): void {
@@ -1544,7 +1545,7 @@ function paintIdle(image: GrayImage, win: NavWindow): void {
       `${GESTURE_SCROLL} select   ${GESTURE_CLICK} ${configured ? "go" : "choose"}   ${GESTURE_SHORT_THEN_LONG_PRESS} menu   ${GESTURE_DOUBLE_CLICK} back`,
     );
   } else {
-    drawFooter(image, win.viewport, `${GESTURE_SHORT_THEN_LONG_PRESS} menu   ${GESTURE_DOUBLE_CLICK} back`);
+    drawFooter(image, win.viewport, gestureHints([[GESTURE_SHORT_THEN_LONG_PRESS, "menu"], [GESTURE_DOUBLE_CLICK, "back"]]));
   }
 }
 
@@ -1643,7 +1644,7 @@ function paintNavigating(image: GrayImage, win: NavWindow): void {
       text: destinationName,
       value: 200,
     });
-    drawFooter(image, win.viewport, `${GESTURE_CLICK} done   ${GESTURE_DOUBLE_CLICK} back`);
+    drawFooter(image, win.viewport, gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "back"]]));
     return;
   }
 
@@ -1704,7 +1705,7 @@ function paintMap(image: GrayImage, win: NavWindow): void {
     image.drawText(smallFont, padding.left, padding.top,
       truncateText(smallFont, statusMessage, width - padding.left - padding.right), 200);
   }
-  drawFooter(image, win.viewport, `${GESTURE_SCROLL} zoom   ${GESTURE_CLICK} destinations   ${GESTURE_DOUBLE_CLICK} back`);
+  drawFooter(image, win.viewport, gestureHints([[GESTURE_SCROLL, "zoom"], [GESTURE_CLICK, "destinations"], [GESTURE_DOUBLE_CLICK, "back"]]));
 }
 
 /**

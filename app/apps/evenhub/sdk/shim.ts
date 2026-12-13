@@ -16,12 +16,12 @@ export const FACECLAW_SDK_SCRIPT = `
   var CHANNEL = "faceclawSdk";
   var API_VERSION = 1;
   var OP = { line: "ln", fillRect: "fr", strokeRect: "sr", fillRoundRect: "frr", strokeRoundRect: "srr",
-    fillCircle: "fc", strokeCircle: "sc", fillTriangle: "ft", text: "tx", bitmap4: "b4", bitmap1: "b1" };
+    fillCircle: "fc", strokeCircle: "sc", fillTriangle: "ft", text: "tx", bitmap4: "b4", bitmap1: "b1", highlight: "hl" };
   var LIMITS = { ops: 512, textOps: 64, imageOps: 64, imagePixels: 131072, textLength: 2000 };
   var EVENT = { TAP: 0, PREVIOUS: 1, NEXT: 2, DOUBLE_TAP: 3, LONG_PRESS: 9, HOLD_END: 12, LEFT: 13, RIGHT: 14 };
   // What a key does on a ready-made screen, so a keyboard still works there while the app takes keys.
   var SCREEN_KEYS = { ArrowUp: 1, ArrowDown: 2, Enter: 0, ArrowRight: 0, Escape: 3, ArrowLeft: 3 };
-  var FONTS = { BODY: 0, SMALL: 1, LARGE: 2, TITLE: 3 };
+  var FONTS = { BODY: 0, SMALL: 1, LARGE: 2, TITLE: 3, CAPTION: 4, READOUT: 5 };
   var ALIGN = { LEFT: 0, CENTER: 1, RIGHT: 2 };
   var DEFAULT_INTERVAL_MS = 40;
   var MIN_INTERVAL_MS = 20;
@@ -220,6 +220,7 @@ export const FACECLAW_SDK_SCRIPT = `
     fillCircle: function (cx, cy, radius, gray) { return push([OP.fillCircle, cx, cy, radius, gray]); },
     strokeCircle: function (cx, cy, radius, line, gray) { return push([OP.strokeCircle, cx, cy, radius, line, gray]); },
     fillTriangle: function (x0, y0, x1, y1, x2, y2, gray) { return push([OP.fillTriangle, x0, y0, x1, y1, x2, y2, gray]); },
+    highlight: function (x, y, w, h, radius) { return push([OP.highlight, x, y, w, h, radius === undefined ? Math.floor(h / 2) : radius]); },
     text: function (x, y, w, h, gray, font, align, lineSpacing, text) {
       var value = String(text);
       if (value.length > LIMITS.textLength || counts.text >= LIMITS.textOps) return false;
@@ -672,17 +673,28 @@ export const FACECLAW_SDK_SCRIPT = `
   // move, tap chooses, double tap goes back. Screens stack; closing one
   // shows the one beneath, and closing the last hands the canvas back to the
   // app (sdk.ui.onIdle tells it to redraw).
-  var UI = { margin: 20, titleHeight: 52, rowHeight: 44, lineHeight: 30, radius: 10,
-    ink: 15, dim: 9, faint: 5, panel: 3, barHeight: 14, buttonWidth: 150, buttonHeight: 52, gap: 24 };
+  // Laid out in Halo's style, as Faceclaw's own screens are: a small dim
+  // label at the top, rows that fill when chosen (sdk.highlight), the big
+  // value as a readout, and one quiet hint line naming the gestures.
+  var UI = { margin: 20, labelHeight: 26, rowHeight: 36, rowGap: 3, rowInset: 12, lineHeight: 30, hintHeight: 24,
+    ink: 15, dim: 9, faint: 4, lineThickness: 3, buttonWidth: 150, buttonHeight: 40, gap: 24, readoutHeight: 84 };
+  var HINTS = {
+    list: "Swipe to move · Tap to choose · Double tap to go back",
+    confirm: "Swipe to choose · Tap to answer",
+    reader: "Swipe or tap to turn · Double tap to go back",
+    progress: ""
+  };
   var NEWLINE = String.fromCharCode(10);
   var uiStack = [];
   function uiTop() { return uiStack.length ? uiStack[uiStack.length - 1] : null; }
   function uiDraw() { var screen = uiTop(); if (screen) { sdk.begin(); screen.draw(); sdk.present(); } }
   function uiTitle(text) {
     if (!text) return UI.margin;
-    sdk.text(UI.margin, UI.margin, canvas.width - 2 * UI.margin, UI.titleHeight, UI.ink, FONTS.LARGE, ALIGN.LEFT, 0, String(text));
-    sdk.line(UI.margin, UI.margin + UI.titleHeight - 6, canvas.width - UI.margin, UI.margin + UI.titleHeight - 6, 1, UI.faint);
-    return UI.margin + UI.titleHeight;
+    sdk.text(UI.margin, UI.margin - 8, canvas.width - 2 * UI.margin, UI.labelHeight, UI.dim, FONTS.CAPTION, ALIGN.LEFT, 0, String(text));
+    return UI.margin - 8 + UI.labelHeight;
+  }
+  function uiHint(text) {
+    if (text) sdk.text(UI.margin, canvas.height - UI.hintHeight, canvas.width - 2 * UI.margin, UI.hintHeight, UI.dim, FONTS.CAPTION, ALIGN.LEFT, 0, text);
   }
   function uiShow(screen) {
     uiStack.push(screen);
@@ -719,31 +731,24 @@ export const FACECLAW_SDK_SCRIPT = `
         },
         draw: function () {
           var top = uiTitle(options.title);
-          var rows = Math.max(1, Math.floor((canvas.height - top - UI.margin) / UI.rowHeight));
+          var pitch = UI.rowHeight + UI.rowGap;
+          var rows = Math.max(1, Math.floor((canvas.height - top - UI.hintHeight + UI.rowGap) / pitch));
           if (screen.selected < screen.first) screen.first = screen.selected;
           if (screen.selected >= screen.first + rows) screen.first = screen.selected - rows + 1;
-          var width = canvas.width - 2 * UI.margin;
+          var left = UI.margin - UI.rowInset, width = canvas.width - 2 * left;
           if (!screen.items.length) {
-            sdk.text(UI.margin, top + 8, width, UI.rowHeight, UI.dim, FONTS.BODY, ALIGN.LEFT, 0, String(options.empty || "Nothing here"));
+            sdk.text(UI.margin, top + 4, width, UI.rowHeight, UI.dim, FONTS.SMALL, ALIGN.LEFT, 0, String(options.empty || "Nothing here"));
+            uiHint(HINTS.list);
             return;
           }
           for (var row = 0; row < rows && screen.first + row < screen.items.length; row++) {
-            var index = screen.first + row, y = top + row * UI.rowHeight, item = screen.items[index], chosen = index === screen.selected;
-            if (chosen) {
-              sdk.fillRoundRect(UI.margin, y, width, UI.rowHeight - 4, UI.radius, UI.panel);
-              sdk.strokeRoundRect(UI.margin, y, width, UI.rowHeight - 4, UI.radius, 2, UI.ink);
-            }
+            var index = screen.first + row, y = top + row * pitch, item = screen.items[index], chosen = index === screen.selected;
             var detail = item && typeof item === "object" && item.detail != null ? String(item.detail) : "";
-            sdk.text(UI.margin + 14, y + 6, width - 28, UI.rowHeight - 10, chosen ? UI.ink : UI.dim, FONTS.BODY, ALIGN.LEFT, 0, label(item));
-            if (detail) sdk.text(UI.margin + 14, y + 6, width - 28, UI.rowHeight - 10, chosen ? UI.dim : UI.faint, FONTS.BODY, ALIGN.RIGHT, 0, detail);
+            sdk.text(left + UI.rowInset, y + 6, width - 2 * UI.rowInset, UI.rowHeight - 8, UI.ink, FONTS.SMALL, ALIGN.LEFT, 0, label(item));
+            if (detail) sdk.text(left + UI.rowInset, y + 8, width - 2 * UI.rowInset, UI.rowHeight - 8, UI.dim, FONTS.CAPTION, ALIGN.RIGHT, 0, detail);
+            if (chosen) sdk.highlight(left, y, width, UI.rowHeight);
           }
-          // Small marks when rows continue above or below.
-          var x = canvas.width - UI.margin - 6;
-          if (screen.first > 0) sdk.fillTriangle(x - 6, top - 2, x + 6, top - 2, x, top - 10, UI.dim);
-          if (screen.first + rows < screen.items.length) {
-            var bottom = canvas.height - UI.margin + 4;
-            sdk.fillTriangle(x - 6, bottom, x + 6, bottom, x, bottom + 8, UI.dim);
-          }
+          uiHint(HINTS.list);
         },
         event: function (event) {
           var count = screen.items.length;
@@ -762,14 +767,15 @@ export const FACECLAW_SDK_SCRIPT = `
         lines: [],
         draw: function () {
           var top = uiTitle(options.title), width = canvas.width - 2 * UI.margin;
-          sdk.text(UI.margin, top + 6, width, 4 * UI.lineHeight, UI.ink, FONTS.BODY, ALIGN.LEFT, UI.lineHeight, screen.lines.slice(0, 4).join(NEWLINE));
-          var y = canvas.height - UI.margin - UI.buttonHeight, total = 2 * UI.buttonWidth + UI.gap, left = Math.floor((canvas.width - total) / 2);
+          sdk.text(UI.margin, top + 6, width, 3 * UI.lineHeight, UI.ink, FONTS.BODY, ALIGN.LEFT, UI.lineHeight, screen.lines.slice(0, 3).join(NEWLINE));
+          var y = canvas.height - UI.hintHeight - 8 - UI.buttonHeight;
           [[options.no || "No", !screen.yes], [options.yes || "Yes", screen.yes]].forEach(function (button, index) {
-            var x = left + index * (UI.buttonWidth + UI.gap);
-            if (button[1]) sdk.fillRoundRect(x, y, UI.buttonWidth, UI.buttonHeight, UI.radius, UI.panel);
-            sdk.strokeRoundRect(x, y, UI.buttonWidth, UI.buttonHeight, UI.radius, 2, button[1] ? UI.ink : UI.faint);
-            sdk.text(x, y + 12, UI.buttonWidth, UI.buttonHeight - 12, button[1] ? UI.ink : UI.dim, FONTS.BODY, ALIGN.CENTER, 0, String(button[0]));
+            var x = UI.margin + index * (UI.buttonWidth + UI.gap);
+            sdk.text(x, y + 9, UI.buttonWidth, UI.buttonHeight - 9, UI.ink, FONTS.SMALL, ALIGN.CENTER, 0, String(button[0]));
+            if (button[1]) sdk.highlight(x, y, UI.buttonWidth, UI.buttonHeight);
+            else sdk.strokeRoundRect(x, y, UI.buttonWidth, UI.buttonHeight, UI.buttonHeight / 2, 2, UI.faint);
           });
+          uiHint(HINTS.confirm);
         },
         event: function (event) {
           if (event === EVENT.PREVIOUS && screen.yes) { screen.yes = false; uiDraw(); }
@@ -787,7 +793,7 @@ export const FACECLAW_SDK_SCRIPT = `
       var screen = {
         lines: [String(options.loading || "")],
         first: 0,
-        rows: function () { return Math.max(1, Math.floor((canvas.height - UI.margin - UI.titleHeight - UI.margin - UI.lineHeight) / UI.lineHeight)); },
+        rows: function () { return Math.max(1, Math.floor((canvas.height - UI.margin - UI.labelHeight - UI.hintHeight) / UI.lineHeight)); },
         setText: function (text) {
           return start().then(function () { return sdk.wrapText(String(text), FONTS.BODY, canvas.width - 2 * UI.margin); }).then(function (lines) {
             screen.lines = lines.length ? lines : [""];
@@ -799,7 +805,7 @@ export const FACECLAW_SDK_SCRIPT = `
           var top = uiTitle(options.title), rows = screen.rows(), width = canvas.width - 2 * UI.margin;
           sdk.text(UI.margin, top + 4, width, rows * UI.lineHeight, UI.ink, FONTS.BODY, ALIGN.LEFT, UI.lineHeight, screen.lines.slice(screen.first, screen.first + rows).join(NEWLINE));
           var pages = Math.max(1, Math.ceil(screen.lines.length / rows)), page = Math.min(pages, Math.floor(screen.first / rows) + 1);
-          if (pages > 1) sdk.text(UI.margin, canvas.height - UI.margin - 22, width, 22, UI.dim, FONTS.SMALL, ALIGN.RIGHT, 0, page + " / " + pages);
+          uiHint(pages > 1 ? HINTS.reader + " · " + page + " of " + pages : "");
         },
         event: function (event) {
           var rows = screen.rows(), last = Math.max(0, (Math.ceil(screen.lines.length / rows) - 1) * rows);
@@ -822,12 +828,15 @@ export const FACECLAW_SDK_SCRIPT = `
           if (uiTop() === screen) uiDraw();
         },
         draw: function () {
-          var top = uiTitle(options.title), width = canvas.width - 2 * UI.margin, y = Math.floor(canvas.height / 2);
-          sdk.text(UI.margin, top + 6, width, 2 * UI.lineHeight, UI.ink, FONTS.BODY, ALIGN.LEFT, UI.lineHeight, screen.message);
-          sdk.fillRoundRect(UI.margin, y, width, UI.barHeight, UI.barHeight / 2, UI.panel);
+          // The percentage is the readout; the message is its line of meaning.
+          var top = uiTitle(options.title), width = canvas.width - 2 * UI.margin;
+          sdk.text(UI.margin, top, width, UI.readoutHeight, UI.ink, FONTS.READOUT, ALIGN.LEFT, 0, Math.round(screen.value * 100) + "%");
+          var y = top + UI.readoutHeight;
+          sdk.text(UI.margin, y, width, UI.lineHeight, UI.dim, FONTS.SMALL, ALIGN.LEFT, 0, screen.message);
+          y += UI.lineHeight + 6;
+          sdk.fillRoundRect(UI.margin, y, width, UI.lineThickness, 1, UI.faint);
           var filled = Math.round(width * screen.value);
-          if (filled >= UI.barHeight) sdk.fillRoundRect(UI.margin, y, filled, UI.barHeight, UI.barHeight / 2, UI.ink);
-          sdk.text(UI.margin, y + UI.barHeight + 8, width, 26, UI.dim, FONTS.SMALL, ALIGN.RIGHT, 0, Math.round(screen.value * 100) + "%");
+          if (filled > 0) sdk.fillRoundRect(UI.margin, y, filled, UI.lineThickness, 1, UI.ink);
         },
         event: function (event) { if (event === EVENT.DOUBLE_TAP && options.onBack) options.onBack(); },
         close: function () { uiClose(screen); }
@@ -839,7 +848,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

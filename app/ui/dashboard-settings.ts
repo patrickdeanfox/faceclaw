@@ -1,5 +1,5 @@
 import { normalizeNightscoutThreshold, type NightscoutThresholds } from "../apps/nightscout/nightscout-alerts";
-import { GESTURE_DOUBLE_CLICK, InputEvent } from "./gestures";
+import { GESTURE_DOUBLE_CLICK, InputEvent, gestureHints } from "./gestures";
 import { DEFAULT_BRIGHTNESS_CURVE, G1_BRIGHTNESS_CURVE, RAYNEO_IO_BRIGHTNESS_CURVE, normalizeBrightnessCurve, brightnessCurveError } from "../g2/brightness-curve";
 import {
   getBooleanSetting,
@@ -1955,7 +1955,7 @@ export class EditTextSettingLayer implements Layer {
     // leaves it no room under the value and error.
     const contentBottom = errorLines.length ? messageTop + (message.length + 4 + errorLines.length) * step : valueY + step;
     const hintY = height - padding.bottom - font.lineHeight;
-    if (hintY >= contentBottom) image.drawText(font, x, hintY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+    if (hintY >= contentBottom) image.drawText(font, x, hintY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
     return image;
   }
 

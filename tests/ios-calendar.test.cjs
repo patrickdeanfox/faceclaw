@@ -162,7 +162,7 @@ function screenFixture() {
     'graphics/image': { GrayImage: Image }, 'graphics/ui-fonts': { getDefaultSmallFont: () => font, getDefaultMediumFont: () => font },
     'graphics/textwrap': { truncateText: (_font, text) => text, wrapText: (_font, text) => [text] },
     'native/calendar': f.api, 'native/calendar-permissions': f.permissions, 'ui/metrics': { lineStep: () => 14 },
-    'ui/dashboard-settings': { timeFormatSetting: { get: () => '24h' } }, 'ui/gestures': { GESTURE_CLICK: 'Tap' },
+    'ui/dashboard-settings': { timeFormatSetting: { get: () => '24h' } }, 'ui/gestures': { GESTURE_CLICK: 'Tap', gestureHints: (pairs) => pairs.map(([glyph, action]) => `${glyph} ${action}`).join('   ') },
     'util/numeric-util': { clamp: (n, min, max) => Math.max(min, Math.min(max, n)) }, 'util/date-util': dateUtil,
   };
   const modules = depth => Object.fromEntries(Object.entries(common).map(([key, value]) => [depth + key, value]));

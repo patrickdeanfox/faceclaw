@@ -1,5 +1,5 @@
 import { type GrayImage } from "../../graphics/image";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 
@@ -83,7 +83,7 @@ export class AssistantLayer implements Layer {
       statusValue: this.phase === "error" ? 200 : 130,
       text: this.replyText,
       menu: inMenu ? this.menu : null,
-      hint: inMenu ? undefined : `${GESTURE_DOUBLE_CLICK} cancel`,
+      hint: inMenu ? undefined : gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]),
     });
     return image;
   }

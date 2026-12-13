@@ -130,8 +130,8 @@ To check the simulator itself in a real browser, point two environment variables
 ```js
 var sdk = window.faceclawSdk;
 sdk.begin();
-sdk.fillRoundRect(24, 24, 300, 120, 20, 3);
-sdk.text(24, 60, 300, 48, 15, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Hello");
+sdk.text(20, 12, 300, 22, 9, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "Now");
+sdk.text(20, 34, 300, 84, 15, sdk.FONTS.READOUT, sdk.ALIGN.LEFT, 0, "54°");
 sdk.present();
 ```
 
@@ -150,12 +150,25 @@ Everything drawn between `begin()` and `present()` replaces the previous frame. 
 | `text(x, y, w, h, gray, font, align, lineSpacing, text)` | Text clipped to its box. Lines split at `\n`; nothing wraps by itself. `lineSpacing` 0 uses the font's own |
 | `bitmap4(x, y, w, h, bytes)` | A 16-level image. Rows are `ceil(w / 2)` bytes, left pixel in the high half. Level 15 is see-through |
 | `bitmap1(x, y, w, h, bytes, gray)` | A one-colour mask up to 64 x 64. Rows are `ceil(w / 8)` bytes, highest bit first |
+| `highlight(x, y, w, h, radius)` | Halo's chosen row: what is drawn in the box turns dark on a bright pill. Draw the row first. `radius` defaults to `h / 2` |
 
 `sdk.wrapText(text, font, width)` returns a promise of the lines that fit `width` in that font (at most 400). Use it for text you did not write yourself.
 
-Fonts: `sdk.FONTS.BODY` (24 px), `SMALL` (18), `LARGE` (32), `TITLE` (40). Align: `sdk.ALIGN.LEFT`, `CENTER`, `RIGHT`.
+Fonts: `sdk.FONTS.BODY` (24 px), `SMALL` (18), `LARGE` (32), `TITLE` (40), and Halo's `CAPTION` (14) and `READOUT` (72). Align: `sdk.ALIGN.LEFT`, `CENTER`, `RIGHT`.
 
 Each drawing call returns `false` when it did not fit the frame's budget.
+
+## The look (Halo)
+
+Faceclaw draws every screen in one style, Halo, and an app should match it:
+
+- Keep the middle empty: no boxes or frames around content, and no app title, since Faceclaw's top row already names the app. Keep 20 px from the left edge.
+- Use three grays: 15 for the value and the chosen thing, 9 for labels, details and hints, 4 for lines and empty tracks.
+- Lead with the answer: the one value that matters in `READOUT`, a `CAPTION` label above it, one `SMALL` line of meaning under it.
+- Lists: rows 36 tall, the label in `SMALL` at 15, a detail in `CAPTION` at 9 on the right. Exactly one row is chosen, drawn with `highlight`; a current value is outlined.
+- One hint line at the bottom left in `CAPTION` at 9, naming the gestures that work: "Swipe to move · Tap to choose · Double tap to go back".
+
+The ready-made screens already follow all of this.
 
 ## Limits per frame
 

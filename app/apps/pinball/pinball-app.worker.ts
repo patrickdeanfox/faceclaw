@@ -44,6 +44,7 @@ import {
   GESTURE_CLICK,
   GESTURE_DOUBLE_CLICK,
   GESTURE_SCROLL,
+  gestureHints,
   type InputEvent,
   PressTracker,
 } from "../../ui/gestures";
@@ -1026,11 +1027,11 @@ function paintContent(window: PinballWindow): GrayImage {
     drawCenteredIn(image, mediumFont, onScreen(view, LEFT), onScreen(view, LANE_X - LEFT), onScreen(view, 150), window.toast, 245);
   }
   if (window.phase === "paused") {
-    paintDialog(image, view, "PAUSED", [`${GESTURE_CLICK} resume`, `${GESTURE_DOUBLE_CLICK} leave`]);
+    paintDialog(image, view, "PAUSED", [gestureHints([[GESTURE_CLICK, "resume"]]), gestureHints([[GESTURE_DOUBLE_CLICK, "leave"]])]);
   } else if (window.phase === "game-over") {
     paintDialog(image, view, "GAME OVER", [
       `score ${window.score}`,
-      `${GESTURE_CLICK} new game`,
+      gestureHints([[GESTURE_CLICK, "new game"]]),
     ]);
   }
   return centeredInViewport(window, image);
@@ -1070,11 +1071,11 @@ function paintPanel(image: GrayImage, window: PinballWindow, view: TableView): v
 
   const [hintA, hintB] = panel.hintYs as [number, number];
   if (window.phase === "playing" && window.ballState === "ready") {
-    image.drawText(smallFont, panelX, hintA, `${GESTURE_SCROLL} power   ${GESTURE_CLICK} launch`, 115);
-    image.drawText(smallFont, panelX, hintB, `${GESTURE_DOUBLE_CLICK} pause`, 115);
+    image.drawText(smallFont, panelX, hintA, gestureHints([[GESTURE_SCROLL, "power"], [GESTURE_CLICK, "launch"]]), 115);
+    image.drawText(smallFont, panelX, hintB, gestureHints([[GESTURE_DOUBLE_CLICK, "pause"]]), 115);
   } else {
     image.drawText(smallFont, panelX, hintA, "Touch ring: both flippers", 115);
-    image.drawText(smallFont, panelX, hintB, `${GESTURE_DOUBLE_CLICK} pause`, 115);
+    image.drawText(smallFont, panelX, hintB, gestureHints([[GESTURE_DOUBLE_CLICK, "pause"]]), 115);
   }
 }
 

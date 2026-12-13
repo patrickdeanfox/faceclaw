@@ -4,7 +4,7 @@ import { wrapText, truncateText } from "../../graphics/textwrap";
 import { clamp } from "../../util/numeric-util";
 import { getCalendarReadState, readUpcomingEvents, type CalendarEvent } from "../../native/calendar";
 import { timeFormatSetting } from "../../ui/dashboard-settings";
-import { GESTURE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { hasCalendarPermission } from "../../native/calendar-permissions";
 import { type Layer, type LayerContext } from "../../ui/layers";
 import { lineStep } from "../../ui/metrics";
@@ -135,7 +135,7 @@ export class CalendarLayer implements Layer {
     for (let index = 0; index < Math.min(lines.length, maxLines); index++) {
       image.drawText(font, x, top + index * lineStep(font), lines[index]!, 190);
     }
-    image.drawText(font, x, hintY, `${GESTURE_CLICK} request`, 110);
+    image.drawText(font, x, hintY, gestureHints([[GESTURE_CLICK, "request"]]), 110);
   }
 }
 

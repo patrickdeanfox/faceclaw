@@ -75,7 +75,10 @@ const GLYPH_WORDS: Record<string, { gesture: string; menu?: boolean }> = {
   "\u25cf\u2014": { gesture: "Tap and hold", menu: true },
 };
 /** Actions that read better with their own words than "to <action>". */
-const ACTION_WORDS: Record<string, string> = { back: "go back" };
+const ACTION_WORDS: Record<string, string> = {
+  back: "go back", done: "finish", size: "change the size", duration: "set the duration", gamma: "change gamma",
+  menu: "open the menu", "hold to talk": "talk", move: "move", rotate: "rotate", pick: "pick", row: "move", power: "set the power",
+};
 
 /**
  * A glyph hint line (gestures.ts gestureHints pairs, "● save") in Halo's

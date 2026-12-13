@@ -21,7 +21,7 @@ const menuCore=load('app/ui/menu-core.ts',{
 const {MenuLayer,TextPageLayer,menuHeadingItem}=load('app/ui/menu.ts',{
   './menu-animation-pref': require('../.test-build/app/ui/menu-animation-pref.js'), './animation-speed': require('../.test-build/app/ui/animation-speed.js'), '../native/settings-store': { getStringSetting: (_key, fallback) => fallback }, '../graphics/screen-size': { screenWidth: () => 640, screenHeight: () => 480 },
   '../graphics/image':graphics,'../graphics/textwrap':{wrapText:(_font,text)=>text.split('\n')},'../graphics/ui-fonts':{getDefaultSmallFont:()=>font},
-  '../util/numeric-util':{clamp:(n,a,b)=>Math.max(a,Math.min(b,n))},'./gestures':{},
+  '../util/numeric-util':{clamp:(n,a,b)=>Math.max(a,Math.min(b,n))},'./gestures':{gestureHints:(pairs)=>pairs.map(([glyph,action])=>`${glyph} ${action}`).join('   ')},
   './menu-highlight-motion': require('../.test-build/app/ui/menu-highlight-motion.js'), '../graphics/menu-scroll-list': require('../.test-build/app/graphics/menu-scroll-list.js'), './menu-scroll-motion': require('../.test-build/app/ui/menu-scroll-motion.js'), '../graphics/draw-expression': require('../.test-build/app/graphics/draw-expression.js'),
     './metrics':require('../.test-build/app/ui/metrics.js'),'./menu-core':menuCore,
 });
@@ -69,7 +69,7 @@ test('a replayed image is occluded only by later planes drawn into the screen, a
 
 const {LayerStack,noopLayerActions}=load('app/ui/layers.ts',{
   './viewport':require('../.test-build/app/ui/viewport.js'),
-  '../graphics/image':graphics,'../graphics/plane':planes,'../native/frame-timings':{spanCurrent:(_name,fn)=>fn()},'../graphics/screen-size':{screenWidth:()=>640,screenHeight:()=>480},'./gestures':{},
+  '../graphics/image':graphics,'../graphics/plane':planes,'../native/frame-timings':{spanCurrent:(_name,fn)=>fn()},'../graphics/screen-size':{screenWidth:()=>640,screenHeight:()=>480},'./gestures':{gestureHints:(pairs)=>pairs.map(([glyph,action])=>`${glyph} ${action}`).join('   ')},
 });
 test('context menu surface and selected row both use +4 without changing the app screen',()=>{
   const base=new graphics.GrayImage(100,90,96);
@@ -196,7 +196,7 @@ test('a stack without its own size follows the screen when the glasses type chan
   const {LayerStack}=load('app/ui/layers.ts',{
     './viewport':require('../.test-build/app/ui/viewport.js'),
     '../graphics/image':graphics,'../graphics/plane':planes,'../native/frame-timings':{spanCurrent:(_name,fn)=>fn()},
-    '../graphics/screen-size':{screenWidth:()=>screen.width,screenHeight:()=>screen.height},'./gestures':{},
+    '../graphics/screen-size':{screenWidth:()=>screen.width,screenHeight:()=>screen.height},'./gestures':{gestureHints:(pairs)=>pairs.map(([glyph,action])=>`${glyph} ${action}`).join('   ')},
   });
   const stack=new LayerStack({paint:()=>new graphics.GrayImage(screen.width,screen.height,0)},noopLayerActions);
   stack.push({paint:(_ctx,below)=>below(),handleInput:async()=>{}});

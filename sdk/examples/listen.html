@@ -14,15 +14,15 @@
   <script>
     // ---- config ----
     var DEBUG = false;
-    var MARGIN = 24;
+    var MARGIN = 20;
     var BAR = { top: 180, height: 44, radius: 10, back: 3, fill: 13 };
-    var GRAY = { title: 15, text: 12, hint: 7 };
+    var GRAY = { title: 9, text: 15, hint: 9 };
     var SAMPLE_MAX = 32768;
     // Loudness is shown in decibels below full scale: FLOOR_DB or quieter is an empty bar, 0 a full one.
     var FLOOR_DB = -60;
     var DB_PER_DECADE = 20;
     var DRAW_INTERVAL_MS = 100;
-    var TEXT = { off: "Tap to listen.", on: "Listening. Tap to stop.", hint: "the bar shows how loud the glasses' microphone hears" };
+    var TEXT = { off: "Tap to listen.", on: "Listening. Tap to stop.", hint: "Tap to listen or stop · Double tap to go back" };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -50,12 +50,12 @@
       var canvas = sdk.canvas;
       var width = canvas.width - 2 * MARGIN;
       sdk.begin();
-      sdk.text(MARGIN, 40, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Listen");
-      sdk.text(MARGIN, 110, width, 40, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, message);
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "How loud the glasses hear");
+      sdk.text(MARGIN, 40, width, 40, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
       sdk.fillRoundRect(MARGIN, BAR.top, width, BAR.height, BAR.radius, BAR.back);
       if (level > 0) sdk.fillRoundRect(MARGIN, BAR.top, Math.max(2 * BAR.radius, Math.round(width * level)), BAR.height, BAR.radius, BAR.fill);
-      if (rate) sdk.text(MARGIN, 250, width, 30, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, (heard / rate).toFixed(1) + " seconds heard");
-      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, TEXT.hint);
+      if (rate) sdk.text(MARGIN, 250, width, 30, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, (heard / rate).toFixed(1) + " seconds heard");
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
       sdk.present();
     }
 

@@ -1,7 +1,7 @@
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { truncateText, wrapText } from "../../graphics/textwrap";
-import { directionalFallback, GESTURE_CLICK, isDirectionalInput, type InputEvent } from "../../ui/gestures";
+import { directionalFallback, GESTURE_CLICK, isDirectionalInput, type InputEvent, gestureHints } from "../../ui/gestures";
 import { type Layer, type LayerActions, type LayerContext, type LayerStack } from "../../ui/layers";
 import { drawSelectionHighlight, type MenuItem } from "../../ui/menu";
 import { Menu } from "../../ui/menu-core";
@@ -234,7 +234,7 @@ export class EvenHubStoreLayer implements Layer {
       for (const [index, line] of wrapText(font, message, textWidth).entries()) {
         image.drawText(font, textX, headerBottom + 16 + index * lineStep(font), line, 190);
       }
-      image.drawText(font, textX, height - padding.bottom - font.lineHeight, `${GESTURE_CLICK} log in`, 105);
+      image.drawText(font, textX, height - padding.bottom - font.lineHeight, gestureHints([[GESTURE_CLICK, "log in"]]), 105);
       return image;
     }
 

@@ -40,8 +40,9 @@ import {
   GESTURE_DOUBLE_CLICK,
   GESTURE_LONG_PRESS,
   GESTURE_SCROLL,
-  isWatchInput,
+  gestureHints,
   type InputEvent,
+  isWatchInput,
 } from "../../ui/gestures";
 import { clamp } from "../../util/numeric-util";
 import { BOARD_FRAME, cellSize, COLS, panelLayout, ROWS, scaled, STAT_VALUE_OFFSET } from "./board-layout";
@@ -710,8 +711,8 @@ function paintContent(window: MinesweeperWindow): GrayImage {
     // Hide the board so pausing can't be used to study it off the clock.
     const middle = board.y + Math.round(boardHeight / 2);
     drawCenteredIn(image, mediumFont, board.x, boardWidth, middle - 37, "PAUSED", 230);
-    drawCenteredIn(image, smallFont, board.x, boardWidth, middle + 3, `${GESTURE_CLICK} resume`, 150);
-    drawCenteredIn(image, smallFont, board.x, boardWidth, middle + 23, `${GESTURE_DOUBLE_CLICK} leave`, 150);
+    drawCenteredIn(image, smallFont, board.x, boardWidth, middle + 3, gestureHints([[GESTURE_CLICK, "resume"]]), 150);
+    drawCenteredIn(image, smallFont, board.x, boardWidth, middle + 23, gestureHints([[GESTURE_DOUBLE_CLICK, "leave"]]), 150);
   } else {
     paintBoard(image, window, board);
   }
@@ -826,14 +827,14 @@ function paintPanel(image: GrayImage, window: MinesweeperWindow, board: BoardOri
   if (over) {
     const [resultY, lineA, lineB] = layout.resultYs.map((y) => board.y + y) as [number, number, number];
     image.drawText(mediumFont, x, resultY, window.phase === "won" ? "CLEARED!" : "BOOM!", 250);
-    image.drawText(smallFont, x, lineA, `${GESTURE_CLICK} new game`, 150);
-    image.drawText(smallFont, x, lineB, `${GESTURE_LONG_PRESS} menu`, 150);
+    image.drawText(smallFont, x, lineA, gestureHints([[GESTURE_CLICK, "new game"]]), 150);
+    image.drawText(smallFont, x, lineB, gestureHints([[GESTURE_LONG_PRESS, "menu"]]), 150);
   } else if (window.selectMode === "row") {
-    image.drawText(smallFont, x, hintA, `${GESTURE_SCROLL} row   ${GESTURE_CLICK} pick`, 115);
-    image.drawText(smallFont, x, hintB, `${GESTURE_DOUBLE_CLICK} pause`, 115);
+    image.drawText(smallFont, x, hintA, gestureHints([[GESTURE_SCROLL, "row"], [GESTURE_CLICK, "pick"]]), 115);
+    image.drawText(smallFont, x, hintB, gestureHints([[GESTURE_DOUBLE_CLICK, "pause"]]), 115);
   } else {
-    image.drawText(smallFont, x, hintA, `${GESTURE_SCROLL} cell   ${GESTURE_CLICK} dig`, 115);
-    image.drawText(smallFont, x, hintB, `${GESTURE_LONG_PRESS} flag   ${GESTURE_DOUBLE_CLICK} rows`, 115);
+    image.drawText(smallFont, x, hintA, gestureHints([[GESTURE_SCROLL, "cell"], [GESTURE_CLICK, "dig"]]), 115);
+    image.drawText(smallFont, x, hintB, gestureHints([[GESTURE_LONG_PRESS, "flag"], [GESTURE_DOUBLE_CLICK, "rows"]]), 115);
   }
 }
 

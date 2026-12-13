@@ -3,7 +3,7 @@ import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { wrapText } from "../../graphics/textwrap";
 import { type AppContext } from "../app-definition";
 import { describeFakeLocation, parseFakeLocation } from "../evenhub/fake-location";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { lineStep } from "../../ui/metrics";
 import { developerFakeLocationSetting } from "../../ui/dashboard-settings";
@@ -69,7 +69,7 @@ export class FakeLocationLayer implements Layer {
       y += step;
     }
 
-    const footer = `${GESTURE_CLICK} turn off   ${GESTURE_DOUBLE_CLICK} back`;
+    const footer = gestureHints([[GESTURE_CLICK, "turn off"], [GESTURE_DOUBLE_CLICK, "back"]]);
     image.drawText(font, left, height - padding.bottom - font.lineHeight, footer, FOOTER_GRAY);
     return image;
   }

@@ -14,15 +14,15 @@
   <script>
     // ---- config ----
     var DEBUG = false;
-    var MARGIN = 24;
-    var ROW = { top: 92, step: 62, titleHeight: 34, detailHeight: 26, max: 5 };
-    var GRAY = { title: 15, value: 13, label: 8, hint: 7 };
+    var MARGIN = 20;
+    var ROW = { top: 40, step: 58, titleHeight: 32, detailHeight: 24, max: 5 };
+    var GRAY = { title: 9, value: 15, label: 9, hint: 9 };
     var REFRESH_MS = 30000;
     var CALENDAR = { max: ROW.max, days: 7 };
     var PAGES = ["Weather", "Calendar", "Notifications", "Music"];
     var MUSIC_PAGE = 3;
     var TEXT = { loading: "Loading...", none: "Nothing here.", nothingPlaying: "Nothing is playing.", allDay: "all day",
-      hint: "scroll for the next page, tap to read again", musicHint: "scroll for the next page, tap to play or pause" };
+      hint: "Swipe for the next page · Tap to read again", musicHint: "Swipe for the next page · Tap to play or pause" };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -57,15 +57,14 @@
       var canvas = sdk.canvas;
       var width = canvas.width - 2 * MARGIN;
       sdk.begin();
-      sdk.text(MARGIN, 28, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.LEFT, 0, PAGES[page]);
-      sdk.text(MARGIN, 40, width, 30, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.RIGHT, 0, (page + 1) + " of " + PAGES.length);
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, PAGES[page] + " · " + (page + 1) + " of " + PAGES.length);
       rows.slice(0, ROW.max).forEach(function (row, index) {
         var y = ROW.top + index * ROW.step;
         sdk.text(MARGIN, y, width, ROW.titleHeight, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.LEFT, 0, row[0]);
         sdk.text(MARGIN, y + ROW.titleHeight, width, ROW.detailHeight, GRAY.label, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, row[1]);
       });
       if (message) sdk.text(MARGIN, ROW.top, width, 120, GRAY.value, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
-      sdk.text(MARGIN, canvas.height - 44, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, page === MUSIC_PAGE ? TEXT.musicHint : TEXT.hint);
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, page === MUSIC_PAGE ? TEXT.musicHint : TEXT.hint);
       sdk.present();
     }
 

@@ -1,7 +1,7 @@
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage } from "../../graphics/image";
 import { Layer, type LayerActions, type LayerContext } from "../../ui/layers";
-import { GESTURE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, tightRowHeight } from "../../ui/metrics";
 import {
@@ -46,7 +46,7 @@ export class BuzzerDemoLayer implements Layer {
     const image = new GrayImage(width, height, 0);
 
     image.drawText(font, padding.left + ROW_TEXT_INSET, padding.top, "Buzzer demo", 220);
-    const status = this.playing ? `Playing: ${this.playing}` : `${GESTURE_CLICK} play`;
+    const status = this.playing ? `Playing: ${this.playing}` : gestureHints([[GESTURE_CLICK, "play"]]);
     image.drawText(font, width - padding.right - STATUS_INSET - font.measureText(status), padding.top, status, 140);
 
     // The title line stays put, so the list starts right under it with no

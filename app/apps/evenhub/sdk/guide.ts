@@ -20,7 +20,7 @@ An app is ONE complete HTML file, also called a quip (a quick app). It runs in a
 
 ## Canvas
 - sdk.canvas is { width, height }, 576 x 452 unless resized. Read it; never hard-code it.
-- Origin is the top left. Gray is 0 (off) to 15 (brightest). The display is additive: black is transparent, so use dim grays (2 to 4) for panels and 12 to 15 for text.
+- Origin is the top left. Gray is 0 (off) to 15 (brightest). The display is additive: black is transparent, so a dark gray reads as nothing; see Look below for the three grays to use.
 
 ## Frame
 sdk.begin(); ...drawing calls...; sdk.present();
@@ -34,11 +34,22 @@ Each frame replaces the last. Redraw only when something changed.
 - sdk.strokeCircle(cx, cy, radius, line, gray)
 - sdk.fillTriangle(x0, y0, x1, y1, x2, y2, gray)
 - sdk.text(x, y, w, h, gray, font, align, lineSpacing, text): clipped to its box; split lines yourself with "\\n"; lineSpacing 0 uses the font's own.
-  font: sdk.FONTS.BODY (24 px), SMALL (18), LARGE (32), TITLE (40). align: sdk.ALIGN.LEFT, CENTER, RIGHT.
+  font: sdk.FONTS.BODY (24 px), SMALL (18), LARGE (32), TITLE (40), CAPTION (14), READOUT (72). align: sdk.ALIGN.LEFT, CENTER, RIGHT.
+- sdk.highlight(x, y, w, h, radius): the chosen row's look. Draw the row's text first, then this over it: everything in the box turns dark on a bright pill. radius defaults to h / 2.
 - sdk.wrapText(text, font, width): a promise of the lines that fit that width in that font. Use it for any text you did not write yourself (answers, dictation), keep the lines, and draw a page of them joined with "\\n".
 - sdk.bitmap4(x, y, w, h, bytes): 16 levels, rows of ceil(w / 2) bytes, left pixel in the high half, level 15 is see-through.
 - sdk.bitmap1(x, y, w, h, bytes, gray): one colour, up to 64 x 64, rows of ceil(w / 8) bytes, highest bit first.
 Limits per frame (sdk.LIMITS): 512 calls, 64 text calls of up to 2000 characters, 64 images totalling 131072 pixels. A call over a limit returns false and draws nothing.
+
+## Look (Halo)
+Every Faceclaw screen is drawn in one style, Halo; an app should look the same.
+- Empty by default: no boxes or frames around content, no app title (Faceclaw's top row already names the app). Keep 20 px from the left edge.
+- Three grays: 15 for the value and the chosen thing, 9 for labels, details and hints, 4 for lines and empty tracks.
+- Answer first: lead with the one value that matters (2:10, 54°) in READOUT, a CAPTION label above it in 9, one SMALL line of meaning under it in 9.
+- Lists: rows 36 tall and 3 apart, the label in SMALL at 15, a detail in CAPTION at 9 on the right; exactly one row is chosen, drawn with sdk.highlight. A current value is outlined: sdk.strokeRoundRect(x, y, w, 36, 18, 2, 15).
+- One hint line at the bottom left in CAPTION at 9 naming what works here, joined with " · ": "Swipe to move · Tap to choose · Double tap to go back".
+- A progress or time left is a 3 px line: a track in 4, the filled part in 15.
+- The ready-made screens below already follow all of this; prefer them.
 
 ## Loop and input
 sdk.run({

@@ -10,6 +10,7 @@
  * malformed or over a limit is skipped rather than drawn partly.
  */
 import { GrayImage, nibbleToGray } from "../../../graphics/image";
+import { fillHaloPill } from "../../../ui/halo/halo-pill";
 
 /** Operation names. Keep in sync with the OP table in sdk/shim.ts. */
 export const SDK_OP = {
@@ -24,6 +25,7 @@ export const SDK_OP = {
   text: "tx",
   bitmap4: "b4",
   bitmap1: "b1",
+  highlight: "hl",
 } as const;
 
 /** Per-frame budgets. Keep in sync with LIMITS in sdk/shim.ts. */
@@ -41,7 +43,12 @@ export const SDK_BITMAP4_TRANSPARENT = 15;
 export const SDK_BITMAP1_MAX_SIDE = 64;
 
 /** Font indexes an app passes to text(): pixel sizes. Keep in sync with FONTS in sdk/shim.ts. */
-export const SDK_FONT_SIZES = [24, 18, 32, 40] as const;
+/**
+ * Pixel sizes of sdk.FONTS: BODY, SMALL, LARGE, TITLE, then Halo's CAPTION
+ * (labels and hint lines) and READOUT (the big value). Keep in sync with
+ * FONTS in sdk/shim.ts and sdk/faceclaw-sdk.d.ts.
+ */
+export const SDK_FONT_SIZES = [24, 18, 32, 40, 14, 72] as const;
 
 export const SDK_ALIGN_LEFT = 0;
 export const SDK_ALIGN_CENTER = 1;
@@ -116,6 +123,19 @@ export function paintSdkFrame(
       case SDK_OP.strokeRoundRect: {
         const a = integers(op, 1, 7);
         if (a && validGray(a[6]!)) drawn = strokeRoundRect(image, a[0]!, a[1]!, a[2]!, a[3]!, a[4]!, a[5]!, gray(a[6]!));
+        break;
+      }
+      case SDK_OP.highlight: {
+        // Halo's selection: what is drawn in the box turns dark on a bright pill.
+        const a = integers(op, 1, 5);
+        if (a && a[2]! > 0 && a[3]! > 0 && a[4]! >= 0) {
+          const x = Math.max(0, a[0]!), y = Math.max(0, a[1]!);
+          const width = Math.min(image.width - x, a[2]! - (x - a[0]!)), height = Math.min(image.height - y, a[3]! - (y - a[1]!));
+          if (width > 0 && height > 0) {
+            fillHaloPill(image, x, y, width, height, Math.min(a[4]!, width >> 1, height >> 1));
+            drawn = true;
+          }
+        }
         break;
       }
       case SDK_OP.fillCircle: {

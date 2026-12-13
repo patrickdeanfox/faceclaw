@@ -7,7 +7,7 @@ import {
   setAmbientLightPolling,
   type AmbientLightReport,
 } from "../../native/ambient-light";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { shell } from "../../ui/shell/shell";
 
@@ -125,7 +125,7 @@ export class LightSensorDemoLayer implements Layer {
       const message = this.enabled ? "Waiting for a report…" : "Paused (page not visible).";
       image.drawText(small, bodyX, top + 36, message, 190);
       image.drawText(small, bodyX, top + 58, "Needs Faceclaw's custom firmware.", 120);
-      image.drawText(small, left, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(small, left, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
 
@@ -163,7 +163,7 @@ export class LightSensorDemoLayer implements Layer {
     if (bounds.width > 1 && bounds.height > 1) drawTrace(image, this.samples, Date.now(), bounds, scale);
 
     image.drawText(small, left, footerY, `reports: ${this.reportCount}`, 110);
-    const back = `${GESTURE_DOUBLE_CLICK} back`;
+    const back = gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]);
     image.drawText(small, right - small.measureText(back), footerY, back, 110);
     return image;
   }

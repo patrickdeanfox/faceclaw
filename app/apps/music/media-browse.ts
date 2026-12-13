@@ -1,6 +1,6 @@
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent, gestureHints } from "../../ui/gestures";
 import { MenuLayer, drawSubmenuIndicator } from "../../ui/menu";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, lineStep, tightRowHeight } from "../../ui/metrics";
@@ -87,13 +87,13 @@ export class MediaBrowseLayer implements Layer {
 
     if (this.phase === "connecting" || this.phase === "idle") {
       image.drawText(font, messageX, messageY, `Starting ${this.options.app.appName}...`, 150);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
     if (this.phase === "failed") {
       image.drawText(font, messageX, messageY, "Could not connect:", 180);
       image.drawText(font, messageX, messageY + lineStep(font), truncateRight(font, this.connectError, textWidth - 2 * MESSAGE_INDENT), 140);
-      image.drawText(font, textX, footerY, `${GESTURE_CLICK} retry   ${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_CLICK, "retry"], [GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
 
@@ -103,14 +103,14 @@ export class MediaBrowseLayer implements Layer {
 
     if (!level || level.items === null) {
       image.drawText(font, messageX, messageY, level?.error ? level.error : "Loading...", level?.error ? 140 : 150);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} up / back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "up / back"]]), 110);
       return image;
     }
 
     const items = level.items;
     if (!items.length) {
       image.drawText(font, messageX, messageY, "(empty)", 120);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} up / back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "up / back"]]), 110);
       return image;
     }
 
@@ -132,7 +132,7 @@ export class MediaBrowseLayer implements Layer {
       font,
       textX,
       footerY,
-      `${GESTURE_SCROLL} select   ${GESTURE_CLICK} open/play   ${GESTURE_DOUBLE_CLICK} up / back`,
+      gestureHints([[GESTURE_SCROLL, "select"], [GESTURE_CLICK, "open/play"], [GESTURE_DOUBLE_CLICK, "up / back"]]),
       110,
     );
     return image;

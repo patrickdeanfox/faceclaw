@@ -4,7 +4,7 @@ import { getDefaultLargeFont, getDefaultMediumFont, getDefaultSmallFont } from "
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
 import { WEATHER_SOURCE_NAMES, type ForecastPeriod, type WeatherState } from "../../native/weather";
-import { GESTURE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, lineStep, tightRowHeight } from "../../ui/metrics";
@@ -149,7 +149,7 @@ export class WeatherLayer implements Layer {
         font,
         page,
         "Allow approximate location on your phone to get local weather.",
-        `${GESTURE_CLICK} request`,
+        gestureHints([[GESTURE_CLICK, "request"]]),
       );
       return image;
     }
@@ -159,7 +159,7 @@ export class WeatherLayer implements Layer {
       return image;
     }
     if (weather.phase === "error") {
-      this.drawMessage(image, font, page, weather.status, `${GESTURE_CLICK} retry`);
+      this.drawMessage(image, font, page, weather.status, gestureHints([[GESTURE_CLICK, "retry"]]));
       return image;
     }
 

@@ -14,11 +14,11 @@
   <script>
     // ---- config ----
     var DEBUG = false;
-    var MARGIN = 24;
+    var MARGIN = 20;
     var HINT_HEIGHT = 40;
-    var GRAY = { title: 15, text: 12, hint: 7 };
+    var GRAY = { title: 9, text: 15, hint: 9 };
     var TEXT = { start: "Tap, then choose a picture on your phone.", asking: "Look at your phone and choose a picture.",
-      hint: "tap to choose another" };
+      hint: "Tap to choose another" };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -38,11 +38,11 @@
         var space = room();
         sdk.bitmap4(Math.round((canvas.width - photo.width) / 2), MARGIN + Math.round((space.height - photo.height) / 2),
           photo.width, photo.height, photo.pixels);
-        sdk.text(MARGIN, canvas.height - HINT_HEIGHT, width, 24, GRAY.hint, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, TEXT.hint);
+        sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
       } else {
-        sdk.text(MARGIN, 60, width, 48, GRAY.title, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Photo");
+        sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "A picture from your phone");
       }
-      if (message) sdk.text(MARGIN, 160, width, 120, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, message);
+      if (message) sdk.text(MARGIN, 40, width, 120, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
       sdk.present();
     }
 

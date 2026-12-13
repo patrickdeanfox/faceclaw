@@ -31,6 +31,7 @@
     "fillRect",
     "fillRoundRect",
     "fillTriangle",
+    "highlight",
     "input",
     "input.directional",
     "input.onKey",
@@ -109,6 +110,7 @@
     "compass",
     "device",
     "files",
+    "highlight",
     "input",
     "input.directional",
     "input.keys",
@@ -147,7 +149,9 @@
     "BODY": 0,
     "SMALL": 1,
     "LARGE": 2,
-    "TITLE": 3
+    "TITLE": 3,
+    "CAPTION": 4,
+    "READOUT": 5
   },
   "align": {
     "LEFT": 0,

@@ -485,12 +485,12 @@ export class VoiceInputLayer implements Layer {
         if (this.heldPress) return HELD_PRESS_HINT;
         return this.clickEndsCapture
           ? gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "close"]])
-          : `${GESTURE_DOUBLE_CLICK} close`;
+          : gestureHints([[GESTURE_DOUBLE_CLICK, "close"]]);
       case "continuing":
         return gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "cancel"]]);
       case "refining":
       default:
-        return `${GESTURE_DOUBLE_CLICK} cancel`;
+        return gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]);
     }
   }
 

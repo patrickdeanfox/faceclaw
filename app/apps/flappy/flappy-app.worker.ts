@@ -46,6 +46,7 @@ import {
   directionalFallback,
   GESTURE_CLICK,
   GESTURE_DOUBLE_CLICK,
+  gestureHints,
   type InputEvent,
   PressTracker,
 } from "../../ui/gestures";
@@ -745,12 +746,12 @@ function paintHud(image: GrayImage, window: FlappyWindow): void {
       drawCenteredIn(image, smallFont, 0, width, groundTop(window) - 26, "Touch ring / swipe to flap", 150);
       break;
     case "paused":
-      paintDialog(image, window, "PAUSED", [`${GESTURE_CLICK} resume`, `${GESTURE_DOUBLE_CLICK} leave`]);
+      paintDialog(image, window, "PAUSED", [gestureHints([[GESTURE_CLICK, "resume"]]), gestureHints([[GESTURE_DOUBLE_CLICK, "leave"]])]);
       break;
     case "game-over":
       paintDialog(image, window, "GAME OVER", [
         `score ${window.score}   best ${window.highScore}`,
-        `${GESTURE_CLICK} new game   ${GESTURE_DOUBLE_CLICK} leave`,
+        gestureHints([[GESTURE_CLICK, "new game"], [GESTURE_DOUBLE_CLICK, "leave"]]),
       ]);
       break;
     case "playing":

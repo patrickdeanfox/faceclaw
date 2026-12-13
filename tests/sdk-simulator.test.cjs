@@ -114,7 +114,7 @@ test("the font reader gives the bundled font's real line metrics and widths", as
   const font = parseTtfMetrics(fontFile);
   assert.equal(font.unitsPerEm, 2048);
   // Roboto's hhea table: ascender 1900, descender -500.
-  assert.equal(JSON.stringify(Array.from(canvas.SDK_FONT_SIZES, (size) => [font.ascent(size), font.descent(size)])), "[[22,6],[17,4],[30,8],[37,10]]");
+  assert.equal(JSON.stringify(Array.from(canvas.SDK_FONT_SIZES, (size) => [font.ascent(size), font.descent(size)])), "[[22,6],[17,4],[30,8],[37,10],[13,3],[67,18]]");
   // Roboto's "A" is 1336 units wide and "m" 1796.
   assert.equal(font.advance(65, 2048), 1336);
   assert.equal(font.advance(109, 2048), 1796);

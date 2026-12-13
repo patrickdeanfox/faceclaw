@@ -15,8 +15,9 @@
     // ---- config ----
     var DEBUG = false;
     var CLOCK_INTERVAL_MS = 1000;
-    var CARD = { margin: 24, radius: 20, gray: 3, border: 9 };
-    var DOT = { radius: 10, gap: 36, lit: 15, dim: 4, max: 8 };
+    // Halo's look: a 20 px margin, three grays, the count as the big readout.
+    var LOOK = { margin: 20, bright: 15, dim: 9, faint: 4, labelHeight: 22, readoutHeight: 84, lineHeight: 28, hintHeight: 24 };
+    var DOT = { radius: 5, gap: 18, max: 8 };
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -34,20 +35,21 @@
 
     // ---- drawing ----
     function draw(canvas) {
-      var width = canvas.width - 2 * CARD.margin;
-      var height = canvas.height - 2 * CARD.margin;
+      var width = canvas.width - 2 * LOOK.margin;
+      var y = LOOK.margin;
       sdk.begin();
-      sdk.fillRoundRect(CARD.margin, CARD.margin, width, height, CARD.radius, CARD.gray);
-      sdk.strokeRoundRect(CARD.margin, CARD.margin, width, height, CARD.radius, 2, CARD.border);
-      sdk.text(CARD.margin, 60, width, 48, 15, sdk.FONTS.TITLE, sdk.ALIGN.CENTER, 0, "Hello");
-      sdk.text(CARD.margin, 130, width, 40, 12, sdk.FONTS.LARGE, sdk.ALIGN.CENTER, 0, "Taps: " + count);
+      sdk.text(LOOK.margin, y, width, LOOK.labelHeight, LOOK.dim, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "Taps");
+      y += LOOK.labelHeight;
+      sdk.text(LOOK.margin, y, width, LOOK.readoutHeight, LOOK.bright, sdk.FONTS.READOUT, sdk.ALIGN.LEFT, 0, String(count));
+      y += LOOK.readoutHeight;
+      sdk.text(LOOK.margin, y, width, LOOK.lineHeight, LOOK.dim, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, "Hello · " + lastClock);
+      y += LOOK.lineHeight + DOT.radius + 8;
       var shown = Math.min(count, DOT.max);
-      var left = canvas.width / 2 - ((DOT.max - 1) * DOT.gap) / 2;
       for (var i = 0; i < DOT.max; i++) {
-        sdk.fillCircle(left + i * DOT.gap, 220, DOT.radius, i < shown ? DOT.lit : DOT.dim);
+        sdk.fillCircle(LOOK.margin + DOT.radius + i * DOT.gap, y, DOT.radius, i < shown ? LOOK.bright : LOOK.faint);
       }
-      sdk.text(CARD.margin, 280, width, 30, 10, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, lastClock);
-      sdk.text(CARD.margin, 340, width, 24, 7, sdk.FONTS.SMALL, sdk.ALIGN.CENTER, 0, "tap to count, swipe to change, double tap to reset");
+      sdk.text(LOOK.margin, canvas.height - LOOK.hintHeight, width, LOOK.hintHeight, LOOK.dim, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0,
+        "Tap to count · Swipe to change · Double tap to reset");
       sdk.present();
     }
 

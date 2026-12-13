@@ -52,25 +52,40 @@ function harness() {
   const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve)); };
   const input = async (number) => { host.injectInput(number); await settle(); };
   /** The text drawn in the latest frame, in order. */
-  const texts = () => (state.frames.at(-1) || []).filter((op) => op[0] === "tx").map((op) => op[9]);
+  // The screens' content, without the hint line Halo keeps at the bottom.
+  const texts = () => (state.frames.at(-1) || []).filter((op) => op[0] === "tx" && !isHint(op[9])).map((op) => op[9]);
+  const hint = () => (state.frames.at(-1) || []).find((op) => op[0] === "tx" && isHint(op[9]))?.[9] ?? null;
   const textOp = (value) => (state.frames.at(-1) || []).find((op) => op[0] === "tx" && op[9] === value);
-  return { win, sdk: win.faceclawSdk, host, state, settle, input, texts, textOp };
+  // Halo marks the chosen row or button with sdk.highlight over it: the text whose box it covers.
+  const chosen = () => {
+    const frame = state.frames.at(-1) || [];
+    const mark = frame.find((op) => op[0] === "hl");
+    if (!mark) return null;
+    const [, x, y, w, h] = mark;
+    const inside = frame.filter((op) => op[0] === "tx" && op[1] >= x && op[2] >= y && op[1] < x + w && op[2] < y + h);
+    return inside.length ? inside[0][9] : null;
+  };
+  return { win, sdk: win.faceclawSdk, host, state, settle, input, texts, hint, textOp, chosen };
 }
 const BRIGHT = 15;
+/** Halo's hint lines name gestures in words, joined with " · ". */
+const isHint = (text) => /^(Swipe|Tap|Double tap)\b/.test(String(text)) && String(text).includes(" to ");
 
 test("a list shows its title and rows, moves with previous and next, and reports the tapped row", async () => {
-  const { sdk, settle, input, texts, textOp } = harness();
+  const { sdk, settle, input, texts, hint, textOp, chosen } = harness();
   const picked = [];
   sdk.ui.list({ title: "Fruit", items: ["Apple", { label: "Banana", detail: "3" }, "Cherry"], onSelect: (index, item) => picked.push([index, typeof item === "object" ? item.label : item]) });
   await settle();
   assert.deepEqual(texts(), ["Fruit", "Apple", "Banana", "3", "Cherry"]);
+  assert.equal(hint(), "Swipe to move · Tap to choose · Double tap to go back");
+  // Rows are bright; the title and a detail are dim; the chosen row is highlighted.
   assert.equal(textOp("Apple")[5], BRIGHT);
-  assert.ok(textOp("Banana")[5] < BRIGHT);
+  assert.ok(textOp("Fruit")[5] < BRIGHT && textOp("3")[5] < BRIGHT);
+  assert.equal(chosen(), "Apple");
   await input(SDK_INPUT.next);
-  assert.equal(textOp("Banana")[5], BRIGHT);
-  assert.ok(textOp("Apple")[5] < BRIGHT);
+  assert.equal(chosen(), "Banana");
   await input(SDK_INPUT.previous); await input(SDK_INPUT.previous);
-  assert.equal(textOp("Apple")[5], BRIGHT, "stops at the first row");
+  assert.equal(chosen(), "Apple", "stops at the first row");
   await input(SDK_INPUT.next); await input(SDK_INPUT.tap);
   assert.deepEqual(picked, [[1, "Banana"]]);
 });
@@ -140,7 +155,7 @@ test("confirm starts on No, switches with next and previous, and double tap mean
   yes.sdk.ui.confirm({ title: "Delete?", message: "This removes the note for good.", yes: "Delete", no: "Keep", onYes: () => answers.push("yes"), onNo: () => answers.push("no") });
   await yes.settle();
   assert.deepEqual(yes.texts(), ["Delete?", "This removes the note for good.", "Keep", "Delete"]);
-  assert.equal(yes.textOp("Keep")[5], BRIGHT);
+  assert.equal(yes.chosen(), "Keep");
   await yes.input(SDK_INPUT.tap);
   assert.deepEqual(answers, ["no"]);
   assert.equal(yes.sdk.ui.active(), false);
@@ -148,7 +163,7 @@ test("confirm starts on No, switches with next and previous, and double tap mean
   yes.sdk.ui.confirm({ message: "Sure?", onYes: () => answers.push("yes"), onNo: () => answers.push("no") });
   await yes.settle();
   await yes.input(SDK_INPUT.next);
-  assert.equal(yes.textOp("Yes")[5], BRIGHT);
+  assert.equal(yes.chosen(), "Yes");
   await yes.input(SDK_INPUT.tap);
   yes.sdk.ui.confirm({ message: "Again?", defaultYes: true, onNo: () => answers.push("no") });
   await yes.settle();
@@ -157,7 +172,9 @@ test("confirm starts on No, switches with next and previous, and double tap mean
 });
 
 test("the reader wraps any length of text and pages through it with a page count", async () => {
-  const { sdk, settle, input, texts } = harness();
+  const { sdk, settle, input, texts, hint } = harness();
+  // The page count ends the hint line: "... · 2 of 9".
+  const page = () => /(\d+) of (\d+)$/.exec(hint() || "");
   const words = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
   const reader = sdk.ui.reader({ title: "Story", text: words, loading: "Loading..." });
   await settle();
@@ -165,19 +182,20 @@ test("the reader wraps any length of text and pages through it with a page count
   assert.ok(firstPage.startsWith("word0 "));
   const rows = firstPage.split("\n").length;
   assert.ok(rows >= 5, `${rows} rows a page`);
-  const pages = Number(texts()[2].split(" / ")[1]);
-  assert.ok(pages > 2 && texts()[2].startsWith("1 / "));
+  const pages = Number(page()[2]);
+  assert.ok(pages > 2 && page()[1] === "1");
   await input(SDK_INPUT.next);
-  assert.ok(texts()[2].startsWith("2 / "));
+  assert.equal(page()[1], "2");
   assert.notEqual(texts()[1], firstPage);
   await input(SDK_INPUT.previous); await input(SDK_INPUT.previous);
   assert.equal(texts()[1], firstPage);
   for (let i = 0; i < pages + 3; i++) await input(SDK_INPUT.tap);
-  assert.ok(texts()[2].startsWith(`${pages} / `), "stops at the last page");
+  assert.equal(Number(page()[1]), pages, "stops at the last page");
   assert.ok(texts()[1].includes("word399"));
   await reader.setText("short");
   await settle();
   assert.deepEqual(texts(), ["Story", "short"]);
+  assert.equal(hint(), null, "one page needs no hint");
 });
 
 test("progress draws a bar that grows, clamps its value, and closes", async () => {
@@ -186,15 +204,15 @@ test("progress draws a bar that grows, clamps its value, and closes", async () =
   await settle();
   const bars = () => state.frames.at(-1).filter((op) => op[0] === "frr");
   assert.equal(bars().length, 1, "track only at 0");
-  assert.deepEqual(texts(), ["Sync", "Starting", "0%"]);
+  assert.deepEqual(texts(), ["Sync", "0%", "Starting"]);
   progress.set(0.5, "Halfway");
   await settle();
   assert.equal(bars().length, 2);
   assert.equal(bars()[1][3], Math.round(bars()[0][3] / 2));
-  assert.deepEqual(texts(), ["Sync", "Halfway", "50%"]);
+  assert.deepEqual(texts(), ["Sync", "50%", "Halfway"]);
   progress.set(7);
   await settle();
-  assert.equal(texts()[2], "100%");
+  assert.equal(texts()[1], "100%");
   progress.close();
   assert.equal(sdk.ui.active(), false);
 });
