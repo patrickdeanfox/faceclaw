@@ -24,6 +24,7 @@ export function setImuReportEnabled(enable: boolean, _reportFreq: number): void 
         for (const listener of Array.from(listeners)) listener(reading);
       }, SAMPLE_MS)
     : null;
+  simWorld.onMotionWanted(enable);
   simWorld.note(enable ? "motion stream on" : "motion stream off");
 }
 

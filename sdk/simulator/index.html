@@ -304,6 +304,7 @@
               <div data-pane="motion" hidden>
                 <div class="switch-row"><div><div class="label">This phone gives apps motion</div><p class="help">Off is a phone where sdk.motion.start is refused. That is iPhone today.</p></div><input class="switch" id="motionAllowed" type="checkbox" checked aria-label="This phone gives apps motion"></div>
                 <p class="help" id="motionState"></p>
+                <div class="switch-row"><div><div class="label">Arrow keys tilt the head</div><p class="help">While the app receives motion, hold an arrow key to lean that way and let go to come back level. Off leaves the arrows as a paired keyboard.</p></div><input class="switch" id="keyTilt" type="checkbox" checked aria-label="Arrow keys tilt the head"></div>
                 <div class="divider"></div>
                 <div class="field">
                   <label class="label" for="pitch">Head up or down</label>
@@ -318,7 +319,7 @@
                 <div class="field">
                   <span>Gestures</span>
                   <div class="row"><button class="button" id="nod">Nod</button></div>
-                  <p class="help">Plays a dip and return on top of the sliders. There is no shake: the glasses report tilt only.</p>
+                  <p class="help">Plays a dip and return on top of the sliders, as the arrow keys' lean does. There is no shake: the glasses report tilt only.</p>
                 </div>
               </div>
               <div data-pane="location" hidden>
@@ -577,9 +578,16 @@ var KEY_SWIPES = { ArrowUp: "swipe-up", ArrowDown: "swipe-down", ArrowLeft: "swi
 var KEY_GESTURES = { Enter: "click", Escape: "double-click" };
 var KEYBOARD_ORIGIN = "watch";
 var KEYBOARD_HELP = {
-  navigating: "Click the display, then use the arrow keys, Enter and Escape as a paired keyboard would. They become scroll, select and back.",
-  taken: "This app is taking keys: every key you press goes to it. Shift+Escape still goes back."
+  navigating: "Click the display, then use the arrow keys, Enter and Escape as a paired keyboard would. They become scroll, select and back. Space taps with the device chosen above.",
+  taken: "This app is taking keys: every key you press goes to it. Shift+Escape still goes back.",
+  tilting: "This app is receiving motion: the arrow keys tilt the head and Space taps. The Motion tab gives the arrows back."
 };
+// This computer's keys as the wearer's head and finger. The simulator's own: the phone has no such keys.
+// Each arrow leans one of the Motion tab's sliders' axes, in that slider's direction.
+var KEY_TILTS = { ArrowUp: ["pitch", 1], ArrowDown: ["pitch", -1], ArrowLeft: ["roll", -1], ArrowRight: ["roll", 1] };
+var KEY_TILT_DEGREES = 25;                             // the lean a held arrow settles at
+var KEY_TILT_STEP_DEGREES = 5;                         // how far the lean moves per sample, going out and coming back
+var KEY_TAP = " ";
 // Keep in sync with IMU_DATA_REPORT_EVENT in app/apps/evenhub/session.ts.
 var IMU_EVENT_TYPE = 8;
 var MOTION_SAMPLE_MS = 50;                             // a guess: the glasses' real report rate is unmeasured
@@ -81808,6 +81816,7 @@ function setImuReportEnabled(enable, _reportFreq) {
                 listener(reading);
         }, SAMPLE_MS)
         : null;
+    world_1.simWorld.onMotionWanted(enable);
     world_1.simWorld.note(enable ? "motion stream on" : "motion stream off");
 }
 exports.setImuReportEnabled = setImuReportEnabled;
@@ -139219,6 +139228,7 @@ exports.simWorld = {
     locationAllowed: () => false,
     location: () => null,
     gravity: () => ({ x: 0, y: 0, z: 1 }),
+    onMotionWanted: () => { },
     heading: () => 0,
     askModel: () => Promise.reject(new Error("the simulator has no model")),
     note: () => { },
@@ -139333,6 +139343,9 @@ var frames = 0;
 var audio = null;
 var motionTimer = null;
 var nodLeft = [];
+var keysHeld = {};          // arrow keys down now, while they tilt the head
+var keyTilt = { pitch: 0, roll: 0 };   // the lean those keys have reached, in degrees
+var faceclawMotion = false; // Faceclaw's own motion stream is on (native/imu.ts)
 var locationSource = new fakeLocation.FakeLocationSource();
 var locationTimer = null;   // the app's subscription
 var routePlaying = false;
@@ -139473,7 +139486,9 @@ function showDeviceSummary() {
     (status.isWearing ? "worn" : "not worn") + ", battery " + status.batteryLevel + "%" + (status.isCharging ? ", charging" : "") +
     ", display " + (el("screenOn").checked ? "on" : "off");
 }
-function showKeyboardHelp() { el("keyboardHelp").textContent = appTakesKeys ? KEYBOARD_HELP.taken : KEYBOARD_HELP.navigating; }
+function showKeyboardHelp() {
+  el("keyboardHelp").textContent = keysTiltHead() ? KEYBOARD_HELP.tilting : appTakesKeys ? KEYBOARD_HELP.taken : KEYBOARD_HELP.navigating;
+}
 
 // ---- display ----
 // One level of the 16 the panel shows, as a colour at the chosen brightness.
@@ -139854,6 +139869,7 @@ function openFaceclaw() {
       module.simWorld.locationAllowed = function () { return el("locAllowed").checked; };
       module.simWorld.location = locationFixNow;
       module.simWorld.gravity = motionGravity;
+      module.simWorld.onMotionWanted = function (wanted) { faceclawMotion = wanted; showKeyboardHelp(); };
       module.simWorld.heading = function () { return Number(el("heading").value); };
       module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
       module.simWorld.onVoiceWanted = faceclawVoiceWanted;
@@ -139968,10 +139984,19 @@ function reloadApp() {
 
 // ---- answering the app ----
 // One accelerometer sample for the sliders' tilt, in the phone's axes (app/native/imu-types.ts), sent as the host sends it.
-// Gravity in g for the tilt the sliders show; each call also plays one step of a nod in progress.
+// Whether the arrow keys lean the head now: the Motion tab allows it and something is reading the tilt.
+function keysTiltHead() { return el("keyTilt").checked && (faceclawOn ? faceclawMotion : motionTimer !== null); }
+// One axis' lean from the arrow keys, moved one step toward what the held keys ask for.
+function keyTiltStep(axis) {
+  var target = 0;
+  Object.keys(KEY_TILTS).forEach(function (key) { if (keysHeld[key] && KEY_TILTS[key][0] === axis) target += KEY_TILTS[key][1] * KEY_TILT_DEGREES; });
+  keyTilt[axis] += Math.max(-KEY_TILT_STEP_DEGREES, Math.min(KEY_TILT_STEP_DEGREES, target - keyTilt[axis]));
+  return keyTilt[axis];
+}
+// Gravity in g for the tilt the sliders show; each call also plays one step of a nod in progress and of the arrow keys' lean.
 function motionGravity() {
-  var pitch = (Number(el("pitch").value) + (nodLeft.length ? nodLeft.shift() : 0)) * RADIANS_PER_DEGREE;
-  var roll = Number(el("roll").value) * RADIANS_PER_DEGREE;
+  var pitch = (Number(el("pitch").value) + keyTiltStep("pitch") + (nodLeft.length ? nodLeft.shift() : 0)) * RADIANS_PER_DEGREE;
+  var roll = (Number(el("roll").value) + keyTiltStep("roll")) * RADIANS_PER_DEGREE;
   return { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) };
 }
 function sendMotionSample() {
@@ -139983,6 +140008,7 @@ function setMotion(on, stateText) {
   if (motionTimer !== null) clearInterval(motionTimer);
   motionTimer = on ? setInterval(sendMotionSample, MOTION_SAMPLE_MS) : null;
   el("motionState").textContent = stateText;
+  showKeyboardHelp();
 }
 function motionControl(data) {
   if (data.isOpen !== true) { setMotion(false, MOTION_STATE.off); return true; }
@@ -140415,9 +140441,21 @@ function gesture(type, source) {
   if (SWIPE_FALLBACK[type] && !host.wantsDirectional) type = SWIPE_FALLBACK[type];
   host.handleGesture({ type: type, source: source, timestampMs: Date.now() });
 }
+function releaseHeadKeys() { keysHeld = {}; }
+// The simulator's own keys: arrows lean the head while the tilt is being read, and Space taps with the chosen device.
+// An app that takes keys keeps Space unless the arrows are leaning the head. True when the key was used here.
+function onHeadKey(event, down) {
+  var tilting = keysTiltHead();
+  if (KEY_TILTS[event.key] && (tilting || keysHeld[event.key])) keysHeld[event.key] = down && tilting;
+  else if (event.key === KEY_TAP && (tilting || faceclawOn || !appTakesKeys)) { if (down && !event.repeat) gesture("click", checkedValue("source")); }
+  else return false;
+  event.preventDefault();
+  return true;
+}
 function onKey(event, down) {
   var tag = event.target && event.target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+  if (onHeadKey(event, down)) return;
   if (!host || appClosed || !appVisible()) return;
   var modified = event.shiftKey || event.ctrlKey || event.altKey;
   // Escape with a modifier goes back even from an app that takes keys.
@@ -140566,6 +140604,7 @@ function init() {
   el("heading").oninput = function () { el("headingValue").textContent = el("heading").value; pushExtension("compass", compassReading()); };
   ["pitch", "roll"].forEach(function (id) { el(id).oninput = function () { el(id + "Value").textContent = el(id).value; }; });
   el("nod").onclick = function () { nodLeft = NOD_TRACE.slice(); };
+  el("keyTilt").onchange = function () { releaseHeadKeys(); showKeyboardHelp(); };
   el("motionState").textContent = MOTION_STATE.off;
   LOCATION_PLACES.concat([[LOCATION_CUSTOM]]).forEach(function (place) { el("locPlace").appendChild(make("option", "", place[0])); });
   el("locPlace").onchange = function () {
@@ -140618,6 +140657,8 @@ function init() {
   window.addEventListener("message", onFrameMessage);
   window.addEventListener("keydown", function (event) { onKey(event, true); });
   window.addEventListener("keyup", function (event) { onKey(event, false); });
+  // A key let go while another window had the keyboard never says so.
+  window.addEventListener("blur", releaseHeadKeys);
   showCaption();
   showDeviceSummary();
   showKeyboardHelp();

@@ -80,7 +80,8 @@ It is not a second implementation. The page holds the phone app's own code, comp
 | Shapes, images, text positions and wrapping | The phone's code. Shapes and images are pixel-for-pixel the same |
 | Glyph shapes | The browser draws Roboto in place of Android or iOS, so edges and weight can differ slightly. Kerning is the browser's |
 | Display | 640x480, 16 levels, green on black, with the app window where the shell puts it. The colour and brightness are guesses; the shell's bar and app switcher are only marked |
-| Input | Buttons for each gesture and source, watch swipes, this computer's keyboard as a paired keyboard, typed text, a voice prompt |
+| Input | Buttons for each gesture and source, watch swipes, this computer's keyboard as a paired keyboard, Space as a tap from the chosen device, typed text, a voice prompt |
+| Motion | The Motion tab: sliders for pitch and roll, a nod, and a switch for a phone that refuses motion. While the app receives motion the arrow keys tilt the head 25 degrees: hold one to lean that way, let go to come back level. A switch there gives the arrows back to the paired keyboard |
 | Glasses | Connected, worn, battery, charging, compass heading, display on or off, app in front or not |
 | Location | The Location tab: a place you pick or type, its accuracy, a route from typed points or a GPX file played at a speed you set, and switches for the wearer saying no and for a phone with no position. An app without the `location` permission is refused, as on the phone. The route code is the same file the phone uses for Developer > Fake location |
 | Photo | The app's question appears in the Phone screen tab; the picture comes from this computer's files. The shrinking and dithering are the page script's own, so they match the phone |
@@ -116,7 +117,7 @@ The page is built from `sdk/simulator/template.html`, `platform.js` and `sdk/sim
 1. Serve this folder from a computer on the same network: `python3 -m http.server 8000 --directory sdk/examples`.
 2. In Faceclaw open Developer, choose "Load app from URL" and enter `http://<computer>:8000/hello.html`.
 
-To check the simulator itself in a real browser, point two environment variables at a `playwright-core` package folder and a Chromium executable, then run the tests: `FACECLAW_PLAYWRIGHT=... FACECLAW_BROWSER=... npm test`. Four tests then open the page, run examples alone and inside Faceclaw's shell, flip the display and focus switches, and open every built-in app. Without the variables they are skipped.
+To check the simulator itself in a real browser, point two environment variables at a `playwright-core` package folder and a Chromium executable, then run the tests: `FACECLAW_PLAYWRIGHT=... FACECLAW_BROWSER=... npm test`. Five tests then open the page, run examples alone and inside Faceclaw's shell, tilt the head with the arrow keys, flip the display and focus switches, and open every built-in app. Without the variables they are skipped.
 
 ## The canvas
 

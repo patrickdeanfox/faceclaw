@@ -68,6 +68,63 @@ test("an example paints and answers a gesture, running alone", { skip: SKIP, tim
   }
 });
 
+/** A one-file app that reads the tilt and stores which ways the head has leaned and how often it was tapped. */
+const TILT_APP = `<!doctype html><html><head><meta charset="utf-8">
+<script type="application/faceclaw-manifest+json">{ "title": "Tilt", "sdk": 1 }</script></head><body><script>
+var sdk = window.faceclawSdk, seen = {}, taps = 0;
+function draw() {
+  sdk.store.set("shown", "SEEN" + Object.keys(seen).sort().join("") + " TAPS" + taps);
+  sdk.begin();
+  sdk.text(0, 40, sdk.canvas.width, 40, 15, sdk.FONTS.BODY, sdk.ALIGN.CENTER, 0, "SEEN" + Object.keys(seen).sort().join("") + " TAPS" + taps);
+  sdk.present();
+}
+sdk.run({
+  init: function () {
+    sdk.motion.onSample(function (sample) {
+      var way = sample.roll > 15 ? "R" : sample.roll < -15 ? "L" : sample.pitch > 15 ? "U" : sample.pitch < -15 ? "D" : "";
+      if (way && !seen[way]) { seen[way] = true; draw(); }
+    });
+    sdk.motion.start().then(draw);
+  },
+  event: function (event) { if (event === sdk.EVENT.TAP) { taps++; draw(); } }
+});
+</script></body></html>`;
+const ARROWS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+
+test("the arrow keys tilt the head for an app reading motion, and Space taps", { skip: SKIP, timeout: TEST_TIMEOUT_MS }, async () => {
+  await withPage("", async (page) => {
+    await page.evaluate((html) => startApp(html), TILT_APP);
+    await page.waitForTimeout(LOAD_MS);
+    for (const key of ARROWS) {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(STEP_MS);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(STEP_MS);
+    }
+    assert.deepEqual(await page.evaluate(() => keyTilt), { pitch: 0, roll: 0 }, "the head came back level");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(STEP_MS);
+    assert.equal(await page.evaluate(() => storeGet("shown")), "SEENDLRU TAPS1");
+    // With the Motion tab's switch off the arrows are a paired keyboard again: right is a tap for this app.
+    await page.evaluate(() => document.getElementById("keyTilt").click());
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(STEP_MS);
+    assert.equal(await page.evaluate(() => storeGet("shown")), "SEENDLRU TAPS2");
+  });
+  // An app that never asked for motion keeps the arrows as a paired keyboard.
+  await withPage("?app=hello.html", async (page) => {
+    const before = await frames(page);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(STEP_MS);
+    const afterArrow = await frames(page);
+    assert.ok(afterArrow > before, "the arrow key did not reach the app as a gesture");
+    assert.deepEqual(await page.evaluate(() => keysHeld), {}, "the arrow key tilted the head");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(STEP_MS);
+    assert.ok(await frames(page) > afterArrow, "Space did not tap");
+  });
+});
+
 test("the same examples paint and answer a gesture inside Faceclaw's shell", { skip: SKIP, timeout: TEST_TIMEOUT_MS }, async () => {
   for (const [example, gesture] of EXAMPLES) {
     await withPage(`?app=${example}&in=faceclaw`, async (page) => {

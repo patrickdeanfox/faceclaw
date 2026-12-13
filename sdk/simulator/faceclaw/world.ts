@@ -31,6 +31,8 @@ export type SimWorld = {
   location: () => TrackedLocation | null;
   /** Gravity as the glasses' accelerometer reports it, in g: x forward, y to the wearer's left, z up. */
   gravity: () => { x: number; y: number; z: number };
+  /** Told when Faceclaw starts or stops reading the tilt. */
+  onMotionWanted: (wanted: boolean) => void;
   /** The compass heading in degrees clockwise from north. */
   heading: () => number;
   /** The model's answer to a one-file app's question. */
@@ -115,6 +117,7 @@ export const simWorld: SimWorld = {
   locationAllowed: () => false,
   location: () => null,
   gravity: () => ({ x: 0, y: 0, z: 1 }),
+  onMotionWanted: () => {},
   heading: () => 0,
   askModel: () => Promise.reject(new Error("the simulator has no model")),
   note: () => {},
