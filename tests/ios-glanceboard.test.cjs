@@ -147,6 +147,7 @@ function fixture() {
     "../ui/input-monitor": inputMonitor,
     '../remote/service': { startRemoteInput(host) { remoteHost = host; } },
     '../assistant/system-tools': { registerSystemTools() {} },
+    '../assistant/home-tools': { registerHomeTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
     '../assistant/sdk-tools': { registerSdkTools() {} },
     '../apps/evenhub/sdk/install-prompt': { confirmSdkAppPermissions: async () => false },
