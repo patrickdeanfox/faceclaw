@@ -18,6 +18,7 @@
 * SDK apps can read the phone's position (`sdk.location`). Developer > Fake location gives web apps a typed place or route instead of the GPS, for testing at a desk
 * SDK apps can ask the wearer for a picture from the phone and show it on the glasses (`sdk.photo.pick`)
 * G2 firmware 46 lets you remove old keyboard pairings from the glasses under Settings > Keyboard > Bluetooth keyboard > Manage pairings. A full pairing table now has its own error message.
+* Settings has a Ring section with Ring connection (moved from Developer) and the ring battery indicator
 * Improve BLE bandwidth usage, animation framerates and screen-wake times
 * Terminal scroll gestures now reach apps that capture the mouse wheel. Fix missing shell history in g2mirror and after resizing tmux panes. Shift+PageUp and Shift+PageDown still browse terminal history
 * Tap-then-hold opens one context menu with app actions on the left and System actions (Close window, Focus app switcher, Voice input, Brightness, Debug) on the right. Tap the first row in either column to switch sides. A long press or another tap-then-hold switches to the same row on the other side, or its last row if the list is shorter. Scrolling past either end also changes columns. Double-tap to close
