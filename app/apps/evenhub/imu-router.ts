@@ -40,6 +40,11 @@ class EvenHubImuRouter {
     this.evaluate();
   }
 
+  /** Whether the foreground app is reading the accelerometer, so nothing else should drive the stream. */
+  hasActiveClient(): boolean {
+    return this.active !== null;
+  }
+
   /** A requesting app's foreground state changed. */
   notifyEligibilityChanged(): void {
     this.evaluate();
