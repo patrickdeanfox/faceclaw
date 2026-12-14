@@ -80,7 +80,9 @@ import {
   type ShellChromeState,
   type ShellChromeWindow,
   type StatusItem,
+  type HaloWheelState,
 } from "./chrome-layer";
+import { HaloAlertLayer } from "./halo-alert";
 import { ShellModalLayer } from "./modal-layer";
 import { NotificationModalQueue } from "./notification-modal-queue";
 import { NotificationPopupTimeout } from "./notification-popup-timeout";
@@ -98,6 +100,7 @@ import {
   switcherRowHeight,
   uiDepth,
   windowBandHeight,
+  haloChrome,
   windowFramed,
   windowTop,
   type WindowHeightMode,
@@ -223,6 +226,19 @@ export type ShellWindow = {
   /** Foreground state changed: this window's surface is (not) the visible one. */
   setForeground?: (foreground: boolean) => void;
   /**
+   * Halo (geometry.ts haloChrome): a wheel this window shows in the
+   * switcher's strip while it has focus, its names over the window (the
+   * launcher's app picker), or null for the usual one. Call
+   * shell.refreshChrome when it changes.
+   */
+  haloWheel?: () => HaloWheelState | null;
+  /**
+   * Halo's top row: where you are in this window, such as "Settings ·
+   * Display · Screen timeout". Default: the title. Re-read on every shell
+   * paint; call shell.refreshChrome when it changes.
+   */
+  where?: () => string;
+  /**
    * Input focus moved into this window. `lastInput` is the most recent input
    * event the shell received — for a focus that a click or swipe caused, the
    * event that caused it. A programmatic focus (a worker's focus-window
@@ -302,7 +318,7 @@ export type TrayWidget = {
  * A new-notification popup: the shell modal, and the notification view inside
  * it (null for an app notification, which brings its own layer).
  */
-type NotificationPopup = { modal: ShellModalLayer; content: SingleNotificationLayer | null };
+type NotificationPopup = { modal: Layer; content: SingleNotificationLayer | null };
 
 /**
  * The app switcher's selection while it is on a status bar item rather than
@@ -476,6 +492,7 @@ const SWITCHER_SWIPES: Record<
 > = {
   left: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-right": "click" },
   right: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
+  halo: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
   bottom: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click" },
   popup: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click", "swipe-down": "click" },
 };
@@ -994,20 +1011,39 @@ class Shell {
         else timeout.restart();
       },
     );
+    // Swapping Halo's card for the full view is not the popup going away.
+    let swapping = false;
+    const hooks = {
+      removed: () => {
+        if (swapping) return;
+        timeout.stop();
+        this.appNotifications.delete(notificationKey);
+        this.notificationModals.removed(popup, this.screenOn);
+      },
+      input: () => timeout.restart(),
+    };
+    const fullView = () => new ShellModalLayer(appNotification ? appNotification.createLayer(close) : content!, this.config.actions, hooks);
+    // Halo shows a phone notification as a small card first; a tap opens it in full.
+    const halo = haloChrome() && content !== null;
     const popup: NotificationPopup = {
       content,
-      modal: new ShellModalLayer(
-        appNotification ? appNotification.createLayer(close) : content!,
-        this.config.actions,
-        {
-          removed: () => {
-            timeout.stop();
-            this.appNotifications.delete(notificationKey);
-            this.notificationModals.removed(popup, this.screenOn);
+      modal: halo
+        ? new HaloAlertLayer({
+          notificationKey,
+          timeoutMs: newNotificationDisplayTimeoutMs(newNotificationDisplaySetting.get()),
+          open: () => {
+            swapping = true;
+            this.stack.remove(popup.modal);
+            swapping = false;
+            popup.modal = fullView();
+            this.stack.push(popup.modal);
+            this.config.requestShellRender();
           },
-          input: () => timeout.restart(),
-        },
-      ),
+          dismiss: close,
+          requestRender: () => this.config.requestShellRender(),
+          input: hooks.input,
+        })
+        : fullView(),
     };
     this.stack.push(popup.modal);
     timeout.restart();
@@ -2211,7 +2247,16 @@ class Shell {
       trayIcons: Array.from(this.trayIcons.keys())
         .sort()
         .map((ownerId) => ({ ownerId, icon: this.trayIcons.get(ownerId)!.icon })),
+      atRest: this.foregroundWindow()?.closeable === false,
+      listening: this.activeVoiceLayer !== null && this.stack.topMatches((layer) => layer === this.activeVoiceLayer),
+      foregroundTitle: this.foregroundWindow()?.where?.() ?? this.foregroundWindow()?.title,
+      foregroundWheel: this.focus === "window" && this.stack.isAtBase() ? this.foregroundWindow()?.haloWheel?.() ?? null : null,
     };
+  }
+
+  /** Repaint the shell's chrome: a window's Halo wheel or title changed. */
+  refreshChrome(): void {
+    this.config.requestShellRender();
   }
 }
 

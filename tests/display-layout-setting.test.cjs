@@ -213,3 +213,11 @@ test('a screen with no rows to spare round a band has no Band modes: a RayNeo iO
   assert.equal(legacy.displayLayoutSetting.get(), 'tall');
   assert.equal(settingsFixture(new Map([['display.mode', '640x480'], ['deviceType', 'rayneo-io']])).displayLayoutSetting.get(), 'fullscreen');
 });
+
+test('Halo is a choice of app switcher position, not the default', () => {
+  const store = new Map();
+  const api = settingsFixture(store);
+  assert.equal(api.appSwitcherPositionSetting.get(), 'bottom');
+  assert.ok(Array.from(api.appSwitcherPositionSetting.values).includes('halo'));
+  assert.equal(api.appSwitcherPositionSetting.displayValue('halo'), 'Halo wheel');
+});

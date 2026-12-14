@@ -27,13 +27,21 @@ const COLUMN_GAP = 16;
 const ROW_GAP = 6;
 const DEPTH_SUBTITLE = "Customizable Depth";
 /** Grid order, in rows of two: the layouts with depth on top. */
-const LAYOUT_ORDER: readonly AppSwitcherPosition[] = ["bottom", "popup", "left", "right"];
+const CLASSIC_LAYOUT_ORDER: readonly AppSwitcherPosition[] = ["bottom", "popup", "left", "right"];
+
 /**
- * Selected on the first visit, and marked: Bottom on the G2, whose 480 rows
- * leave room for the row; a side strip on the RayNeo iO, whose 220 can't.
+ * The layouts offered: Halo's wheel first on a G2, then the others. A
+ * RayNeo iO's 220 rows have no Halo drawing yet, so it is left out there.
+ */
+function layoutOrder(): readonly AppSwitcherPosition[] {
+  return glassesTypeSetting.get() === "rayneo-io" ? CLASSIC_LAYOUT_ORDER : ["halo", ...CLASSIC_LAYOUT_ORDER];
+}
+/**
+ * Selected on the first visit, and marked: Halo's wheel on the G2; a side
+ * strip on the RayNeo iO, whose 220 rows Halo is not drawn for yet.
  */
 export function recommendedLayout(): AppSwitcherPosition {
-  return glassesTypeSetting.get() === "rayneo-io" ? "left" : "bottom";
+  return glassesTypeSetting.get() === "rayneo-io" ? "left" : "halo";
 }
 
 /** Whether a layout leaves the side margins the display's stereo depth shifts into (geometry.ts uiDepth). */
@@ -58,9 +66,10 @@ export class LayoutPage implements OnboardingPage {
    * The layouts and which is selected (kept across visits, so going back
    * returns to the last choice); painted as the list on a short screen.
    */
+  private readonly order = layoutOrder();
   private readonly menu = new Menu<AppSwitcherPosition>({
-    items: LAYOUT_ORDER,
-    selectedIndex: LAYOUT_ORDER.indexOf(recommendedLayout()),
+    items: this.order,
+    selectedIndex: this.order.indexOf(recommendedLayout()),
     wrap: false,
     rowGap: 2,
     highlight: { radius: 8 },
@@ -87,7 +96,8 @@ export class LayoutPage implements OnboardingPage {
     // The most a diagram can take for two rows and two columns of cells to
     // fit, in whole pixels, so rounding its size can't push the grid past
     // the window's padding.
-    const maxDiagramHeight = Math.floor((available - ROW_GAP) / 2 - 2 * CELL_PADDING - captionHeight);
+    const rows = Math.ceil(this.order.length / 2);
+    const maxDiagramHeight = Math.floor((available - (rows - 1) * ROW_GAP) / rows - 2 * CELL_PADDING - captionHeight);
     const maxDiagramWidth = Math.floor((availableWidth - COLUMN_GAP) / 2 - 2 * CELL_PADDING);
     // Short of DIAGRAM_SCALE only where two rows of cells wouldn't fit.
     const scale = Math.max(0, Math.min(DIAGRAM_SCALE, maxDiagramHeight / layoutAreaHeight(), maxDiagramWidth / screenWidth()));
@@ -100,9 +110,11 @@ export class LayoutPage implements OnboardingPage {
     const cellWidth = diagramWidth + 2 * CELL_PADDING;
     const cellHeight = diagramHeight + 2 * CELL_PADDING + captionHeight;
     const left = centredX(image, padding, 2 * cellWidth + COLUMN_GAP);
-    const gridTop = top + Math.max(0, Math.round((available - 2 * cellHeight - ROW_GAP) / 2));
-    LAYOUT_ORDER.forEach((position, index) => {
-      const x = left + (index % 2) * (cellWidth + COLUMN_GAP);
+    const gridTop = top + Math.max(0, Math.round((available - rows * cellHeight - (rows - 1) * ROW_GAP) / 2));
+    this.order.forEach((position, index) => {
+      // A last row of one is centred.
+      const alone = index === this.order.length - 1 && index % 2 === 0;
+      const x = alone ? left + Math.round((cellWidth + COLUMN_GAP) / 2) : left + (index % 2) * (cellWidth + COLUMN_GAP);
       const y = gridTop + Math.floor(index / 2) * (cellHeight + ROW_GAP);
       const selected = index === this.selected;
       if (selected) {
@@ -130,11 +142,11 @@ export class LayoutPage implements OnboardingPage {
     const body = onboardingFont("body");
     const detail = onboardingFont("detail");
     // TTF widths are fractional; the menu's row images need whole pixels.
-    const columnWidth = Math.ceil(2 * PAGE_TEXT_INSET + Math.max(...LAYOUT_ORDER.map((position) => body.measureText(layoutCaption(position)))));
+    const columnWidth = Math.ceil(2 * PAGE_TEXT_INSET + Math.max(...this.order.map((position) => body.measureText(layoutCaption(position)))));
     // The list scrolls, so it runs to the window's bottom edge, with that
     // edge's padding after its last row.
     this.menu.paint(image, { x: padding.left, y: top, width: columnWidth, height: Math.max(0, image.height - top), padBottom: padding.bottom }, focused);
-    const position = LAYOUT_ORDER[this.selected]!;
+    const position = this.order[this.selected]!;
     const left = padding.left + columnWidth + COLUMN_GAP;
     const availableWidth = image.width - padding.right - left;
     const availableHeight = image.height - padding.bottom - top - CAPTION_GAP - detail.lineHeight;
@@ -161,7 +173,7 @@ export class LayoutPage implements OnboardingPage {
         void this.menu.handleInput(event);
         return;
       case "click":
-        appSwitcherPositionSetting.set(LAYOUT_ORDER[this.selected]!);
+        appSwitcherPositionSetting.set(this.order[this.selected]!);
         nav.next();
         return;
       default:

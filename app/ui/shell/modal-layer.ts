@@ -4,6 +4,7 @@ import { InputEvent } from "../gestures";
 import { Layer, LayerActions, LayerContext, LayerStack, PaintBelow } from "../layers";
 import { appViewportRect, appViewportSize, SHELL_OPAQUE_BLACK } from "./geometry";
 import { uniformEdges, type Viewport, viewportWith } from "../viewport";
+import { haloStyle, HALO_CARD_RADIUS, HALO_FAINT } from "../halo/halo";
 
 // The modal covers most of the min-height app viewport, leaving a little of
 // the foreground app visible around the edges. Both its size and position are
@@ -78,8 +79,14 @@ export class ShellModalLayer implements Layer {
     const inner = flattenPlanes(planes.map((plane) => plane === top ? { ...plane, image: plane.image.withDrawsBaked(false) } : plane), interior);
     const rect = modalRect();
     const innerX = rect.x + MODAL_PADDING, innerY = rect.y + MODAL_PADDING;
-    image.fillRect(rect.x, rect.y, rect.width, rect.height, SHELL_OPAQUE_BLACK);
-    image.drawRect(rect.x, rect.y, rect.width, rect.height, 110);
+    // Halo: a black card with rounded corners and a faint outline.
+    if (haloStyle()) {
+      image.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, SHELL_OPAQUE_BLACK, HALO_CARD_RADIUS);
+      image.drawRoundedRect(rect.x, rect.y, rect.width, rect.height, HALO_FAINT, HALO_CARD_RADIUS);
+    } else {
+      image.fillRect(rect.x, rect.y, rect.width, rect.height, SHELL_OPAQUE_BLACK);
+      image.drawRect(rect.x, rect.y, rect.width, rect.height, 110);
+    }
     image.bitBlt(inner, innerX, innerY, { transparentZero: true });
     top.image.copyPresentationsInto(image, innerX + top.x, innerY + top.y);
     return image;

@@ -18,6 +18,9 @@ import { type EdgeKind, type Edges, uniformEdges, type Viewport, viewportWith } 
 /** The paired glasses' screen, which the shell lays out in (graphics/screen-size.ts). */
 export { screenHeight, screenWidth };
 
+/** Halo's margins inside a window: the design's 20px from the left, room for the wheel's open dot on the right. */
+const HALO_WINDOW_PADDING = { top: 4, right: 16, bottom: 8, left: 20 } as const;
+
 /** Top bar: 24px notification icons plus a little padding. */
 export const TOP_BAR_HEIGHT = 28;
 /**
@@ -87,10 +90,21 @@ export function switcherPosition(): AppSwitcherPosition {
   return appSwitcherPositionSetting.get();
 }
 
-/** Whether the app switcher is a strip down the left or right edge. */
+/** Whether the app switcher is a strip down the left or right edge (Halo's wheel is one on the right). */
 function sideStrip(): boolean {
   const position = switcherPosition();
-  return position === "left" || position === "right";
+  return position === "left" || position === "right" || position === "halo";
+}
+
+/** Whether the switcher sits on the right edge: a right strip, or Halo's wheel. */
+export function switcherOnRight(): boolean {
+  const position = switcherPosition();
+  return position === "right" || position === "halo";
+}
+
+/** Whether the shell draws Halo's wheel and top row (ui/halo/halo.ts). */
+export function haloChrome(): boolean {
+  return switcherPosition() === "halo";
 }
 
 /** An app's own Display mode setting (Navigate, Terminal); "default" for the rest. */
@@ -204,6 +218,7 @@ export function switcherRect(heightMode: WindowHeightMode, appId?: string): { x:
       };
     }
     case "right":
+    case "halo":
       return { x: screenWidth() - SIDEBAR_WIDTH, y: minWindowTop(appId), width: SIDEBAR_WIDTH, height: minWindowHeight(appId) };
     default:
       return { x: 0, y: minWindowTop(appId), width: SIDEBAR_WIDTH, height: minWindowHeight(appId) };
@@ -217,6 +232,8 @@ export function switcherRect(heightMode: WindowHeightMode, appId?: string): { x:
  * side strip always has its lines.
  */
 export function windowBorder(): WindowBorder {
+  // Halo draws no lines round windows: the middle stays empty.
+  if (haloChrome()) return "none";
   return sideStrip() ? "all" : windowBorderSetting.get();
 }
 
@@ -348,6 +365,7 @@ export function isOnSwitcherEdge(x: number, y: number, heightMode: WindowHeightM
     case "bottom":
       return y >= switcherRect(heightMode, appId).y;
     case "right":
+    case "halo":
       return x >= screenWidth() - SIDEBAR_WIDTH;
     default:
       return x < SIDEBAR_WIDTH;
@@ -531,6 +549,9 @@ export function windowEdges(appId?: string): Edges<EdgeKind> {
  */
 export function appViewport(mode: WindowHeightMode, appId?: string): Viewport {
   const viewport = viewportWith(appViewportSize(mode, appId), windowEdges(appId));
+  // Halo has no lines round windows, but its content keeps the design's
+  // margins: clear of the screen's edge, and of the wheel on the right.
+  if (haloChrome() && !isImmersive(appId)) viewport.padding = { ...HALO_WINDOW_PADDING };
   // Where the min-height band's content starts within a taller window.
   const bandTop = appViewportRect("min", appId).y - appViewportRect(mode, appId).y;
   return bandTop > 0 ? { ...viewport, bandTop } : viewport;

@@ -390,11 +390,12 @@ export const distanceUnitSetting = new ConfigSettingEnum<DistanceUnit>({
 });
 
 /**
- * Where the app switcher (the open-window icons) sits: a strip along the
- * left or right edge of the display, a row under the window, or a popup box
- * over the middle of the window that shows only while it has focus.
+ * Where the app switcher (the open-window icons) sits: Halo's wheel on the
+ * right edge (ui/halo/halo.ts), a strip along the left or right edge of the
+ * display, a row under the window, or a popup box over the middle of the
+ * window that shows only while it has focus.
  */
-export type AppSwitcherPosition = "left" | "right" | "bottom" | "popup";
+export type AppSwitcherPosition = "halo" | "left" | "right" | "bottom" | "popup";
 
 /** Which glasses the saved addresses belong to (set by pairing; see g2/device-addresses.ts). */
 export type GlassesType = "g2" | "rayneo-io" | "g1";
@@ -424,6 +425,7 @@ export function glassesModelName(): string {
 }
 
 const APP_SWITCHER_POSITION_LABELS: Record<AppSwitcherPosition, string> = {
+  halo: "Halo wheel",
   left: "Left",
   right: "Right",
   bottom: "Bottom",
@@ -435,12 +437,12 @@ export const appSwitcherPositionSetting = new ConfigSettingEnum<AppSwitcherPosit
   label: "App switcher position",
   storageKey: "display.appSwitcherPosition",
   defaultValue: "bottom",
-  values: ["left", "right", "bottom", "popup"],
+  values: ["halo", "left", "right", "bottom", "popup"],
   // The RayNeo iO's 220 rows can't spare a bottom row: a side strip by default there.
   dynamicDefault: () => (glassesTypeSetting.get() === "rayneo-io" ? "left" : undefined),
   formatValue: (value) => APP_SWITCHER_POSITION_LABELS[value] ?? value,
   description:
-    "Where the open-app icons go. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
+    "Where the open-app icons go. Halo wheel turns them on an arc at the right edge, with the clock and batteries in a thin row on top. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
 });
 
 /**
