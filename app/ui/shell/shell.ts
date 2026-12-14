@@ -21,7 +21,8 @@ import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from 
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
 import { voiceControlBridge } from "../../native/voice-control";
-import { matchVoiceCommand, SHELL_VOICE_COMMANDS } from "../voice-commands";
+import { matchVoiceCommand, SHELL_VOICE_COMMANDS, type VoiceCommand } from "../voice-commands";
+import { voiceCommandPillPlane } from "./voice-command-pill";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
@@ -646,7 +647,7 @@ class Shell {
   private handleVoiceCommand(text: string): void {
     if (this.activeVoiceLayer || this.voiceDialogPending) return;
     const declared = this.stack.topVoiceCommands();
-    const id = matchVoiceCommand(text, declared.length ? declared : SHELL_VOICE_COMMANDS);
+    const id = matchVoiceCommand(text, this.voiceCommandsNow());
     if (!id) return;
     if (declared.length) this.stack.runTopVoiceCommand(id);
     else if (id === "back") {
@@ -1119,7 +1120,7 @@ class Shell {
    */
   paintScene(): Uint8Array {
     if (!this.screenOn) return encodeShellScene([]);
-    const planes = this.stack.paintUndimmed();
+    const planes = this.withVoiceCommandPill(this.stack.paintUndimmed());
     return spanCurrent("encode-scene", () => encodeShellScene(planes, uiDepth(this.foregroundWindow()?.appId)));
   }
 
@@ -1127,7 +1128,20 @@ class Shell {
     if (!this.screenOn) {
       return singlePlane(new GrayImage(screenWidth(), screenHeight(), 0));
     }
-    return this.stack.paint();
+    return this.withVoiceCommandPill(this.stack.paint());
+  }
+
+  /** Adds the SAY pill while Voice commands is on and no voice dialog is open. */
+  private withVoiceCommandPill(planes: Plane[]): Plane[] {
+    if (!voiceCommandsSetting.get() || this.activeVoiceLayer || this.voiceDialogPending) return planes;
+    const pill = voiceCommandPillPlane(this.voiceCommandsNow());
+    return pill ? [...planes, pill] : planes;
+  }
+
+  /** The words the screen on top accepts now: its own, or the shell's Back and Home. */
+  private voiceCommandsNow(): readonly VoiceCommand[] {
+    const declared = this.stack.topVoiceCommands();
+    return declared.length ? declared : SHELL_VOICE_COMMANDS;
   }
 
   /**

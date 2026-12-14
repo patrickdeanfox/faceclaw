@@ -100461,7 +100461,7 @@ class NotificationPopupTimeout {
 exports.NotificationPopupTimeout = NotificationPopupTimeout;
 
 } },
-"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","../../native/voice-control":"app/native/voice-control.ts","../voice-commands":"app/ui/voice-commands.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","../../native/voice-control":"app/native/voice-control.ts","../voice-commands":"app/ui/voice-commands.ts","./voice-command-pill":"app/ui/shell/voice-command-pill.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inputEventToString = exports.rawInputEventToInputEvent = exports.shell = void 0;
@@ -100478,6 +100478,7 @@ const menu_1 = require("../menu");
 const voice_input_1 = require("./voice-input");
 const voice_control_1 = require("../../native/voice-control");
 const voice_commands_1 = require("../voice-commands");
+const voice_command_pill_1 = require("./voice-command-pill");
 const keyboard_input_1 = require("./keyboard-input");
 const voice_activity_1 = require("./voice-activity");
 const assistant_1 = require("./assistant");
@@ -100765,7 +100766,7 @@ class Shell {
         if (this.activeVoiceLayer || this.voiceDialogPending)
             return;
         const declared = this.stack.topVoiceCommands();
-        const id = (0, voice_commands_1.matchVoiceCommand)(text, declared.length ? declared : voice_commands_1.SHELL_VOICE_COMMANDS);
+        const id = (0, voice_commands_1.matchVoiceCommand)(text, this.voiceCommandsNow());
         if (!id)
             return;
         if (declared.length)
@@ -101235,14 +101236,26 @@ class Shell {
     paintScene() {
         if (!this.screenOn)
             return (0, shell_scene_1.encodeShellScene)([]);
-        const planes = this.stack.paintUndimmed();
+        const planes = this.withVoiceCommandPill(this.stack.paintUndimmed());
         return (0, frame_timings_1.spanCurrent)("encode-scene", () => (0, shell_scene_1.encodeShellScene)(planes, (0, geometry_1.uiDepth)(this.foregroundWindow()?.appId)));
     }
     paintSurface() {
         if (!this.screenOn) {
             return (0, plane_1.singlePlane)(new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0));
         }
-        return this.stack.paint();
+        return this.withVoiceCommandPill(this.stack.paint());
+    }
+    /** Adds the SAY pill while Voice commands is on and no voice dialog is open. */
+    withVoiceCommandPill(planes) {
+        if (!dashboard_settings_1.voiceCommandsSetting.get() || this.activeVoiceLayer || this.voiceDialogPending)
+            return planes;
+        const pill = (0, voice_command_pill_1.voiceCommandPillPlane)(this.voiceCommandsNow());
+        return pill ? [...planes, pill] : planes;
+    }
+    /** The words the screen on top accepts now: its own, or the shell's Back and Home. */
+    voiceCommandsNow() {
+        const declared = this.stack.topVoiceCommands();
+        return declared.length ? declared : voice_commands_1.SHELL_VOICE_COMMANDS;
     }
     /**
      * The brightness factor a shell overlay (a context menu) currently applies
@@ -102754,6 +102767,41 @@ exports.voiceActivity = {
         return () => listeners.delete(listener);
     },
 };
+
+} },
+"app/ui/shell/voice-command-pill.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../halo/halo-pill":"app/ui/halo/halo-pill.ts","../voice-commands":"app/ui/voice-commands.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.voiceCommandPillPlane = void 0;
+/**
+ * The SAY pill: the words the screen on top accepts by voice, drawn as an
+ * outlined pill along the bottom edge of the glasses screen.
+ */
+const image_1 = require("../../graphics/image");
+const screen_size_1 = require("../../graphics/screen-size");
+const ui_fonts_1 = require("../../graphics/ui-fonts");
+const halo_pill_1 = require("../halo/halo-pill");
+const voice_commands_1 = require("../voice-commands");
+const PILL_HEIGHT = 22;
+const PILL_BOTTOM_MARGIN = 6;
+const PILL_PADDING_X = 12;
+/** The pill as a plane centred at the bottom; null when there are no words to show. */
+function voiceCommandPillPlane(commands) {
+    const text = (0, voice_commands_1.voiceCommandPill)(commands);
+    if (!text)
+        return null;
+    const font = (0, ui_fonts_1.getDefaultSmallFont)();
+    const width = Math.ceil(font.measureText(text)) + 2 * PILL_PADDING_X;
+    const image = new image_1.GrayImage(width, PILL_HEIGHT, 0);
+    (0, halo_pill_1.outlineHaloPill)(image, 0, 0, width, PILL_HEIGHT, halo_pill_1.HALO_BRIGHT);
+    image.drawText(font, PILL_PADDING_X, (PILL_HEIGHT - font.lineHeight) >> 1, text, halo_pill_1.HALO_BRIGHT);
+    return {
+        image,
+        x: Math.round(((0, screen_size_1.screenWidth)() - width) / 2),
+        y: (0, screen_size_1.screenHeight)() - PILL_BOTTOM_MARGIN - PILL_HEIGHT,
+    };
+}
+exports.voiceCommandPillPlane = voiceCommandPillPlane;
 
 } },
 "app/ui/shell/voice-input.ts": { imports: {"../../native/voice-control":"app/native/voice-control.ts","../../native/anthropic":"app/native/anthropic.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../gestures":"app/ui/gestures.ts","./input-dialog":"app/ui/shell/input-dialog.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {

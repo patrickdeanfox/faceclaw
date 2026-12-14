@@ -133,6 +133,7 @@ test('the System entries hide Brightness in Auto, and picking it opens the picke
     '../native/settings-store': { getStringSetting: (key, fallback) => key === 'display.brightness' ? f.value() : fallback },
   });
   const { shell } = load('app/ui/shell/shell.ts', {
+    './voice-command-pill': { voiceCommandPillPlane: () => null },
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
     '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
     '../../native/voice-control': { voiceControlBridge: { onTranscript: () => () => {} } },
