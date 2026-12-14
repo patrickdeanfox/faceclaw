@@ -94608,7 +94608,7 @@ function outlineHaloPill(image, x, y, width, height, value = exports.HALO_BRIGHT
 exports.outlineHaloPill = outlineHaloPill;
 
 } },
-"app/ui/halo/halo.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/ttf-font":"app/graphics/ttf-font.ts","../../graphics/installed-fonts":"app/graphics/installed-fonts.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../native/settings-store":"app/native/settings-store.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../metrics":"app/ui/metrics.ts","../gestures":"app/ui/gestures.ts","./halo-pill":"app/ui/halo/halo-pill.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/halo/halo.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../graphics/ttf-font":"app/graphics/ttf-font.ts","../../graphics/installed-fonts":"app/graphics/installed-fonts.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/screen-size":"app/graphics/screen-size.ts","../../native/settings-store":"app/native/settings-store.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../metrics":"app/ui/metrics.ts","../gestures":"app/ui/gestures.ts","./intents":"app/ui/halo/intents.ts","./halo-pill":"app/ui/halo/halo-pill.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.drawHaloTimeLine = exports.haloHintHeight = exports.drawHaloHint = exports.drawHaloTopRow = exports.drawHaloReadout = exports.drawHaloRow = exports.tintIcon = exports.drawHaloWheel = exports.drawHaloRestingWheel = exports.drawHaloRing = exports.drawHaloStop = exports.drawHaloArc = exports.haloStopCenter = exports.HALO_WHEEL_REACH_STOPS = exports.HALO_WHEEL_OVERHANG = exports.HALO_REST_DOT = exports.HALO_OPEN_DOT = exports.HALO_STOP_ICON = exports.HALO_STOP_SIZE = exports.HALO_POINTER_ICON = exports.HALO_POINTER_SIZE = exports.HALO_WHEEL_STEP_DEG = exports.HALO_WHEEL_REACH = exports.HALO_WHEEL_RADIUS = exports.haloRowHeight = exports.HALO_SEPARATOR = exports.HALO_CARD_LINE = exports.HALO_CARD_RADIUS = exports.HALO_OUTLINE_WIDTH = exports.HALO_ROW_INSET = exports.HALO_ROW_GAP = exports.HALO_HINT_BOTTOM = exports.HALO_TOP_ROW_GAP = exports.HALO_TOP_ROW_HEIGHT = exports.HALO_TOP_ROW_Y = exports.HALO_MARGIN = exports.haloFont = exports.haloStyle = exports.outlineHaloPill = exports.HALO_INK = exports.HALO_FAINT = exports.HALO_DIM = exports.HALO_BRIGHT = exports.fillHaloPill = void 0;
@@ -94632,6 +94632,7 @@ const settings_store_1 = require("../../native/settings-store");
 const textwrap_1 = require("../../graphics/textwrap");
 const metrics_1 = require("../metrics");
 const gestures_1 = require("../gestures");
+const intents_1 = require("./intents");
 const halo_pill_1 = require("./halo-pill");
 var halo_pill_2 = require("./halo-pill");
 Object.defineProperty(exports, "fillHaloPill", { enumerable: true, get: function () { return halo_pill_2.fillHaloPill; } });
@@ -94663,6 +94664,13 @@ function haloStyle() {
 exports.haloStyle = haloStyle;
 // Hint lines everywhere (gestures.ts gestureHints) follow the same switch.
 (0, gestures_1.setHaloHintReader)(haloStyle);
+/**
+ * The Head gestures setting, read from the store for the same reason. Keep in
+ * sync with head-gesture-settings.ts headGesturesSetting: its key and default.
+ */
+const HEAD_GESTURES_KEY = "gestures.headGestures";
+// Hint lines name the head gestures while they are on ("Tap or nod").
+(0, intents_1.setHeadGestureReader)(() => (0, settings_store_1.getBooleanSetting)(HEAD_GESTURES_KEY, false));
 // ---- Type: one family at a few sizes, scaled with the UI font ----
 /**
  * Halo's type roles, in pixels at the default 16px UI font. Each scales with
@@ -95015,7 +95023,7 @@ exports.drawHaloTimeLine = drawHaloTimeLine;
 "app/ui/halo/intents.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.haloIntentOf = exports.haloGlyphHint = exports.haloHint = void 0;
+exports.haloIntentOf = exports.haloGlyphHint = exports.haloHint = exports.setHeadGestureReader = void 0;
 /** How each intent is done with the ring today, as the hint names it. */
 const RING_GESTURES = {
     move: "Swipe",
@@ -95026,21 +95034,30 @@ const RING_GESTURES = {
     sleep: "Double tap",
 };
 /**
- * Head gestures, for when the glasses' motion sensors drive Halo: a nod to
- * accept, a shake to go back, a tilt to move. Not wired to input yet; the
- * hint shows them only once a screen's caller says head gestures are on.
+ * Head gestures, for when the glasses' motion sensor drives Halo (Settings >
+ * Gestures > Head gestures, app/g2/head-gesture-input.ts): a nod is a tap, two
+ * nods a double tap, a tilt of the head to a shoulder a swipe. There is no
+ * shake: the sensor measures tilt, so it cannot see a turn.
  */
 const HEAD_GESTURES = {
     move: "tilt",
     accept: "nod",
-    back: "shake",
+    back: "double nod",
+    sleep: "double nod",
 };
+/** Whether head gestures are on, set by halo.ts, which reads the setting. */
+let headGesturesReader = () => false;
+function setHeadGestureReader(reader) {
+    headGesturesReader = reader;
+}
+exports.setHeadGestureReader = setHeadGestureReader;
 /**
  * The hint line for a screen: each intent's gesture and what it does here,
- * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". With
- * `head`, gestures that have a head equivalent name both ("Tap or nod to open").
+ * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". While
+ * head gestures are on (`head`), gestures that have a head equivalent name
+ * both ("Tap or nod to open").
  */
-function haloHint(items, head = false) {
+function haloHint(items, head = headGesturesReader()) {
     return items.map(([intent, verb]) => {
         const ring = RING_GESTURES[intent];
         const headGesture = head ? HEAD_GESTURES[intent] : undefined;
@@ -95055,9 +95072,9 @@ exports.haloHint = haloHint;
  * run time (it imports this module).
  */
 const GLYPH_WORDS = {
-    "\u25cf": { gesture: "Tap" },
-    "\u25cf\u25cf": { gesture: "Double tap" },
-    "\u25b2\u25bc": { gesture: "Swipe" },
+    "\u25cf": { gesture: "Tap", head: HEAD_GESTURES.accept },
+    "\u25cf\u25cf": { gesture: "Double tap", head: HEAD_GESTURES.back },
+    "\u25b2\u25bc": { gesture: "Swipe", head: HEAD_GESTURES.move },
     "\u25b2": { gesture: "Swipe up" },
     "\u25bc": { gesture: "Swipe down" },
     "\u2014": { gesture: "Hold" },
@@ -95071,15 +95088,19 @@ const ACTION_WORDS = {
 };
 /**
  * A glyph hint line (gestures.ts gestureHints pairs, "● save") in Halo's
- * words: "Tap to save · Double tap to go back". The context-menu gesture
- * names what it opens ("Tap and hold for options").
+ * words: "Tap to save · Double tap to go back"; with head gestures on, "Tap or
+ * nod to save". The context-menu gesture names what it opens ("Tap and hold
+ * for options").
  */
 function haloGlyphHint(pairs) {
     return pairs.map(([glyph, action]) => {
         const words = GLYPH_WORDS[glyph];
         if (!words)
             return `${glyph} ${action}`;
-        return words.menu ? `${words.gesture} for ${action}` : `${words.gesture} to ${ACTION_WORDS[action] ?? action}`;
+        if (words.menu)
+            return `${words.gesture} for ${action}`;
+        const gesture = headGesturesReader() && words.head ? `${words.gesture} or ${words.head}` : words.gesture;
+        return `${gesture} to ${ACTION_WORDS[action] ?? action}`;
     }).join(" · ");
 }
 exports.haloGlyphHint = haloGlyphHint;
@@ -95115,6 +95136,7 @@ exports.headGesturesSetting = void 0;
  * it to say "Tap or nod".
  */
 const dashboard_settings_1 = require("./dashboard-settings");
+// The storage key and default are also read by ui/halo/halo.ts (HEAD_GESTURES_KEY); keep them in sync.
 exports.headGesturesSetting = new dashboard_settings_1.ConfigSettingBoolean({
     id: "head-gestures",
     label: "Head gestures",

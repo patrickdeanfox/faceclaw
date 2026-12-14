@@ -33,25 +33,34 @@ const RING_GESTURES: Record<HaloIntent, string> = {
 };
 
 /**
- * Head gestures, for when the glasses' motion sensors drive Halo: a nod to
- * accept, a shake to go back, a tilt to move. Not wired to input yet; the
- * hint shows them only once a screen's caller says head gestures are on.
+ * Head gestures, for when the glasses' motion sensor drives Halo (Settings >
+ * Gestures > Head gestures, app/g2/head-gesture-input.ts): a nod is a tap, two
+ * nods a double tap, a tilt of the head to a shoulder a swipe. There is no
+ * shake: the sensor measures tilt, so it cannot see a turn.
  */
 const HEAD_GESTURES: Partial<Record<HaloIntent, string>> = {
   move: "tilt",
   accept: "nod",
-  back: "shake",
+  back: "double nod",
+  sleep: "double nod",
 };
+
+/** Whether head gestures are on, set by halo.ts, which reads the setting. */
+let headGesturesReader: () => boolean = () => false;
+export function setHeadGestureReader(reader: () => boolean): void {
+  headGesturesReader = reader;
+}
 
 /** One hint item: an intent and the verb for what it does here ("open"; "for menu" keeps its own preposition). */
 export type HaloHintItem = readonly [HaloIntent, string];
 
 /**
  * The hint line for a screen: each intent's gesture and what it does here,
- * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". With
- * `head`, gestures that have a head equivalent name both ("Tap or nod to open").
+ * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". While
+ * head gestures are on (`head`), gestures that have a head equivalent name
+ * both ("Tap or nod to open").
  */
-export function haloHint(items: readonly HaloHintItem[], head = false): string {
+export function haloHint(items: readonly HaloHintItem[], head = headGesturesReader()): string {
   return items.map(([intent, verb]) => {
     const ring = RING_GESTURES[intent];
     const headGesture = head ? HEAD_GESTURES[intent] : undefined;
@@ -65,10 +74,10 @@ export function haloHint(items: readonly HaloHintItem[], head = false): string {
  * Keep in sync with those constants; gestures.ts cannot be imported here at
  * run time (it imports this module).
  */
-const GLYPH_WORDS: Record<string, { gesture: string; menu?: boolean }> = {
-  "\u25cf": { gesture: "Tap" },
-  "\u25cf\u25cf": { gesture: "Double tap" },
-  "\u25b2\u25bc": { gesture: "Swipe" },
+const GLYPH_WORDS: Record<string, { gesture: string; head?: string; menu?: boolean }> = {
+  "\u25cf": { gesture: "Tap", head: HEAD_GESTURES.accept },
+  "\u25cf\u25cf": { gesture: "Double tap", head: HEAD_GESTURES.back },
+  "\u25b2\u25bc": { gesture: "Swipe", head: HEAD_GESTURES.move },
   "\u25b2": { gesture: "Swipe up" },
   "\u25bc": { gesture: "Swipe down" },
   "\u2014": { gesture: "Hold" },
@@ -83,14 +92,17 @@ const ACTION_WORDS: Record<string, string> = {
 
 /**
  * A glyph hint line (gestures.ts gestureHints pairs, "● save") in Halo's
- * words: "Tap to save · Double tap to go back". The context-menu gesture
- * names what it opens ("Tap and hold for options").
+ * words: "Tap to save · Double tap to go back"; with head gestures on, "Tap or
+ * nod to save". The context-menu gesture names what it opens ("Tap and hold
+ * for options").
  */
 export function haloGlyphHint(pairs: ReadonlyArray<readonly [string, string]>): string {
   return pairs.map(([glyph, action]) => {
     const words = GLYPH_WORDS[glyph];
     if (!words) return `${glyph} ${action}`;
-    return words.menu ? `${words.gesture} for ${action}` : `${words.gesture} to ${ACTION_WORDS[action] ?? action}`;
+    if (words.menu) return `${words.gesture} for ${action}`;
+    const gesture = headGesturesReader() && words.head ? `${words.gesture} or ${words.head}` : words.gesture;
+    return `${gesture} to ${ACTION_WORDS[action] ?? action}`;
   }).join(" · ");
 }
 

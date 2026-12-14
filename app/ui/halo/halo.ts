@@ -14,10 +14,11 @@ import { TtfFont } from "../../graphics/ttf-font";
 import { installedFontPath } from "../../graphics/installed-fonts";
 import { getDefaultSmallFont, getUiFontSelection } from "../../graphics/ui-fonts";
 import { GLASSES_TYPE_KEY } from "../../graphics/screen-size";
-import { getStringSetting } from "../../native/settings-store";
+import { getBooleanSetting, getStringSetting } from "../../native/settings-store";
 import { truncateText, wrapText } from "../../graphics/textwrap";
 import { centeredTextY } from "../metrics";
 import { setHaloHintReader } from "../gestures";
+import { setHeadGestureReader } from "./intents";
 import { fillHaloPill, HALO_BRIGHT, HALO_DIM, HALO_FAINT, HALO_INK, outlineHaloPill } from "./halo-pill";
 
 export { fillHaloPill, HALO_BRIGHT, HALO_DIM, HALO_FAINT, HALO_INK, outlineHaloPill } from "./halo-pill";
@@ -46,6 +47,14 @@ export function haloStyle(): boolean {
 
 // Hint lines everywhere (gestures.ts gestureHints) follow the same switch.
 setHaloHintReader(haloStyle);
+
+/**
+ * The Head gestures setting, read from the store for the same reason. Keep in
+ * sync with head-gesture-settings.ts headGesturesSetting: its key and default.
+ */
+const HEAD_GESTURES_KEY = "gestures.headGestures";
+// Hint lines name the head gestures while they are on ("Tap or nod").
+setHeadGestureReader(() => getBooleanSetting(HEAD_GESTURES_KEY, false));
 
 // ---- Type: one family at a few sizes, scaled with the UI font ----
 

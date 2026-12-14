@@ -6,6 +6,7 @@
  */
 import { ConfigSettingBoolean } from "./dashboard-settings";
 
+// The storage key and default are also read by ui/halo/halo.ts (HEAD_GESTURES_KEY); keep them in sync.
 export const headGesturesSetting = new ConfigSettingBoolean({
   id: "head-gestures",
   label: "Head gestures",
