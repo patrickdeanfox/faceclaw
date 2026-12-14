@@ -315,6 +315,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake =
     } }, './keyboard-input': {}, './voice-activity': { voiceActivity: { setActive() {} } }, './assistant': {},
     '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
     '../notifications': {}, '../dashboard-settings': settings, './ambient-cards': {},
+    '../../native/speech-out': { speakReply() {}, stopSpeaking() {} },
     '../../g2/wake-gestures': require('../.test-build/app/g2/wake-gestures.js'),
     '../wake-gesture-settings': { wakeGestures: () => wake, wakeGestureDestination: (gesture) => wake[gesture],
       wakeListenUntil: (gesture) => wakeGestureRules.listenUntilFor(gesture, wake.listenUntil) },

@@ -20,6 +20,7 @@ import type { KeyEvent } from "../../g2/keyboard/keys";
 import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from "../layers";
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
+import { stopSpeaking } from "../../native/speech-out";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
@@ -1695,6 +1696,8 @@ class Shell {
   }
 
   private openVoiceDialogNow(options: VoiceDialogOptions): void {
+    // Speaking the reply yields to the wearer, who is about to talk.
+    stopSpeaking();
     const targets = this.buildVoiceSendTargets();
     let defaultIndex = targets.findIndex((target) => target.id === options.defaultTarget);
     if (defaultIndex < 0) defaultIndex = 0;

@@ -2,6 +2,8 @@ import { type GrayImage } from "../../graphics/image";
 import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
+import { talkAloudSetting } from "../dashboard-settings";
+import { speakReply, stopSpeaking } from "../../native/speech-out";
 
 const FOLLOW_UP_ROW = 1;
 const MENU_ROWS: readonly InputDialogRow[] = [
@@ -63,6 +65,7 @@ export class AssistantLayer implements Layer {
   onTurnDone(): void {
     this.phase = "done";
     this.status = this.replyText.trim() ? "" : "(no reply)";
+    if (talkAloudSetting.get()) speakReply(this.replyText);
     this.menu.select(0);
     this.actions.requestRender();
   }
@@ -89,6 +92,8 @@ export class AssistantLayer implements Layer {
   }
 
   handleInput(event: InputEvent, _ctx: LayerContext): void {
+    // Double-tap stops a reply being read aloud (barge-in), then does its usual job.
+    if (event.type === "double-click") stopSpeaking();
     if (this.phase === "thinking") {
       if (event.type === "double-click") {
         this.callbacks.onCancel();
@@ -122,6 +127,7 @@ export class AssistantLayer implements Layer {
   }
 
   onRemoved(): void {
+    stopSpeaking();
     this.callbacks.onRemoved?.();
   }
 }

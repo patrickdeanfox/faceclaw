@@ -1113,6 +1113,14 @@ export const wakeWordActionSetting = new ConfigSettingEnum<WakeWordAction>({
  * Toggled from the Transcribe and Translate apps' menus. One setting for
  * both: they share the mic stream, so its audio is either being saved or not.
  */
+export const talkAloudSetting = new ConfigSettingBoolean({
+  id: "talk-aloud",
+  label: "Talk aloud",
+  storageKey: "assistant.talkAloud",
+  defaultValue: false,
+  description: "Read the assistant's replies aloud. Speaking or double-tapping stops them.",
+});
+
 export const saveRecordingSetting = new ConfigSettingBoolean({
   id: "save-recording",
   label: "Save Recording",

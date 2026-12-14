@@ -85562,6 +85562,60 @@ function openSocket(url, listener, header) {
 exports.openSocket = openSocket;
 
 } },
+"app/native/speech-out-text.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+/**
+ * What of an assistant reply is read aloud: the words, not the layout. Tool
+ * status lines (drawn with an arrow) and markdown marks are left out. Pure,
+ * shared by both platform bridges (speech-out.ts and speech-out.ios.ts).
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.spokenReply = void 0;
+const TOOL_STATUS_PREFIX = "→";
+const MARKUP = /[*_`#>]+/g;
+const SPACES = /\s+/g;
+function spokenReply(reply) {
+    return reply
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith(TOOL_STATUS_PREFIX))
+        .join("\n")
+        .replace(MARKUP, "")
+        .replace(SPACES, " ")
+        .trim();
+}
+exports.spokenReply = spokenReply;
+
+} },
+"app/native/speech-out.ts": { imports: {"@nativescript/core":"@nativescript/core","./speech-out-text":"app/native/speech-out-text.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.stopSpeaking = exports.speakReply = void 0;
+/**
+ * Read the assistant's replies aloud on Android, through the phone's text to
+ * speech (FaceclawSpeaker.kt). Does nothing on other platforms. iOS has its
+ * own bridge in speech-out.ios.ts with the same two functions.
+ */
+const core_1 = require("@nativescript/core");
+const speech_out_text_1 = require("./speech-out-text");
+/** Read a reply aloud, replacing any speech in progress. Empty replies are not read. */
+function speakReply(reply) {
+    if (!global.isAndroid)
+        return;
+    const text = (0, speech_out_text_1.spokenReply)(reply);
+    if (!text)
+        return;
+    com.faceclaw.app.FaceclawSpeaker.speak(core_1.Utils.android.getApplicationContext(), text);
+}
+exports.speakReply = speakReply;
+/** Stop any speech in progress (barge-in). */
+function stopSpeaking() {
+    if (!global.isAndroid)
+        return;
+    com.faceclaw.app.FaceclawSpeaker.stop();
+}
+exports.stopSpeaking = stopSpeaking;
+
+} },
 "app/native/spotify-auth.ts": { imports: {"./settings-store":"app/native/settings-store.ts","./spotify-web-api":"app/native/spotify-web-api.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -88886,8 +88940,8 @@ exports.formatClockDate = formatClockDate;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.mirrorTouchSetting = exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
-exports.t3codeWakeOnAttentionSetting = exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = void 0;
-exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = void 0;
+exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.talkAloudSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = void 0;
+exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = void 0;
 const nightscout_alerts_1 = require("../apps/nightscout/nightscout-alerts");
 const gestures_1 = require("./gestures");
 const brightness_curve_1 = require("../g2/brightness-curve");
@@ -89735,6 +89789,13 @@ exports.wakeWordActionSetting = new ConfigSettingEnum({
  * Toggled from the Transcribe and Translate apps' menus. One setting for
  * both: they share the mic stream, so its audio is either being saved or not.
  */
+exports.talkAloudSetting = new ConfigSettingBoolean({
+    id: "talk-aloud",
+    label: "Talk aloud",
+    storageKey: "assistant.talkAloud",
+    defaultValue: false,
+    description: "Read the assistant's replies aloud. Speaking or double-tapping stops them.",
+});
 exports.saveRecordingSetting = new ConfigSettingBoolean({
     id: "save-recording",
     label: "Save Recording",
@@ -97215,12 +97276,14 @@ function notify() {
 }
 
 } },
-"app/ui/shell/assistant.ts": { imports: {"../gestures":"app/ui/gestures.ts","./input-dialog":"app/ui/shell/input-dialog.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/assistant.ts": { imports: {"../gestures":"app/ui/gestures.ts","./input-dialog":"app/ui/shell/input-dialog.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../native/speech-out":"app/native/speech-out.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssistantLayer = void 0;
 const gestures_1 = require("../gestures");
 const input_dialog_1 = require("./input-dialog");
+const dashboard_settings_1 = require("../dashboard-settings");
+const speech_out_1 = require("../../native/speech-out");
 const FOLLOW_UP_ROW = 1;
 const MENU_ROWS = [
     { label: "Done", dim: false },
@@ -97263,6 +97326,8 @@ class AssistantLayer {
     onTurnDone() {
         this.phase = "done";
         this.status = this.replyText.trim() ? "" : "(no reply)";
+        if (dashboard_settings_1.talkAloudSetting.get())
+            (0, speech_out_1.speakReply)(this.replyText);
         this.menu.select(0);
         this.actions.requestRender();
     }
@@ -97286,6 +97351,9 @@ class AssistantLayer {
         return image;
     }
     handleInput(event, _ctx) {
+        // Double-tap stops a reply being read aloud (barge-in), then does its usual job.
+        if (event.type === "double-click")
+            (0, speech_out_1.stopSpeaking)();
         if (this.phase === "thinking") {
             if (event.type === "double-click") {
                 this.callbacks.onCancel();
@@ -97319,6 +97387,7 @@ class AssistantLayer {
         }
     }
     onRemoved() {
+        (0, speech_out_1.stopSpeaking)();
         this.callbacks.onRemoved?.();
     }
 }
@@ -100446,7 +100515,7 @@ class NotificationPopupTimeout {
 exports.NotificationPopupTimeout = NotificationPopupTimeout;
 
 } },
-"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","../../native/speech-out":"app/native/speech-out.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inputEventToString = exports.rawInputEventToInputEvent = exports.shell = void 0;
@@ -100461,6 +100530,7 @@ const gestures_1 = require("../gestures");
 const layers_1 = require("../layers");
 const menu_1 = require("../menu");
 const voice_input_1 = require("./voice-input");
+const speech_out_1 = require("../../native/speech-out");
 const keyboard_input_1 = require("./keyboard-input");
 const voice_activity_1 = require("./voice-activity");
 const assistant_1 = require("./assistant");
@@ -101776,6 +101846,8 @@ class Shell {
         })();
     }
     openVoiceDialogNow(options) {
+        // Speaking the reply yields to the wearer, who is about to talk.
+        (0, speech_out_1.stopSpeaking)();
         const targets = this.buildVoiceSendTargets();
         let defaultIndex = targets.findIndex((target) => target.id === options.defaultTarget);
         if (defaultIndex < 0)
