@@ -37192,6 +37192,7 @@ class LauncherGridLayer {
         this.box = null;
         this.grid = new icon_grid_1.IconGrid({
             items: () => this.entries(),
+            animateModeChange: true,
             describe: describeEntry,
             onActivate: (entry, index, ctx) => this.openEntry(entry, index, ctx),
             onBack: () => {
@@ -37586,6 +37587,7 @@ class LauncherFolderLayer {
         this.box = null;
         this.grid = new icon_grid_1.IconGrid({
             items: () => host.folderApps(name),
+            animateModeChange: true,
             describe: describeEntry,
             onActivate: async (entry, _index, ctx) => {
                 // Close first, so the launcher never shows (even briefly) stale
@@ -57707,7 +57709,7 @@ function drawSessionRow(image, font, options) {
 exports.drawSessionRow = drawSessionRow;
 
 } },
-"app/apps/terminal/terminal-app.worker.ts": { imports: {"@nativescript/core/globals":"@nativescript/core","./background":"app/apps/terminal/background.ts","../../ui/shell/worker-lifecycle":"app/ui/shell/worker-lifecycle.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","./hub-header":"app/apps/terminal/hub-header.ts","../../graphics/icons":"app/graphics/icons.ts","./session-list":"app/apps/terminal/session-list.ts","../../native/frame-timings":"app/native/frame-timings.ts","../../native/active-display":"app/native/active-display.ts","../../ui/gestures":"app/ui/gestures.ts","./terminal-keys":"app/apps/terminal/terminal-keys.ts","../../native/g2mirror-client":"app/native/g2mirror-client.ts","./tmux-client":"app/apps/terminal/tmux-client.ts","../../native/ssh":"app/native/ssh.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/settings-store":"app/native/settings-store.ts","../../util/numeric-util":"app/util/numeric-util.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/font-picker":"app/ui/font-picker.ts","./connections":"app/apps/terminal/connections.ts","./terminal-emulator":"app/apps/terminal/terminal-emulator.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/terminal/terminal-app.worker.ts": { imports: {"@nativescript/core/globals":"@nativescript/core","./background":"app/apps/terminal/background.ts","../../ui/shell/worker-lifecycle":"app/ui/shell/worker-lifecycle.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","./hub-header":"app/apps/terminal/hub-header.ts","../../graphics/icons":"app/graphics/icons.ts","./session-list":"app/apps/terminal/session-list.ts","../../native/frame-timings":"app/native/frame-timings.ts","../../native/active-display":"app/native/active-display.ts","../../ui/gestures":"app/ui/gestures.ts","./terminal-keys":"app/apps/terminal/terminal-keys.ts","../../native/g2mirror-client":"app/native/g2mirror-client.ts","./tmux-client":"app/apps/terminal/tmux-client.ts","../../native/ssh":"app/native/ssh.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../native/settings-store":"app/native/settings-store.ts","../../util/numeric-util":"app/util/numeric-util.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/font-picker":"app/ui/font-picker.ts","./connections":"app/apps/terminal/connections.ts","./terminal-emulator":"app/apps/terminal/terminal-emulator.ts","./terminal-scrollback":"app/apps/terminal/terminal-scrollback.ts","../../ui/menu":"app/ui/menu.ts","../../ui/menu-core":"app/ui/menu-core.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/window-menu":"app/ui/window-menu.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
@@ -57780,6 +57782,7 @@ const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const font_picker_1 = require("../../ui/font-picker");
 const connections_1 = require("./connections");
 const terminal_emulator_1 = require("./terminal-emulator");
+const terminal_scrollback_1 = require("./terminal-scrollback");
 const menu_1 = require("../../ui/menu");
 const menu_core_1 = require("../../ui/menu-core");
 const metrics_1 = require("../../ui/metrics");
@@ -57806,7 +57809,8 @@ function viewGrid() {
 }
 const DEVICE_NAME = "Faceclaw G2";
 const RENDER_COALESCE_MS = 33;
-const HISTORY_PAGE = 200;
+// Bound allocations for grids announced by another viewer or a tmux pane.
+const MAX_STREAM_DIMENSION = 1024;
 // Auto-reconnect backoff: doubles per failed attempt, resets on success.
 const RECONNECT_MIN_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 60000;
@@ -57968,9 +57972,7 @@ global.onmessage = (event) => {
                 window.client.setViewport(window.gridCols, window.gridRows);
                 window.emulator.dispose();
                 window.emulator = new terminal_emulator_1.TerminalEmulator(window.gridCols, window.gridRows);
-                window.receivedData = false;
-                window.archive = [];
-                window.scrollTop = null;
+                window.scrollback = null;
                 reconnectView(window);
             }
             scheduleRender(window);
@@ -58000,6 +58002,10 @@ global.onmessage = (event) => {
             // Enter ("\r") after a wrapper-side pause so paste-detecting apps
             // (e.g. Claude Code) submit instead of inserting a newline.
             if (window && window.kind === "view") {
+                if (window.scrollback && !window.scrollback.following()) {
+                    window.scrollback.follow();
+                    scheduleRender(window);
+                }
                 if (message.submit === false)
                     window.client.sendInput(message.text);
                 else
@@ -58642,34 +58648,28 @@ function createViewWindow(windowId, surfaceId, title, viewport, view) {
         glyph,
         client,
         emulator: new terminal_emulator_1.TerminalEmulator(gridCols, gridRows),
-        receivedData: false,
+        scrollback: null,
         attachRequested: false,
         status: "Connecting...",
         unsubscribers: [],
-        historyNext: 0,
-        historyOldest: 0,
-        archive: [],
-        archiveStart: 0,
-        scrollTop: null,
-        historyFetchInFlight: false,
         needsReconnect: false,
         reconnectTimer: null,
         reconnectDelayMs: RECONNECT_MIN_DELAY_MS,
     };
-    window.unsubscribers.push(client.onSnapshot((historyNext, historyOldest) => {
-        // A (re)snapshot resets the emulator, so reset the scroll model too:
-        // follow the bottom and drop any fetched archive (its splice may move).
-        window.historyNext = historyNext;
-        window.historyOldest = historyOldest;
-        window.archive = [];
-        window.archiveStart = historyNext;
-        window.scrollTop = null;
-        window.historyFetchInFlight = false;
-        maybePrefetchHistory(window);
+    window.unsubscribers.push(client.onSnapshot((historyNext, historyOldest, source) => {
+        window.scrollback = new terminal_scrollback_1.TerminalScrollback(window.emulator, window.gridRows, (before, limit) => {
+            client.requestHistory(before, limit);
+        });
+        window.scrollback.reset(historyNext, historyOldest, source);
         scheduleRender(window);
     }), client.onHistoryLines((reply) => {
-        applyHistoryReply(window, reply);
-        scheduleRender(window);
+        const emulator = window.emulator;
+        emulator.afterWrites(() => {
+            if (emulator !== window.emulator)
+                return;
+            window.scrollback?.history(reply);
+            scheduleRender(window);
+        });
     }), client.onStateChange((state) => {
         if (state.phase === "connected" && !window.attachRequested) {
             window.attachRequested = true;
@@ -58684,13 +58684,30 @@ function createViewWindow(windowId, surfaceId, title, viewport, view) {
     }), client.onSessionAttached(() => {
         client.view();
         scheduleRender(window);
-    }), client.onTerminalData((data, kind) => {
+    }), client.onTerminalData((data, kind, grid) => {
         if (kind === "snapshot") {
-            window.emulator.reset();
+            // Diffs must be decoded at the stream's size even when a different
+            // viewer controls it. A fresh xterm also drops queued, unparsed writes
+            // from the old stream, including stale mouse-mode changes.
+            const dimension = (n, fallback) => n && Number.isInteger(n) && n > 0 && n <= MAX_STREAM_DIMENSION ? n : fallback;
+            const cols = dimension(grid?.cols, window.gridCols);
+            const rows = dimension(grid?.rows, window.gridRows);
+            if (window.scrollback || cols !== window.emulator.cols || rows !== window.emulator.rows) {
+                window.emulator.dispose();
+                window.emulator = new terminal_emulator_1.TerminalEmulator(cols, rows);
+            }
         }
-        window.receivedData = true;
         noteSessionUpdated(window.connectionId, window.socket);
-        window.emulator.write(data, () => scheduleRender(window));
+        const emulator = window.emulator;
+        emulator.write(data, (bufferChanged) => {
+            if (emulator !== window.emulator)
+                return;
+            if (bufferChanged)
+                window.scrollback?.follow();
+            if (kind === "output")
+                window.scrollback?.output();
+            scheduleRender(window);
+        });
     }), client.onSessionDetached((reason) => {
         window.status = `Detached (${reason}).`;
         scheduleRender(window);
@@ -58844,12 +58861,14 @@ function windowMenuItems(window) {
             label: "Send <Enter>",
             onSelect: (ctx) => {
                 ctx.stack.pop();
+                window.scrollback?.follow();
                 window.client.sendInput("\r");
             },
         }, {
             label: "Send <Esc>",
             onSelect: (ctx) => {
                 ctx.stack.pop();
+                window.scrollback?.follow();
                 window.client.sendInput("\u001b");
             },
         });
@@ -58918,13 +58937,33 @@ function handleInput(window, event, frameId) {
         handleHubInput(window, event, frameId);
         return;
     }
-    // View windows: scroll gestures page through scrollback; text input arrives
-    // via the separate "text-input" message.
     if (event.type === "scroll-up" || event.type === "scroll-down") {
-        handleViewScroll(window, event.type === "scroll-up" ? -1 : 1, frameId);
+        handleViewScroll(window, event.type === "scroll-up" ? -1 : 1, frameId, "gesture");
         return;
     }
     frameTimings.finishFrame(frameId, "discarded: terminal view ignored input");
+}
+function handleViewScroll(window, direction, frameId, source) {
+    const emulator = window.emulator;
+    emulator.afterWrites(() => {
+        if (emulator !== window.emulator || windows.get(window.windowId) !== window) {
+            frameTimings.finishFrame(frameId, "discarded: terminal view replaced");
+            return;
+        }
+        // The app can own wheel input. Shift+PageUp/Down always stay local,
+        // as do further gestures while reading local history.
+        const state = window.client.state();
+        if (source === "gesture" && window.scrollback?.following() && state.phase === "attached" && !state.readonly) {
+            const bytes = emulator.scrollInput(direction);
+            if (bytes) {
+                window.client.sendInput(bytes);
+                frameTimings.finishFrame(frameId, "terminal scroll sent to app");
+                return;
+            }
+        }
+        window.scrollback?.page(direction);
+        renderAndSubmit(window, frameId);
+    });
 }
 /**
  * A key from a hardware keyboard (the glasses' keyboard bridge) that no
@@ -58939,62 +58978,21 @@ function handleKey(window, event) {
         activeViewId = window.windowId;
         const page = (0, terminal_keys_1.terminalScrollbackKey)(event);
         if (page !== null) {
-            handleViewScroll(window, page, 0);
+            handleViewScroll(window, page, 0, "keyboard");
             return;
         }
         const bytes = (0, terminal_keys_1.encodeTerminalKey)(event, window.emulator.applicationCursorKeys());
         if (bytes === null)
             return;
         // Typing follows the live screen, as in any terminal emulator.
-        if (window.scrollTop !== null) {
-            window.scrollTop = null;
+        if (window.scrollback && !window.scrollback.following()) {
+            window.scrollback.follow();
             scheduleRender(window);
         }
         window.client.sendInput(bytes);
         return;
     }
     post({ type: "key-unhandled", windowId: window.windowId, event });
-}
-/** Top visible absolute line index when following the live bottom. */
-function followTop(window) {
-    return window.historyNext + window.emulator.bufferLength() - window.gridRows;
-}
-function handleViewScroll(window, direction, frameId) {
-    const page = Math.max(1, window.gridRows - 1);
-    const bottomTop = followTop(window);
-    const minTop = window.archiveStart;
-    const currentTop = window.scrollTop ?? bottomTop;
-    const newTop = (0, numeric_util_1.clamp)(currentTop + direction * page, Math.min(minTop, bottomTop), bottomTop);
-    // Snapping to (or below) the live bottom re-locks to follow mode.
-    window.scrollTop = newTop >= bottomTop ? null : newTop;
-    maybePrefetchHistory(window);
-    renderAndSubmit(window, frameId);
-}
-/** Fetch an older page of archive when the view nears the top of what's loaded. */
-function maybePrefetchHistory(window) {
-    if (window.historyFetchInFlight)
-        return;
-    if (window.archiveStart <= window.historyOldest)
-        return; // nothing older retained
-    const top = window.scrollTop ?? followTop(window);
-    if (window.archive.length === 0 || top - window.archiveStart <= window.gridRows) {
-        window.historyFetchInFlight = true;
-        window.client.requestHistory(window.archiveStart, HISTORY_PAGE);
-    }
-}
-function applyHistoryReply(window, reply) {
-    window.historyFetchInFlight = false;
-    window.historyOldest = reply.oldest;
-    if (!reply.lines.length) {
-        // Nothing older was returned; stop asking below what we already have.
-        window.historyOldest = window.archiveStart;
-        return;
-    }
-    // The page ends just before our request (archiveStart); prepend it.
-    if (reply.start < window.archiveStart) {
-        window.archive = reply.lines.concat(window.archive);
-        window.archiveStart = reply.start;
-    }
 }
 /** Vertical offset of a row's text line from the top of its selection box. */
 const HUB_ROW_TEXT_INSET = 4;
@@ -59857,19 +59855,14 @@ function drawGridRow(image, font, cellWidth, rowY, text, value) {
 }
 function paintView(window) {
     const image = new image_1.GrayImage(window.viewportWidth, window.viewportHeight, 0);
-    if (!window.receivedData) {
+    if (!window.scrollback) {
         const font = chromeFont();
         image.drawText(font, 24, 110, window.status, 170);
         return image;
     }
     const rows = window.gridRows;
-    const historyNext = window.historyNext;
-    const bufferLength = window.emulator.bufferLength();
-    const bottomTop = historyNext + bufferLength - rows;
-    const following = window.scrollTop === null;
-    const top = following ? bottomTop : (0, numeric_util_1.clamp)(window.scrollTop, window.archiveStart, bottomTop);
-    // Draw the cursor only if its line is within the visible window.
-    const cursorScreenRow = historyNext + window.emulator.cursorRow() - top;
+    const view = window.scrollback.viewport();
+    const cursorScreenRow = view.cursor;
     if (cursorScreenRow >= 0 && cursorScreenRow < rows) {
         image.fillRect(window.emulator.cursorCol() * window.cellWidth, cursorScreenRow * window.cellHeight, window.cellWidth, window.cellHeight, 70);
     }
@@ -59887,21 +59880,12 @@ function paintView(window) {
         const rowY = row * window.cellHeight;
         if (statusBannerY !== null && rowY + window.cellHeight > statusBannerY)
             continue;
-        const absolute = top + row;
-        let text = "";
-        if (absolute >= historyNext) {
-            const bufferIndex = absolute - historyNext;
-            if (bufferIndex >= 0 && bufferIndex < bufferLength)
-                text = window.emulator.lineAt(bufferIndex);
-        }
-        else if (absolute >= window.archiveStart) {
-            text = window.archive[absolute - window.archiveStart] ?? "";
-        }
+        const text = view.line(row);
         if (text.length)
             drawGridRow(image, window.font, window.cellWidth, rowY, text, 200);
     }
-    if (!following) {
-        drawScrollIndicator(image, top, window.archiveStart, bottomTop);
+    if (view.top < view.bottom) {
+        drawScrollIndicator(image, view.top, view.oldest, view.bottom);
     }
     if (statusBannerY !== null) {
         image.fillRect(0, statusBannerY, window.viewportWidth, statusBannerHeight, 0);
@@ -60056,6 +60040,8 @@ function toolSendInput(args) {
     const view = resolveActiveView();
     if (!view)
         return { ok: false, error: "No terminal session is open to send input to." };
+    view.scrollback?.follow();
+    scheduleRender(view);
     view.client.submitInput(text);
     return { ok: true, content: `Sent to ${view.label}.` };
 }
@@ -60123,6 +60109,12 @@ if (typeof runtimeGlobal.self === "undefined") {
 }
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Terminal } = require("@xterm/headless");
+const SGR_MOUSE = 1006;
+const WHEEL_UP = 64;
+const WHEEL_DOWN = 65;
+const LEGACY_MOUSE_OFFSET = 32;
+// sendInput is UTF-8. Keep legacy mouse coordinates in the single-byte range.
+const LEGACY_MAX_COORDINATE = 0x7f - LEGACY_MOUSE_OFFSET;
 /**
  * Headless terminal emulator for g2mirror streams: feed it the raw
  * VT100/xterm bytes from snapshot/output messages and read back the visible
@@ -60133,6 +60125,9 @@ class TerminalEmulator {
     constructor(cols, rows) {
         this.cols = cols;
         this.rows = rows;
+        this.sgrMouse = false;
+        this.alternate = false;
+        this.pendingWrites = 0;
         this.term = new Terminal({
             cols,
             rows,
@@ -60141,34 +60136,76 @@ class TerminalEmulator {
             scrollback: 10000,
             allowProposedApi: true,
         });
+        // xterm exposes tracking in modes, but not the report encoding. Observe
+        // DECSET/DECRST in its parser so split and combined sequences work too.
+        for (const final of ["h", "l"]) {
+            this.term.parser.registerCsiHandler({ prefix: "?", final }, (params) => {
+                if (params.includes(SGR_MOUSE))
+                    this.sgrMouse = final === "h";
+                return false; // let xterm apply the modes
+            });
+        }
+        this.term.parser.registerEscHandler({ final: "c" }, () => {
+            this.sgrMouse = false;
+            return false;
+        });
     }
     /**
      * Apply terminal bytes. onProcessed fires once the emulator has actually
      * parsed them (xterm buffers writes internally), so schedule repaints there.
      */
     write(data, onProcessed) {
-        this.term.write(data, onProcessed);
+        this.pendingWrites++;
+        this.term.write(data, () => {
+            this.pendingWrites--;
+            const previous = this.alternate;
+            this.alternate = this.term.buffer.active.type === "alternate";
+            onProcessed(previous !== this.alternate);
+        });
+    }
+    /** Read modes and splice history in wire order, even during a burst of output. */
+    afterWrites(run) {
+        if (this.pendingWrites)
+            this.term.write(new Uint8Array(0), run);
+        else
+            run();
     }
     dispose() {
         this.term.dispose();
     }
-    /** Full reset; snapshots are defined as repainting from a cleared screen. */
-    reset() {
-        this.term.reset();
+    /** Bytes for a scroll gesture owned by the app, or null to page local history. */
+    scrollInput(direction) {
+        // g2mirror can flatten an alternate screen into a normal-screen diff.
+        // Tracking, independent of the active buffer, is what requests wheel input.
+        const tracking = this.term.modes.mouseTrackingMode;
+        if (tracking !== "none" && tracking !== "x10") {
+            const button = direction < 0 ? WHEEL_UP : WHEEL_DOWN;
+            // Glasses gestures have no pointer. Aim at the middle of the content.
+            const x = Math.ceil(this.cols / 2);
+            const y = Math.ceil(this.rows / 2);
+            if (this.sgrMouse)
+                return `\x1b[<${button};${x};${y}M`;
+            const byte = (n) => String.fromCharCode(LEGACY_MOUSE_OFFSET + Math.min(n, LEGACY_MAX_COORDINATE));
+            return `\x1b[M${byte(button)}${byte(x)}${byte(y)}`;
+        }
+        // The alternate buffer itself has no scrollback. Give pagers a page key.
+        if (this.alternate)
+            return direction < 0 ? "\x1b[5~" : "\x1b[6~";
+        return null;
     }
-    /** Total lines held (witnessed scrollback + the live screen). */
+    /** Keep witnessed normal scrollback accessible above either live screen. */
     bufferLength() {
-        return this.term.buffer.active.length;
+        return this.term.buffer.normal.length;
     }
     /** Text of buffer line `index` (0 = oldest retained), trailing space trimmed. */
     lineAt(index) {
-        const line = this.term.buffer.active.getLine(index);
+        const { normal, active } = this.term.buffer;
+        const line = index < normal.baseY ? normal.getLine(index) : active.getLine(index - normal.baseY + active.baseY);
         return line ? line.translateToString(true) : "";
     }
     /** Cursor row as an absolute buffer index (baseY + cursorY). */
     cursorRow() {
-        const buffer = this.term.buffer.active;
-        return buffer.baseY + buffer.cursorY;
+        return this.term.buffer.normal.baseY + this.term.buffer.active.cursorY;
     }
     cursorCol() {
         return this.term.buffer.active.cursorX;
@@ -60298,6 +60335,182 @@ function terminalScrollbackKey(event) {
     return null;
 }
 exports.terminalScrollbackKey = terminalScrollbackKey;
+
+} },
+"app/apps/terminal/terminal-scrollback.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.TerminalScrollback = void 0;
+const HISTORY_PAGE = 200;
+// g2mirror clamps "before" to its current next index. This asks for the
+// newest page without re-viewing (which would resize/reset the remote app).
+const LATEST = Number.MAX_SAFE_INTEGER;
+/**
+ * The archive ends at 'next'. For raw streams (tmux), xterm's entire buffer
+ * follows it. g2mirror sends screen diffs: a redraw can replace many lines
+ * without a single linefeed, so splice only the live grid onto its archive.
+ */
+class TerminalScrollback {
+    constructor(emulator, rows, request) {
+        this.emulator = emulator;
+        this.rows = rows;
+        this.request = request;
+        this.next = 0;
+        this.oldest = 0;
+        this.screenDiffs = false;
+        this.tailDirty = false;
+        // Indexed by absolute line so a new tail after a burst of output needn't
+        // be contiguous with an older page the user is still reading.
+        this.archive = new Map();
+        this.inFlight = null;
+        // Desired absolute line, even if not loaded yet. Null follows the live grid.
+        this.top = null;
+        this.pendingMove = 0;
+        this.frozenScreen = null;
+    }
+    reset(next, oldest, source = "local") {
+        this.follow();
+        this.archive.clear();
+        this.inFlight = null;
+        this.next = next;
+        this.oldest = oldest;
+        this.screenDiffs = source === "archive";
+        this.tailDirty = false;
+        this.fetchMissing();
+    }
+    output() {
+        if (this.screenDiffs)
+            this.tailDirty = true;
+    }
+    following() {
+        return this.top === null && !this.pendingMove;
+    }
+    follow() {
+        this.top = null;
+        this.pendingMove = 0;
+        this.frozenScreen = null;
+    }
+    bufferStart() {
+        return this.screenDiffs ? this.next - (this.emulator.bufferLength() - this.emulator.rows) : this.next;
+    }
+    bottom() {
+        const length = this.screenDiffs ? this.emulator.rows : this.emulator.bufferLength();
+        return Math.max(this.oldest, this.next + length - this.rows);
+    }
+    page(direction) {
+        const move = direction * Math.max(1, this.rows - 1);
+        if (this.following() && direction > 0)
+            return;
+        // Only refresh on demand. Keep gestures (including reversals) while a
+        // previous page or the new tail is in flight.
+        const reachesScreen = this.top === null || this.top + move + this.rows > this.next;
+        if (this.pendingMove || (this.tailDirty && reachesScreen)) {
+            this.pendingMove += move;
+            if (this.pendingMove)
+                this.fetchMissing();
+            return;
+        }
+        this.move(move);
+        this.fetchMissing();
+    }
+    move(delta) {
+        const bottom = this.bottom();
+        const target = Math.max(this.oldest, (this.top ?? bottom) + delta);
+        if (target >= bottom) {
+            this.follow();
+            return;
+        }
+        this.top = target;
+        // Hold the overlap with the live grid still as further diffs arrive.
+        if (this.screenDiffs && !this.frozenScreen) {
+            const base = this.emulator.bufferLength() - this.emulator.rows;
+            this.frozenScreen = Array.from({ length: this.emulator.rows }, (_, i) => this.emulator.lineAt(base + i));
+        }
+    }
+    fetchMissing() {
+        if (this.inFlight !== null)
+            return;
+        if (this.pendingMove) {
+            this.inFlight = LATEST;
+        }
+        else {
+            // Fetch the visible lines and prefetch a screen above them. Short,
+            // byte-limited replies may take several requests to fill a screen.
+            const top = this.top ?? this.bottom();
+            const first = Math.max(this.oldest, top - this.rows);
+            for (let i = Math.min(this.next, top + this.rows) - 1; i >= first; i--) {
+                if (!this.archive.has(i)) {
+                    this.inFlight = i + 1;
+                    break;
+                }
+            }
+        }
+        if (this.inFlight !== null)
+            this.request(this.inFlight, HISTORY_PAGE);
+    }
+    history(reply) {
+        const before = this.inFlight;
+        this.inFlight = null;
+        if (before === null || reply.failed) {
+            this.pendingMove = 0;
+            return;
+        }
+        if (before === LATEST)
+            this.next = reply.next;
+        // The server can have evicted even the snapshot's last archived line.
+        // It cannot evict lines we still hold in the local emulator.
+        const oldest = Math.min(this.next, reply.oldest);
+        if (oldest > this.oldest) {
+            this.oldest = oldest;
+            for (const i of this.archive.keys())
+                if (i < this.oldest)
+                    this.archive.delete(i);
+            if (this.top !== null && this.top < oldest)
+                this.move(0);
+        }
+        const end = before === LATEST ? this.next : before;
+        if (end > this.oldest && (!reply.lines.length || reply.start + reply.lines.length !== end)) {
+            // Don't spin on a capture that didn't cover the requested line.
+            this.pendingMove = 0;
+            return;
+        }
+        reply.lines.forEach((line, i) => this.archive.set(reply.start + i, line));
+        if (before === LATEST) {
+            this.tailDirty = false;
+            this.frozenScreen = null;
+            const move = this.pendingMove;
+            this.pendingMove = 0;
+            if (move || this.top !== null)
+                this.move(move);
+        }
+        this.fetchMissing();
+    }
+    /** Keep showing the loaded portion until a requested page arrives. */
+    viewport() {
+        const bottom = this.bottom();
+        const wanted = Math.min(this.top ?? bottom, bottom);
+        let top = wanted;
+        if (top < this.next && !this.archive.has(top)) {
+            top = Math.min(bottom, this.next);
+            for (const i of this.archive.keys()) {
+                if (i >= wanted && i < top)
+                    top = i;
+            }
+        }
+        const bufferStart = this.bufferStart();
+        return {
+            top, bottom, oldest: this.oldest,
+            cursor: bufferStart + this.emulator.cursorRow() - top,
+            line: (row) => {
+                const index = top + row;
+                if (index < this.next)
+                    return this.archive.get(index) ?? "";
+                return this.frozenScreen?.[index - this.next] ?? this.emulator.lineAt(index - bufferStart);
+            },
+        };
+    }
+}
+exports.TerminalScrollback = TerminalScrollback;
 
 } },
 "app/apps/terminal/tmux-client.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -60535,16 +60748,19 @@ const SNAPSHOT_FIELDS = [
     "#{pane_width}",
     "#{pane_height}",
     "#{history_size}",
-    "#{history_added}",
     "#{history_collected}",
     "#{history_generation}",
+    "#{mouse_standard_flag}",
+    "#{mouse_button_flag}",
+    "#{mouse_all_flag}",
+    "#{mouse_sgr_flag}",
 ];
 function parsePaneState(line) {
     const f = line.split("|");
     if (f.length < SNAPSHOT_FIELDS.length || !f[0].startsWith("%"))
         return null;
     const n = (index) => parseInt(f[index], 10) || 0;
-    const exact = f[14] !== "";
+    const historyOldest = n(14);
     return {
         paneId: f[0],
         cursorX: n(1),
@@ -60559,9 +60775,13 @@ function parsePaneState(line) {
         scrollLower: n(10),
         width: n(11),
         height: n(12),
-        historyNext: exact ? n(14) : n(13),
-        historyOldest: exact ? n(15) : 0,
-        generation: f[16] ?? "",
+        // A resize can move rows into or out of history without touching
+        // history_added. Only history_size matches capture-pane's negative range.
+        historyNext: historyOldest + n(13),
+        historyOldest,
+        generation: f[15] ?? "",
+        mouseTracking: n(18) ? 1003 : n(17) ? 1002 : n(16) ? 1000 : null,
+        sgrMouse: f[19] === "1",
     };
 }
 exports.parsePaneState = parsePaneState;
@@ -60587,6 +60807,10 @@ function snapshotBytes(state, visible, normalScreen) {
         out += "\x1b[?1h";
     if (state.appKeypad)
         out += "\x1b=";
+    if (state.mouseTracking)
+        out += `\x1b[?${state.mouseTracking}h`;
+    if (state.sgrMouse)
+        out += "\x1b[?1006h";
     if (!state.wrap)
         out += "\x1b[?7l";
     if (state.insert)
@@ -60628,6 +60852,7 @@ class TmuxClient {
         this.sizeDirty = false;
         this.snapshotInFlight = false;
         this.snapshotGeneration = "";
+        this.snapshotId = 0;
         this.pausedPanes = new Set();
         this.pending = [];
         this.block = null;
@@ -61163,6 +61388,7 @@ class TmuxClient {
         const pane = this.attachedPane;
         if (!pane || this.snapshotInFlight)
             return;
+        this.snapshotId++;
         this.snapshotInFlight = true;
         this.sizeDirty = false;
         const generation = this.generation;
@@ -61187,20 +61413,22 @@ class TmuxClient {
             this.snapshotGeneration = state.generation;
             const data = snapshotBytes(state, blocks[3].lines, blocks[4].ok ? blocks[4].lines : []);
             for (const listener of this.terminalDataListeners)
-                listener(data, "snapshot");
+                listener(data, "snapshot", { cols: state.width, rows: state.height });
             for (const listener of this.snapshotListeners)
                 listener(state.historyNext, state.historyOldest);
         });
     }
     async fetchHistory(pane, before, limit) {
         const generation = this.generation;
+        const snapshotId = this.snapshotId;
+        const current = () => generation === this.generation && snapshotId === this.snapshotId && this.viewing;
         const stateCommand = `display -p -t ${pane.paneId} '${SNAPSHOT_FIELDS.join("|")}'`;
         let state = parsePaneState((await this.commandAsync([stateCommand]))[0]?.lines[0] ?? "");
         // Absolute index a is at capture-pane line (a - historyNext). If more
         // lines scroll into the history between our two requests, the offsets go
         // stale; the second request re-reads the state with the capture, so
         // retry until they agree.
-        for (let attempt = 0; attempt < 3 && state && generation === this.generation; attempt++) {
+        for (let attempt = 0; attempt < 3 && state && current(); attempt++) {
             if (state.generation !== this.snapshotGeneration) {
                 // History was cleared or reflowed: our indices mean nothing now.
                 this.snapshot();
@@ -61216,20 +61444,23 @@ class TmuxClient {
                 stateCommand,
                 `capture-pane -p -t ${pane.paneId} -S ${start - state.historyNext} -E ${end - 1 - state.historyNext}`,
             ]);
-            if (generation !== this.generation || blocks.length < 2)
-                return;
+            if (!current() || blocks.length < 2)
+                break;
             const after = parsePaneState(blocks[0].lines[0] ?? "");
-            if (after && after.historyNext === state.historyNext && after.generation === state.generation) {
+            if (after && after.historyNext === state.historyNext && after.generation === state.generation && blocks[1].ok) {
                 this.emitHistory({
                     start,
                     oldest: state.historyOldest,
                     next: state.historyNext,
-                    lines: blocks[1].ok ? blocks[1].lines.slice(0, end - start) : [],
+                    lines: blocks[1].lines.slice(0, end - start),
                 });
                 return;
             }
             state = after;
         }
+        // Don't leave the view waiting forever when output kept racing capture-pane.
+        if (current())
+            this.emitHistory({ start: before, oldest: 0, next: 0, lines: [], failed: true });
     }
     emitHistory(reply) {
         for (const listener of this.historyListeners)
@@ -69263,15 +69494,15 @@ exports.GestureScheme = GestureScheme;
 "app/g2/keyboard/bridge.ts": { imports: {"./client":"app/g2/keyboard/client.ts","./protocol":"app/g2/keyboard/protocol.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.KeyboardBridge = void 0;
+exports.KeyboardBridge = exports.rememberedBond = void 0;
 /**
  * The phone side of the CFW keyboard bridge for one glasses session: the
  * client, the remembered keyboard, reconnecting it, and what the UI shows.
  * The session hands it field-131 records and a way to send controls; the
  * rest stays in here. Modelled on the Glassly app's G2KeyboardBridge (MIT).
  *
- * The firmware keeps nothing across a reboot (it comes back with the bridge
- * off), and holds the keyboard's connection only while told to. So the
+ * The glasses retain Bluetooth bonds across a reboot but start with the
+ * bridge off and hold the keyboard's connection only while told to. So the
  * remembered keyboard is brought back whenever the glasses link comes up and
  * whenever the keyboard drops, backing off while it stays away. The
  * discovered handle mapping is good for one connection and is never stored.
@@ -69279,6 +69510,14 @@ exports.KeyboardBridge = void 0;
  */
 const client_1 = require("./client");
 const protocol_1 = require("./protocol");
+/** The active DB identity can differ from the private address seen while scanning. */
+function rememberedBond(list, saved, connected) {
+    if (!saved)
+        return undefined;
+    const active = connected ? list.bonds.find((bond) => bond.active) : undefined;
+    return active ?? list.bonds.find((bond) => (0, protocol_1.sameKeyboardAddress)(saved, bond));
+}
+exports.rememberedBond = rememberedBond;
 /** Delay before each automatic attempt after a failure; the last one repeats. */
 const RECONNECT_BACKOFF_MS = [2000, 5000, 10000, 20000, 30000];
 /** After the glasses link comes up, before the first attempt. */
@@ -69297,7 +69536,7 @@ class KeyboardBridge {
         this.error = "";
         this.pairing = null;
         this.scanResults = [];
-        /** A user-started scan/connect holds the bridge. */
+        /** A user-started operation holds the bridge. */
         this.busy = false;
         /** The keyboard is connected, encrypted and subscribed. */
         this.ready = false;
@@ -69465,14 +69704,80 @@ class KeyboardBridge {
             this.host.log(`keyboard disconnect: ${messageOf(e)}`);
         }
     }
-    /** Forget the remembered keyboard. The glasses keep their bond with it. */
-    async forget() {
+    /** Read without interrupting the keyboard. Null means older firmware. */
+    async listBonds() {
+        const client = this.client;
+        if (!client)
+            throw new client_1.KeyboardClientError("Connect to G2 glasses first");
+        const list = await client.listBonds();
+        if (client !== this.client)
+            throw new client_1.KeyboardClientError("Glasses link changed");
+        return list;
+    }
+    /** Forget one selected identity, or the remembered keyboard when none was supplied. */
+    async forget(selected) {
+        if (this.busy)
+            throw new client_1.KeyboardClientError("Another keyboard operation is in progress");
+        if (!this.client)
+            throw new client_1.KeyboardClientError("Connect to G2 glasses first");
+        // Take over from a background reconnect, but leave a working keyboard
+        // alone when removing another address.
+        const client = this.ready ? this.client : this.beginUserOperation();
+        const generation = this.generation;
+        this.busy = true;
+        this.host.onChanged();
+        try {
+            const list = await this.listBonds();
+            if (generation !== this.generation)
+                throw new client_1.KeyboardClientError("Glasses link changed");
+            if (!list)
+                throw new client_1.KeyboardClientError("Update G2 firmware to revision 46 to manage pairings");
+            const remembered = rememberedBond(list, this.saved, this.ready);
+            const target = selected
+                ? list.bonds.find((b) => b.addressType === selected.addressType && b.address === selected.address)
+                : remembered;
+            if (!target)
+                throw new client_1.KeyboardClientError("Pairing no longer listed. Check Manage pairings.");
+            const forgetSaved = target === remembered;
+            if (forgetSaved || !this.ready) {
+                if (forgetSaved)
+                    this.userDisconnected = true;
+                this.dropKeyboard();
+                this.setState("idle");
+                await this.releaseLink(client);
+            }
+            const updated = await client.forget(target);
+            if (generation !== this.generation)
+                throw new client_1.KeyboardClientError("Glasses link changed");
+            if (forgetSaved)
+                this.clearSaved();
+            this.error = "";
+            this.setState(this.ready ? "connected" : "idle");
+            return updated;
+        }
+        catch (e) {
+            if (generation === this.generation && !this.ready)
+                this.fail(e);
+            throw friendly(e);
+        }
+        finally {
+            if (generation === this.generation) {
+                this.endUserOperation();
+                if (!this.ready && this.saved && !this.userDisconnected)
+                    this.scheduleReconnect(DROP_RETRY_DELAY_MS);
+            }
+        }
+    }
+    /** Explicit phone-only fallback for offline glasses, old firmware or a missing identity. */
+    async forgetLocal() {
+        this.clearSaved();
+        await this.disconnect();
+    }
+    clearSaved() {
         this.saved = null;
         this.host.storeSaved(null);
-        await this.disconnect();
         this.scanResults = [];
         this.activeName = "";
-        this.host.onChanged();
     }
     /** Answer a "compare" pairing prompt. */
     async answerCompare(accept) {
@@ -69587,7 +69892,13 @@ class KeyboardBridge {
                 return;
             this.ready = false;
             this.pairing = null;
-            if (resume) {
+            if (e instanceof client_1.KeyboardClientError && e.code === protocol_1.KeyboardError.bondsFull) {
+                // Retrying cannot free a persistent slot. Leave the recovery action visible.
+                this.userDisconnected = true;
+                this.parkFirmware(client);
+                this.fail(e);
+            }
+            else if (resume) {
                 // An automatic attempt: a keyboard that is asleep or out of range is
                 // the ordinary case, not an error to put in front of the user.
                 this.host.log(`keyboard reconnect: ${messageOf(friendly(e))}`, true);
@@ -69743,8 +70054,14 @@ function friendly(error) {
     if (error instanceof client_1.KeyboardClientError && error.code === protocol_1.KeyboardError.busy) {
         return new client_1.KeyboardClientError("The glasses' radio is busy (usually the ring reconnecting). Wait a few seconds and try again.", error.code);
     }
-    if (error instanceof client_1.KeyboardClientError && error.code === protocol_1.KeyboardError.noSpace) {
-        return new client_1.KeyboardClientError("The glasses have no room for another connection or pairing.", error.code);
+    if (error instanceof client_1.KeyboardClientError && error.code === protocol_1.KeyboardError.bondsFull) {
+        return new client_1.KeyboardClientError("Pairings full. Manage pairings.", error.code);
+    }
+    if (error instanceof client_1.KeyboardClientError && error.code === protocol_1.KeyboardError.storeFailed) {
+        return new client_1.KeyboardClientError("Couldn't erase pairing. Try again.", error.code);
+    }
+    if (error instanceof client_1.KeyboardClientError && error.code === protocol_1.KeyboardError.unknownBond) {
+        return new client_1.KeyboardClientError("Pairing unavailable. Refresh the list.", error.code);
     }
     return error instanceof Error ? error : new Error(String(error));
 }
@@ -69824,7 +70141,7 @@ class KeyboardClient {
         this.events = events;
         /** The firmware's connection generation; every control but QUERY/ENABLE must carry the live one. */
         this.epoch = 0;
-        this.status = { enabled: false, conn: 0, connected: false, encrypted: false, scanning: false };
+        this.status = { enabled: false, supportsBonds: false, conn: 0, connected: false, encrypted: false, scanning: false };
         this.serial = 0;
         this.closed = false;
         /** The link under connect() went away (close, failed open, failed pairing). */
@@ -69849,6 +70166,7 @@ class KeyboardClient {
         this.epoch = r.epoch;
         if (r.kind === protocol_1.KeyboardKind.status && r.data.length === 10) {
             this.status = {
+                supportsBonds: !!(r.handle & protocol_1.KEYBOARD_CAP_BONDS),
                 enabled: !!r.data[0], conn: r.data[1], connected: !!r.data[2], encrypted: !!r.data[3], scanning: !!r.data[4],
             };
             if (!this.status.enabled || !this.status.connected || !this.status.encrypted)
@@ -69856,11 +70174,16 @@ class KeyboardClient {
             this.events.status?.(this.status);
         }
         const pending = this.pending.get(r.request);
-        if (pending && (r.kind === protocol_1.KeyboardKind.status || r.kind === protocol_1.KeyboardKind.att)) {
+        if (pending && (r.kind === protocol_1.KeyboardKind.status || r.kind === protocol_1.KeyboardKind.att ||
+            (r.kind === protocol_1.KeyboardKind.bonds && pending.op === r.handle))) {
             this.pending.delete(r.request);
             clearTimeout(pending.timer);
             if (r.kind === protocol_1.KeyboardKind.status && r.code) {
-                pending.reject(new KeyboardClientError(`Keyboard command ${opName(pending.op)}: firmware ${(0, protocol_1.keyboardErrorName)(r.code)}`, r.code));
+                // Before revision 46 code 5 also covered a full pairing table.
+                const message = r.code === protocol_1.KeyboardError.noSpace
+                    ? (this.status.supportsBonds ? "No free Bluetooth connection." : "No room. Update G2 firmware to 46.")
+                    : `Keyboard command ${opName(pending.op)}: firmware ${(0, protocol_1.keyboardErrorName)(r.code)}`;
+                pending.reject(new KeyboardClientError(message, r.code));
             }
             else {
                 pending.resolve(r);
@@ -69958,7 +70281,7 @@ class KeyboardClient {
         this.release();
         this.events.gap?.();
         for (const [id, p] of this.pending) {
-            if (p.op < protocol_1.KeyboardOp.find)
+            if (p.op < protocol_1.KeyboardOp.find || p.op > protocol_1.KeyboardOp.watch)
                 continue;
             clearTimeout(p.timer);
             this.pending.delete(id);
@@ -70026,7 +70349,7 @@ class KeyboardClient {
         });
     }
     // ---------- Commands ----------
-    /** Send one control and await the STATUS or ATT record that answers it. */
+    /** Send one control and await the STATUS, ATT or BONDS record that answers it. */
     command(op, body = []) {
         if (this.closed)
             return Promise.reject(new KeyboardClientError("Keyboard client closed"));
@@ -70065,6 +70388,34 @@ class KeyboardClient {
     async query() {
         await this.command(protocol_1.KeyboardOp.query);
         return this.status;
+    }
+    /** QUERY learns the epoch and avoids sending an unknown op to pre-46 firmware. */
+    async listBonds() {
+        if (!(await this.query()).supportsBonds)
+            return null;
+        return this.bondCommand(protocol_1.KeyboardOp.listBonds, []);
+    }
+    async forget(bond) {
+        const address = (0, protocol_1.parseKeyboardAddress)(bond.address);
+        if (!address || !Number.isInteger(bond.addressType) || !protocol_1.KEYBOARD_ADDRESS_TYPES[bond.addressType]) {
+            throw new KeyboardClientError("Invalid keyboard address");
+        }
+        const updated = await this.bondCommand(protocol_1.KeyboardOp.forget, [bond.addressType, ...address]);
+        if (updated.bonds.some((b) => (0, protocol_1.sameKeyboardAddress)(b, bond))) {
+            throw new KeyboardClientError("The glasses still have this pairing");
+        }
+        return updated;
+    }
+    async bondCommand(op, body) {
+        if (!this.status.supportsBonds)
+            throw new KeyboardClientError("Update the G2 firmware to revision 46 to manage pairings");
+        const epoch = this.epoch;
+        const r = await this.command(op, body);
+        const list = r.kind === protocol_1.KeyboardKind.bonds && r.handle === op && r.epoch === epoch && !r.code
+            ? (0, protocol_1.parseKeyboardBonds)(r.data) : null;
+        if (!list)
+            throw new KeyboardClientError("Invalid pairing list from the glasses");
+        return list;
     }
     /**
      * Active scan for about five seconds; adverts arrive through events.advert.
@@ -71247,7 +71598,7 @@ exports.PointerInput = PointerInput;
  * in the tests.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.parseKeyboardAddress = exports.formatKeyboardAddress = exports.mergeKeyboardAdverts = exports.parseKeyboardAdvert = exports.KEYBOARD_ADDRESS_TYPES = exports.KeyboardRecords = exports.keyboardControl = exports.le16 = exports.u32 = exports.u16 = exports.KeyboardAtt = exports.KeyboardDm = exports.keyboardErrorName = exports.KeyboardError = exports.KeyboardKind = exports.KeyboardOp = exports.KEYBOARD_CONTROL_BODY_MAX = exports.KEYBOARD_BODY_MAX = exports.KEYBOARD_RECORD_CHUNK = exports.KEYBOARD_RECORD_HEADER = exports.KEYBOARD_PROTOCOL_VERSION = void 0;
+exports.parseKeyboardAddress = exports.formatKeyboardAddress = exports.mergeKeyboardAdverts = exports.parseKeyboardAdvert = exports.parseKeyboardBonds = exports.sameKeyboardAddress = exports.KEYBOARD_ADDRESS_TYPES = exports.KeyboardRecords = exports.keyboardControl = exports.le16 = exports.u32 = exports.u16 = exports.KeyboardAtt = exports.KeyboardDm = exports.keyboardErrorName = exports.KeyboardError = exports.KeyboardKind = exports.KeyboardOp = exports.KEYBOARD_BOND_LIMIT = exports.KEYBOARD_CAP_BONDS = exports.KEYBOARD_CONTROL_BODY_MAX = exports.KEYBOARD_BODY_MAX = exports.KEYBOARD_RECORD_CHUNK = exports.KEYBOARD_RECORD_HEADER = exports.KEYBOARD_PROTOCOL_VERSION = void 0;
 exports.KEYBOARD_PROTOCOL_VERSION = 1;
 /** Fixed part of a field-131 record, before its fragment. */
 exports.KEYBOARD_RECORD_HEADER = 24;
@@ -71257,6 +71608,11 @@ exports.KEYBOARD_RECORD_CHUNK = 96;
 exports.KEYBOARD_BODY_MAX = 512;
 /** Largest control body after the 8-byte prefix. */
 exports.KEYBOARD_CONTROL_BODY_MAX = 72;
+/** Faceclaw/46, patches/keyboard_core.h. Older STATUS records have a zero handle. */
+exports.KEYBOARD_CAP_BONDS = 1;
+exports.KEYBOARD_BOND_LIMIT = 5;
+const DB_LIMIT = 10;
+const BOND_SIZE = 8;
 exports.KeyboardOp = {
     query: 0,
     enable: 1,
@@ -71271,6 +71627,8 @@ exports.KeyboardOp = {
     read: 10,
     write: 11,
     watch: 12,
+    listBonds: 13,
+    forget: 14,
 };
 exports.KeyboardKind = {
     status: 1,
@@ -71278,6 +71636,7 @@ exports.KeyboardKind = {
     input: 3,
     dm: 4,
     advert: 5,
+    bonds: 6,
 };
 /** Control error codes, carried in a STATUS record's `code`. */
 exports.KeyboardError = {
@@ -71291,6 +71650,9 @@ exports.KeyboardError = {
     notEncrypted: 7,
     timeout: 8,
     noMemory: 9,
+    bondsFull: 10,
+    unknownBond: 11,
+    storeFailed: 12,
 };
 function keyboardErrorName(code) {
     switch (code) {
@@ -71304,6 +71666,9 @@ function keyboardErrorName(code) {
         case exports.KeyboardError.notEncrypted: return "not encrypted";
         case exports.KeyboardError.timeout: return "timeout";
         case exports.KeyboardError.noMemory: return "allocation failure";
+        case exports.KeyboardError.bondsFull: return "pairing table full";
+        case exports.KeyboardError.unknownBond: return "pairing unavailable";
+        case exports.KeyboardError.storeFailed: return "could not erase pairing";
         default: return `error ${code}`;
     }
 }
@@ -71332,7 +71697,7 @@ const le16 = (v) => [v & 255, (v >>> 8) & 255];
 exports.le16 = le16;
 /** A field-130 control record. The session wraps it in the settings package. */
 function keyboardControl(op, request, epoch, body = []) {
-    if (!Number.isInteger(op) || op < 0 || op > exports.KeyboardOp.watch || body.length > exports.KEYBOARD_CONTROL_BODY_MAX) {
+    if (!Number.isInteger(op) || op < 0 || op > exports.KeyboardOp.forget || body.length > exports.KEYBOARD_CONTROL_BODY_MAX) {
         throw new Error("Keyboard control bounds");
     }
     return Uint8Array.from([75, 66, exports.KEYBOARD_PROTOCOL_VERSION, op, ...(0, exports.le16)(request), ...(0, exports.le16)(epoch), ...body]);
@@ -71381,7 +71746,7 @@ class KeyboardRecords {
         const total = (0, exports.u16)(p, 16);
         const offset = (0, exports.u16)(p, 18);
         const n = p.length - exports.KEYBOARD_RECORD_HEADER;
-        if (r.kind < exports.KeyboardKind.status || r.kind > exports.KeyboardKind.advert || total > exports.KEYBOARD_BODY_MAX ||
+        if (r.kind < exports.KeyboardKind.status || r.kind > exports.KeyboardKind.bonds || total > exports.KEYBOARD_BODY_MAX ||
             offset + n > total || (total > 0 && n === 0)) {
             return invalid();
         }
@@ -71419,6 +71784,31 @@ class KeyboardRecords {
 exports.KeyboardRecords = KeyboardRecords;
 /** BLE address types as the controller reports them. */
 exports.KEYBOARD_ADDRESS_TYPES = ["public", "random", "public-identity", "random-identity"];
+/** The controller may report a resolved identity (2/3) for a stored public/random address (0/1). */
+function sameKeyboardAddress(a, b) {
+    return (a.addressType & 1) === (b.addressType & 1) && a.address.toLowerCase() === b.address.toLowerCase();
+}
+exports.sameKeyboardAddress = sameKeyboardAddress;
+/** Counts include protected slots. Only eligible identities follow, never keys or DB indices. */
+function parseKeyboardBonds(body) {
+    if (body.length < 2 || (body.length - 2) % BOND_SIZE !== 0)
+        return null;
+    const central = body[0], peripheral = body[1];
+    if (central + peripheral > DB_LIMIT || (body.length - 2) / BOND_SIZE > central)
+        return null;
+    const bonds = [];
+    for (let i = 2; i < body.length; i += BOND_SIZE) {
+        const addressType = body[i], active = body[i + 7];
+        if (addressType >= exports.KEYBOARD_ADDRESS_TYPES.length || active > 1)
+            return null;
+        const address = formatKeyboardAddress(body.subarray(i + 1, i + 7));
+        if (bonds.some((b) => (active && b.active) || sameKeyboardAddress(b, { address, addressType })))
+            return null;
+        bonds.push({ addressType, address, active: !!active });
+    }
+    return { central, peripheral, bonds };
+}
+exports.parseKeyboardBonds = parseKeyboardBonds;
 /** ADVERT body: addrType, addr[6] (LSB first), RSSI, event type, AD length, AD structures. */
 function parseKeyboardAdvert(body) {
     if (body.length < 10 || body[0] > 3)
@@ -81327,10 +81717,17 @@ class G2MirrorClient {
         this.sessions = [];
         this.attachedCommand = "";
         this.serverName = "";
+        this.tokenReadonly = false;
+        this.sessionReadonly = false;
         // Scrollback archive extent: `historyNext` is the splice point (index of the
         // next line to be archived), `historyOldest` the oldest retained index.
         this.historyNext = 0;
         this.historyOldest = 0;
+        this.hasHistory = false;
+        // Replies are ordered but untagged. A resize can replace the snapshot
+        // while a previous page is still on the wire.
+        this.historyPending = 0;
+        this.staleHistoryReplies = 0;
         this.listRefreshTimer = null;
         this.stopped = false;
         this.stateListeners = new Set();
@@ -81353,6 +81750,7 @@ class G2MirrorClient {
             status: this.status,
             sessions: this.sessions.slice(),
             attachedCommand: this.attachedCommand,
+            readonly: this.tokenReadonly || this.sessionReadonly,
             serverName: this.serverName,
         };
     }
@@ -81530,6 +81928,7 @@ class G2MirrorClient {
     requestHistory(before, limit = 200) {
         if (this.phase !== "attached")
             return;
+        this.historyPending++;
         this.send({ type: "history", before, limit });
     }
     /**
@@ -81577,6 +81976,7 @@ class G2MirrorClient {
             return;
         switch (message.type) {
             case "init":
+                this.tokenReadonly = message.readonly === true;
                 if (typeof message.server_name === "string" && message.server_name) {
                     this.serverName = message.server_name;
                 }
@@ -81665,11 +82065,13 @@ class G2MirrorClient {
                 // Session accepted us (relayed from the wrapper).
                 this.clearListRefreshTimer();
                 this.attachedCommand = String(message.command ?? "");
+                this.sessionReadonly = message.readonly === true;
                 const history = message.history;
-                if (history && typeof history.next === "number") {
-                    this.historyNext = Number(history.next) || 0;
-                    this.historyOldest = Number(history.oldest) || 0;
-                }
+                this.hasHistory = typeof history?.next === "number";
+                this.historyNext = Number(history?.next) || 0;
+                this.historyOldest = Number(history?.oldest) || 0;
+                this.historyPending = 0;
+                this.staleHistoryReplies = 0;
                 this.setState("attached", `Attached: ${this.attachedCommand || "session"}`);
                 for (const listener of Array.from(this.sessionAttachedListeners)) {
                     listener(this.attachedCommand);
@@ -81678,14 +82080,19 @@ class G2MirrorClient {
             }
             case "snapshot": {
                 const data = decodeBase64(String(message.data ?? ""));
+                this.staleHistoryReplies = this.historyPending;
                 if (typeof message.history_next === "number") {
+                    this.hasHistory = true;
                     this.historyNext = Number(message.history_next) || 0;
                 }
+                const grid = typeof message.width === "number" && typeof message.height === "number"
+                    ? { cols: message.width, rows: message.height }
+                    : undefined;
                 for (const listener of Array.from(this.terminalDataListeners)) {
-                    listener(data, "snapshot");
+                    listener(data, "snapshot", grid);
                 }
                 for (const listener of Array.from(this.snapshotListeners)) {
-                    listener(this.historyNext, this.historyOldest);
+                    listener(this.historyNext, this.historyOldest, this.hasHistory ? "archive" : "local");
                 }
                 return;
             }
@@ -81697,6 +82104,12 @@ class G2MirrorClient {
                 return;
             }
             case "history_lines": {
+                if (this.historyPending > 0)
+                    this.historyPending--;
+                if (this.staleHistoryReplies > 0) {
+                    this.staleHistoryReplies--;
+                    return;
+                }
                 const start = Number(message.start) || 0;
                 const oldest = Number(message.oldest) || 0;
                 const next = Number(message.next) || 0;
@@ -93767,9 +94180,21 @@ class IconGrid {
             // A bounce carries the highlight with its row.
             if (scroll?.peak !== undefined)
                 y = y.add(draw_expression_1.DrawExpression.i32(scroll.to)).sub(offset);
-            calls.push({ op: display_list_1.DrawOp.ROUNDED_RECT, x: (0, menu_scroll_list_1.slidingCoordinate)(highlight.x - box.x, slide?.dx ?? 0, slide, timeline.startedAt), y,
-                width: highlight.width, height: highlight.height, radius: highlight.radius,
-                background: focused ? highlightLevel(menu_core_1.MENU_HIGHLIGHT_FILL) : 0, border: highlightLevel(menu_core_1.MENU_HIGHLIGHT_STROKE), clip });
+            const x = (0, menu_scroll_list_1.slidingCoordinate)(highlight.x - box.x, slide?.dx ?? 0, slide, timeline.startedAt);
+            const rect = { op: display_list_1.DrawOp.ROUNDED_RECT, y, height: highlight.height, radius: highlight.radius,
+                background: focused ? highlightLevel(menu_core_1.MENU_HIGHLIGHT_FILL) : 0, border: highlightLevel(menu_core_1.MENU_HIGHLIGHT_STROKE) };
+            if (slide?.dw) {
+                // Rounded rects have fixed widths. Slide two full bands by their
+                // outer edges and clip them where they meet, preserving both ends'
+                // rounded corners even when the selected cell is off centre.
+                const right = (0, menu_scroll_list_1.slidingCoordinate)(highlight.x - box.x + highlight.width, slide.dx + slide.dw, slide, timeline.startedAt);
+                const middle = x.add(right).div(draw_expression_1.DrawExpression.i32(2));
+                const width = draw_expression_1.DrawExpression.i32(box.width);
+                calls.push({ ...rect, x, width: box.width, clip: { animated: true, x: 0, y: 0, width: middle, height: box.height } }, { ...rect, x: right.sub(width), width: box.width, clip: { animated: true, x: middle, y: 0, width: width.sub(middle), height: box.height } });
+            }
+            else {
+                calls.push({ ...rect, x, width: highlight.width, clip });
+            }
         }
         // Without a scroll the rows stay put; a literal keeps every compiled call small.
         const rowsY = scroll ? draw_expression_1.DrawExpression.i32(lead + firstRow * rowH).sub(offset) : lead + firstRow * rowH - scrollOffset;
@@ -93837,7 +94262,7 @@ class IconGrid {
                 if (!row)
                     return;
                 if (row.kind === "cells" && this.mode === "row") {
-                    this.mode = "item";
+                    this.changeMode("item", from);
                     this.selectedCol = Math.min(Math.floor(this.columns / 2), row.items.length - 1);
                     return;
                 }
@@ -93845,7 +94270,7 @@ class IconGrid {
                 return;
             case "double-click":
                 if (this.mode === "item") {
-                    this.mode = "row";
+                    this.changeMode("row", from);
                 }
                 else {
                     this.settleAfter(this.options.onBack(ctx) === true, false);
@@ -93854,6 +94279,12 @@ class IconGrid {
             default:
                 return;
         }
+    }
+    /** Only an explicit ring mode change animates, not a focus change or a host reset. */
+    changeMode(mode, from) {
+        this.mode = mode;
+        if (this.options.animateModeChange && from !== null)
+            this.highlightMotion.navigate(from, false, { resize: true });
     }
     async handleWatchInput(event, ctx) {
         const rows = this.buildRows();
@@ -94246,11 +94677,13 @@ function keybindingsMenuItem() {
 exports.keybindingsMenuItem = keybindingsMenuItem;
 
 } },
-"app/ui/keyboard-settings.ts": { imports: {"../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../g2/keyboard/service":"app/g2/keyboard/service.ts","./dashboard-settings":"app/ui/dashboard-settings.ts","./menu":"app/ui/menu.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/keyboard-settings.ts": { imports: {"../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../g2/keyboard/bridge":"app/g2/keyboard/bridge.ts","../g2/keyboard/protocol":"app/g2/keyboard/protocol.ts","../g2/keyboard/service":"app/g2/keyboard/service.ts","./dashboard-settings":"app/ui/dashboard-settings.ts","./menu":"app/ui/menu.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.keyboardSettingsMenuItem = exports.keyboardStatusText = void 0;
 const ui_fonts_1 = require("../graphics/ui-fonts");
+const bridge_1 = require("../g2/keyboard/bridge");
+const protocol_1 = require("../g2/keyboard/protocol");
 const service_1 = require("../g2/keyboard/service");
 const dashboard_settings_1 = require("./dashboard-settings");
 const menu_1 = require("./menu");
@@ -94321,6 +94754,98 @@ function keyboardStatusBrief(snapshot) {
     }
 }
 const info = (label) => ({ label, disabled: true, onSelect: () => { } });
+/** The glasses can still have old bonds after an address change or a phone-side reset. */
+class KeyboardPairingsLayer extends menu_1.MenuLayer {
+    constructor(ctx) {
+        super("Manage pairings", [info("Reading pairings...")], {
+            x: "center", y: 8, width: Math.min(320, ctx.stack.getBaseSize().width - 40), depth: 4,
+        });
+        this.unsubscribe = null;
+    }
+    open(ctx, forgetSaved = false) {
+        ctx.stack.push(this);
+        // Never carry a selection or its confirmation across glasses sessions.
+        this.unsubscribe = service_1.keyboardService.subscribe(() => {
+            if (service_1.keyboardService.snapshot().state === "unavailable")
+                ctx.stack.popThrough(this);
+        });
+        void this.load(ctx, forgetSaved);
+    }
+    onRemoved() {
+        this.unsubscribe?.();
+        this.unsubscribe = null;
+    }
+    async load(ctx, forgetSaved, target) {
+        const bridge = service_1.keyboardService.bridge;
+        this.setItems([info(target ? "Forgetting pairing..." : "Reading pairings...")]);
+        try {
+            const list = await (target ? bridge.forget(target) : bridge.listBonds());
+            if (!this.unsubscribe)
+                return;
+            this.show(ctx, list, forgetSaved);
+        }
+        catch (e) {
+            if (!this.unsubscribe)
+                return;
+            this.setItems([{ label: "Refresh pairings", onSelect: (inner) => { void this.load(inner, false); } }]);
+            if (ctx.stack.topMatches((layer) => layer === this)) {
+                ctx.stack.push(new menu_1.TextPageLayer("Manage pairings", e instanceof Error ? e.message : String(e)));
+            }
+        }
+        ctx.actions.requestRender();
+    }
+    show(ctx, list, forgetSaved) {
+        const { saved, state } = service_1.keyboardService.snapshot();
+        const remembered = list && (0, bridge_1.rememberedBond)(list, saved, state === "connected");
+        const rows = [];
+        if (list) {
+            rows.push(info(`${list.central} of ${protocol_1.KEYBOARD_BOND_LIMIT} slots used (incl. ring)`));
+            if (!list.bonds.length)
+                rows.push(info("No keyboard pairings."));
+            for (const bond of list.bonds) {
+                rows.push({
+                    label: `${bond === remembered ? "* " : ""}${bond.address} ${protocol_1.KEYBOARD_ADDRESS_TYPES[bond.addressType]}`,
+                    onSelect: (inner) => this.confirm(inner, bond, bond === remembered ? saved?.name : undefined),
+                });
+            }
+            if (remembered)
+                rows.push(info(`* ${saved?.name || "Remembered keyboard"}`));
+        }
+        else {
+            rows.push(info("Update G2 firmware to 46"), info("to remove pairings."));
+        }
+        if (saved && !remembered) {
+            rows.push({ label: "Forget on phone only", onSelect: (inner) => confirmLocalForget(inner, this) });
+        }
+        this.setItems(rows, Math.max(0, rows.findIndex((row) => !row.disabled)));
+        if (forgetSaved && remembered && ctx.stack.topMatches((layer) => layer === this)) {
+            this.confirm(ctx, remembered, saved?.name);
+        }
+    }
+    confirm(ctx, bond, name) {
+        (0, menu_1.openModalMenu)(ctx, "Forget pairing?", [
+            ...(name ? [info(name)] : []),
+            info(`${bond.address} ${protocol_1.KEYBOARD_ADDRESS_TYPES[bond.addressType]}`),
+            { label: "Cancel", onSelect: (inner) => inner.stack.pop() },
+            { label: "Forget on glasses", onSelect: (inner) => {
+                    inner.stack.pop();
+                    void this.load(inner, false, bond);
+                } },
+        ], name ? 2 : 1);
+    }
+}
+function confirmLocalForget(ctx, parent) {
+    (0, menu_1.openModalMenu)(ctx, "Forget on phone only?", [
+        info("Glasses pairings stay saved."),
+        { label: "Cancel", onSelect: (inner) => inner.stack.pop() },
+        { label: "Forget on phone only", onSelect: (inner) => {
+                inner.stack.pop();
+                if (parent)
+                    inner.stack.popIfTop((layer) => layer === parent);
+                void service_1.keyboardService.bridge.forgetLocal();
+            } },
+    ], 1);
+}
 class KeyboardSettingsLayer extends menu_1.MenuLayer {
     constructor(viewport) {
         super("Bluetooth keyboard", [], {
@@ -94357,6 +94882,10 @@ class KeyboardSettingsLayer extends menu_1.MenuLayer {
         const bridge = service_1.keyboardService.bridge;
         const rows = [info(keyboardStatusText(snapshot))];
         let shape = snapshot.state;
+        const forgetRow = {
+            label: "Forget this keyboard", disabled: snapshot.busy,
+            onSelect: (ctx) => new KeyboardPairingsLayer(ctx).open(ctx, true),
+        };
         const scanRow = (label) => ({
             label,
             disabled: snapshot.busy,
@@ -94368,7 +94897,7 @@ class KeyboardSettingsLayer extends menu_1.MenuLayer {
         if (snapshot.state === "unavailable") {
             rows.push(info("Connect G2 glasses to pair one."));
             if (snapshot.saved)
-                rows.push({ label: `Forget ${snapshot.saved.name || "keyboard"}`, onSelect: () => this.run(() => bridge.forget()) });
+                rows.push({ label: "Forget on phone only", onSelect: (ctx) => confirmLocalForget(ctx) });
         }
         else if (snapshot.pairing) {
             const pairing = snapshot.pairing;
@@ -94428,18 +94957,28 @@ class KeyboardSettingsLayer extends menu_1.MenuLayer {
             }
         }
         else if (snapshot.state === "connected") {
-            rows.push({ label: "Disconnect", onSelect: () => this.run(() => bridge.disconnect()) }, { label: "Forget this keyboard", onSelect: () => this.run(() => bridge.forget()) }, scanRow("Pair a different keyboard"));
+            rows.push({ label: "Disconnect", onSelect: () => this.run(() => bridge.disconnect()) }, forgetRow, scanRow("Pair a different keyboard"));
         }
         else if (snapshot.saved) {
             shape = snapshot.waiting ? "waiting" : "saved";
             rows.push({ label: "Reconnect now", disabled: snapshot.busy, onSelect: () => this.run(() => bridge.reconnect()) });
             if (snapshot.waiting)
                 rows.push({ label: "Stop reconnecting", onSelect: () => this.run(() => bridge.disconnect()) });
-            rows.push({ label: "Forget this keyboard", onSelect: () => this.run(() => bridge.forget()) }, scanRow("Pair a different keyboard"));
+            rows.push(forgetRow, scanRow("Pair a different keyboard"));
         }
         else {
             shape = "empty";
             rows.push(info("Put the keyboard in pairing mode,"), info("then scan."), scanRow("Scan for keyboards"));
+        }
+        if (snapshot.state === "idle" || snapshot.state === "connected" || snapshot.state === "error") {
+            const manage = {
+                label: "Manage pairings", disabled: snapshot.busy,
+                onSelect: (ctx) => new KeyboardPairingsLayer(ctx).open(ctx),
+            };
+            if (snapshot.state === "error")
+                rows.splice(1, 0, manage);
+            else
+                rows.push(manage);
         }
         const firstAction = rows.findIndex((row) => row.disabled !== true);
         if (shape !== this.shape) {
@@ -95392,29 +95931,38 @@ Object.defineProperty(exports, "nextAnimationToken", { enumerable: true, get: fu
 exports.MENU_HIGHLIGHT_DURATION_MS = 120;
 /** Eligibility is decided by menu navigation, before the display-list bridge. */
 class MenuHighlightMotion {
-    constructor() {
-        this.fromIndex = null;
-    }
-    navigate(from, wrapped) {
-        this.fromIndex = wrapped ? null : from;
+    /** Only a deliberate resize (row band to cell or back) can animate a change in width. */
+    navigate(from, wrapped, { resize = false } = {}) {
+        this.navigation = wrapped ? undefined : { from, resize };
     }
     /** `scrolling`: the scroll change since the last paint is itself animated, so the highlight may slide across it. */
     paint(index, scroll, x, y, width, height, now, scrolling = false) {
         const previous = this.previous;
         if (!previous || previous.index !== index || previous.scroll !== scroll ||
             previous.x !== x || previous.y !== y || previous.width !== width || previous.height !== height) {
-            let fromX = previous?.x ?? x, fromY = previous?.y ?? y;
+            let fromX = previous?.x ?? x, fromY = previous?.y ?? y, fromWidth = previous?.width ?? width;
             if (previous && this.animation) {
                 const t = Math.max(0, Math.min(1, (now - this.animation.startedAt) / this.animation.durationMs));
                 const remaining = 1 - t * t * (3 - 2 * t);
-                fromX += this.animation.dx * remaining;
+                if (this.animation.dw) {
+                    // The grid interpolates the edges separately, truncating each to
+                    // a pixel. Resume both edges where the interrupted resize left them.
+                    const left = Math.floor(this.animation.dx * remaining);
+                    const right = Math.floor((this.animation.dx + this.animation.dw) * remaining);
+                    fromX += left;
+                    fromWidth += right - left;
+                }
+                else {
+                    fromX += this.animation.dx * remaining;
+                }
                 fromY += this.animation.dy * remaining;
             }
             const durationMs = (0, menu_animation_pref_1.menuAnimationDurationMs)(exports.MENU_HIGHLIGHT_DURATION_MS);
-            const eligible = durationMs > 0 && previous && previous.index !== index && this.fromIndex === previous.index &&
-                (previous.scroll === scroll || scrolling) && previous.width === width && previous.height === height;
-            this.animation = eligible ? { dx: Math.round(fromX - x), dy: Math.round(fromY - y), startedAt: now, token: (0, menu_animation_pref_1.nextAnimationToken)(), durationMs } : undefined;
-            this.fromIndex = null;
+            const eligible = durationMs > 0 && previous && previous.index !== index && this.navigation?.from === previous.index &&
+                (previous.scroll === scroll || scrolling) && (previous.width === width || this.navigation.resize) && previous.height === height;
+            this.animation = eligible ? { dx: Math.round(fromX - x), dy: Math.round(fromY - y), dw: fromWidth - width,
+                startedAt: now, token: (0, menu_animation_pref_1.nextAnimationToken)(), durationMs } : undefined;
+            this.navigation = undefined;
             this.previous = { index, scroll, x, y, width, height };
         }
         return this.animation && now - this.animation.startedAt < this.animation.durationMs ? this.animation : undefined;
@@ -95604,8 +96152,11 @@ function maxCachedImageHeight(width) {
     return Math.floor(MAX_CACHED_IMAGE_PIXEL_BYTES / Math.ceil(width / 2));
 }
 exports.maxCachedImageHeight = maxCachedImageHeight;
-function footerText(footer) {
-    return typeof footer === "function" ? footer() : footer;
+function footerText(footer, font, width) {
+    return typeof footer === "function" ? footer(font, width) : footer;
+}
+function menuFooterHeight(font, footer) {
+    return footer ? MENU_FOOTER_GAP + (0, metrics_1.lineStep)(font) : 0;
 }
 /**
  * Draw a selection highlight for a list row. A focused list fills the row and
@@ -95801,22 +96352,22 @@ class MenuLayer {
         width: DEFAULT_MENU_WIDTH,
     }, paintOverBase = false, 
     /**
-     * Where scrolling past the first or last row leads, for a menu that is
-     * one of several lists (a column of the context menu). Default: the
-     * selection wraps to the other end.
+     * A column in a shared box fits labels to its width and hands scrolling
+     * past either end to the host. A standalone menu wraps instead.
      */
-    exits) {
+    column) {
         this.title = title;
         this.items = items;
         this.layout = layout;
         this.paintOverBase = paintOverBase;
+        this.column = column;
         /** The context of the paint in progress, handed to item render callbacks. */
         this.paintCtx = null;
         this.menu = new menu_core_1.Menu({
             items,
-            wrap: !exits,
-            onExitTop: exits?.top,
-            onExitBottom: exits?.bottom,
+            wrap: !column,
+            onExitTop: column?.top,
+            onExitBottom: column?.bottom,
             rowGap: 1,
             getHeight: () => (0, metrics_1.listRowHeight)((0, ui_fonts_1.getDefaultSmallFont)()),
             isSelectable: (item) => !item.heading,
@@ -95839,7 +96390,8 @@ class MenuLayer {
                     });
                 }
                 else {
-                    image.drawText(font, x + MENU_ROW_TEXT_INSET, y + metrics_1.LIST_ROW_TEXT_INSET, item.label, menuRowTextValue(selected, disabled));
+                    const label = column ? (0, textwrap_1.truncateText)(font, item.label, width - 2 * MENU_ROW_TEXT_INSET) : item.label;
+                    image.drawText(font, x + MENU_ROW_TEXT_INSET, y + metrics_1.LIST_ROW_TEXT_INSET, label, menuRowTextValue(selected, disabled));
                 }
             },
         });
@@ -95848,7 +96400,7 @@ class MenuLayer {
     get heading() {
         return this.title;
     }
-    /** Start a newly opened picker on its current value. */
+    /** Select the nearest available row, or clear the selection with null. */
     selectItem(index) {
         this.menu.select(index);
         return this;
@@ -95881,7 +96433,6 @@ class MenuLayer {
         if ("page" in this.layout)
             return this.paintPage(ctx, this.layout);
         const layout = this.layout;
-        const font = (0, ui_fonts_1.getDefaultSmallFont)();
         const base = ctx.stack.getBaseSize();
         const image = layout.opaque ? new image_1.GrayImage(base.width, base.height, 0) : paintBelow();
         const { width } = layout;
@@ -95891,8 +96442,7 @@ class MenuLayer {
         // Cap to the surface being painted on: a window's stack image may be much
         // shorter than the full screen (min-height windows).
         const maxHeight = Math.min(layout.maxHeight ?? image.height - y - DEFAULT_MENU_Y, image.height - y, (layout.squareCorners || this.depth !== 0) ? maxCachedImageHeight(width) : Infinity);
-        const footerHeight = layout.footer ? MENU_FOOTER_GAP + (0, metrics_1.lineStep)(font) : 0;
-        const height = (0, numeric_util_1.clamp)(this.naturalHeight() + footerHeight, Math.min(minHeight, maxHeight), maxHeight);
+        const height = (0, numeric_util_1.clamp)(this.naturalHeight(), Math.min(minHeight, maxHeight), maxHeight);
         // Fill 1, not 0: identical after 4bpp quantization, but 0 is the
         // transparent color key when a menu paints on the shell surface.
         // Halo's floating menus are a black card with a faint outline.
@@ -95908,49 +96458,63 @@ class MenuLayer {
             else
                 image.drawRoundedRect(x, y, width, height, halo ? halo_1.HALO_FAINT : exports.MENU_BORDER_VALUE, radius);
         }
-        if (layout.footer) {
-            const footerFont = halo ? (0, halo_1.haloFont)("caption") : font;
-            image.drawText(footerFont, x + (halo ? halo_1.HALO_ROW_INSET + MENU_ROW_INSET : 22), y + height - MENU_BODY_PADDING - footerFont.lineHeight, footerText(layout.footer), halo ? halo_1.HALO_DIM : 110);
-        }
-        this.paintColumn(ctx, image, { x, y, width, height: height - footerHeight }, ctx.stack.isFocused());
+        this.paintColumn(ctx, image, { x, y, width, height }, ctx.stack.isFocused());
         return image;
     }
     /**
      * The height this menu takes as a column with every row showing: its
-     * title, the rows, and the padding above and below them.
+     * title, rows, optional footer and padding.
      */
     naturalHeight() {
         const font = (0, ui_fonts_1.getDefaultSmallFont)();
-        return this.columnChromeTop(font) + this.items.length * (0, metrics_1.listRowHeight)(font) + MENU_BODY_PADDING;
+        return this.columnChromeTop(font) + this.items.length * (0, metrics_1.listRowHeight)(font) + MENU_BODY_PADDING
+            + menuFooterHeight(font, this.layout.footer);
     }
     /** From a column's top edge down to its first row: the title's band, then padding. */
     columnChromeTop(font) {
         return (this.title ? (0, metrics_1.menuTitleHeight)(font) : 0) + MENU_BODY_PADDING;
     }
     /**
-     * Draw the title, the rows and their scrollbar as a column `box`, in a
+     * Draw the title, rows, scrollbar and footer as a column `box`, in a
      * menu box the caller has filled and outlined: this menu's own floating
      * box, or one that holds several menus side by side (the context menu).
      * `focused` says whether this column takes input, which decides how its
      * selection is drawn (see drawSelectionHighlight).
      */
-    paintColumn(ctx, image, box, focused) {
+    paintColumn(ctx, image, box, focused, rowBrightness = 1) {
         const font = (0, ui_fonts_1.getDefaultSmallFont)();
         const rowHeight = (0, metrics_1.listRowHeight)(font);
         const chromeTop = this.columnChromeTop(font);
-        const visibleRowCount = Math.max(1, ((box.height - chromeTop - MENU_BODY_PADDING) / rowHeight) | 0);
+        const { footer } = this.layout;
+        const bodyHeight = box.height - chromeTop - MENU_BODY_PADDING - menuFooterHeight(font, footer);
+        const visibleRowCount = Math.max(1, Math.floor(bodyHeight / rowHeight));
+        const bodyX = box.x + MENU_ROW_INSET;
+        const bodyY = box.y + chromeTop;
+        const listWidth = Math.max(1, box.width - 2 * MENU_ROW_INSET);
+        const listHeight = visibleRowCount * rowHeight;
+        const halo = (0, halo_1.haloStyle)();
         if (this.title) {
             // Halo: a column's title is a small dim label over its rows' text.
-            if ((0, halo_1.haloStyle)())
-                image.drawText((0, halo_1.haloFont)("caption"), box.x + MENU_ROW_INSET + halo_1.HALO_ROW_INSET, box.y + 8, this.title, halo_1.HALO_DIM);
-            else
-                image.drawText(font, box.x + 12, box.y + 8, this.title, 220);
+            const titleFont = halo ? (0, halo_1.haloFont)("caption") : font;
+            const titleInset = halo ? halo_1.HALO_ROW_INSET : 0;
+            const title = this.column ? (0, textwrap_1.truncateText)(titleFont, this.title, listWidth - titleInset) : this.title;
+            image.drawText(titleFont, bodyX + titleInset, box.y + MENU_BODY_PADDING, title, halo ? halo_1.HALO_DIM : 220);
         }
-        const bodyY = box.y + chromeTop;
-        const listHeight = visibleRowCount * rowHeight;
+        if (footer) {
+            const footerFont = halo ? (0, halo_1.haloFont)("caption") : font;
+            const footerInset = halo ? halo_1.HALO_ROW_INSET : MENU_ROW_TEXT_INSET;
+            const text = footerText(footer, footerFont, listWidth - footerInset);
+            image.drawText(footerFont, bodyX + footerInset, box.y + box.height - MENU_BODY_PADDING - footerFont.lineHeight, text, halo ? halo_1.HALO_DIM : 110);
+        }
         this.paintCtx = ctx;
         try {
-            this.menu.paint(image, { x: box.x + MENU_ROW_INSET, y: bodyY, width: box.width - 2 * MENU_ROW_INSET, height: listHeight }, focused);
+            // Dim custom row renderers (icons, toggles, etc.) along with plain labels.
+            const rows = rowBrightness < 1 ? new image_1.GrayImage(listWidth, listHeight) : null;
+            this.menu.paint(rows ?? image, {
+                x: rows ? 0 : bodyX, y: rows ? 0 : bodyY, width: listWidth, height: listHeight,
+            }, focused);
+            if (rows)
+                image.bitBlt(rows.dimmed(rowBrightness), bodyX, bodyY, { transparentZero: true });
         }
         finally {
             this.paintCtx = null;
@@ -95981,10 +96545,15 @@ class MenuLayer {
         let fixedBottom = height - padding.bottom;
         if (layout.footer) {
             const footerY = height - padding.bottom - font.lineHeight;
-            if ((0, halo_1.haloStyle)())
-                image.drawText((0, halo_1.haloFont)("caption"), x + halo_1.HALO_ROW_INSET, footerY + font.lineHeight - (0, halo_1.haloFont)("caption").lineHeight, footerText(layout.footer), halo_1.HALO_DIM);
-            else
-                image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, footerText(layout.footer), 110);
+            if ((0, halo_1.haloStyle)()) {
+                const caption = (0, halo_1.haloFont)("caption");
+                const text = footerText(layout.footer, caption, rowsWidth - halo_1.HALO_ROW_INSET);
+                image.drawText(caption, x + halo_1.HALO_ROW_INSET, footerY + font.lineHeight - caption.lineHeight, text, halo_1.HALO_DIM);
+            }
+            else {
+                const text = footerText(layout.footer, font, rowsWidth - MENU_ROW_TEXT_INSET);
+                image.drawText(font, x + MENU_ROW_TEXT_INSET, footerY, text, 110);
+            }
             bottom = fixedBottom = footerY - MENU_FOOTER_GAP;
         }
         if (bottom <= top)
@@ -96027,7 +96596,7 @@ function openModalMenu(ctx, title, items, initialSelectedIndex = 0, options = {}
         return;
     }
     const menuWidth = Math.min(320, width - 40);
-    const footerHeight = options.footer ? MENU_FOOTER_GAP + (0, metrics_1.lineStep)(font) : 0;
+    const footerHeight = menuFooterHeight(font, options.footer);
     const naturalHeight = (0, metrics_1.menuTitleHeight)(font) + 2 * MENU_BODY_PADDING + items.length * (0, metrics_1.listRowHeight)(font) + footerHeight;
     // 20px clear above and below, or 8 in a short window (the RayNeo iO's),
     // where those rows are worth more than the margin.
@@ -101337,6 +101906,11 @@ class Shell {
      */
     async routeLongPress(event, frameId) {
         if (this.activeVoiceLayer || !this.stack.isAtBase()) {
+            // Hold to continue only when the voice dialog itself has input focus.
+            if (this.stack.topMatches((top) => top === this.activeVoiceLayer)) {
+                this.shellPressHeld = true;
+                await this.stack.handleInput(event);
+            }
             return { shell: true, window: false };
         }
         const window = this.foregroundWindow();
@@ -102700,16 +103274,16 @@ const gestures_1 = require("../gestures");
 const input_dialog_1 = require("./input-dialog");
 // After native recognition finishes, a cloud final can still trail in.
 const FOLLOWUP_FINALIZE_TIMEOUT_MS = 1200;
-/** The capture hint while the press that opened the dialog is still held. */
+/** The capture hint while the press that started this utterance is still held. */
 const HELD_PRESS_HINT = "Release when done";
 /**
  * Push-to-talk voice dialog, drawn on top of whatever is already on screen.
  * The mic runs while the button is held (long-press); releasing it stops the
  * mic and shows a Send / Continue / Discard menu. Send delivers the transcript
- * to the foreground window (e.g. the terminal); Discard (or double-click)
- * closes. Continue records another utterance — extra content or a spoken edit
- * ("change X to Y", "insert ... after ...") — and merges it into the message
- * with an LLM, landing back on the same menu.
+ * to the foreground window (e.g. the terminal). Discard or double-click closes
+ * the dialog. Selecting Continue or holding anywhere in the menu records more
+ * content or a spoken edit ("change X to Y"). An LLM merges it into the
+ * message before the menu reappears.
  *
  * When opened from a menu instead of a held button (finishOnClick), there is
  * no release event to end the capture, so a single click stops the mic.
@@ -102737,6 +103311,8 @@ class VoiceInputLayer {
         // Snapshot of the message when Continue starts, so a failed or cancelled
         // continuation can fall back to it.
         this.baseText = "";
+        /** A hold in the menu ends on release regardless of how the dialog opened. */
+        this.continuationHeld = false;
         /** Whether the mic is running (capture bookkeeping, not UI state). */
         this.capturing = false;
         /** Continuation stopped; waiting for the trailing final transcript. */
@@ -102803,7 +103379,7 @@ class VoiceInputLayer {
     }
     /** A long-press was released: it ends the utterance unless this dialog is not listening for it. */
     pressReleased() {
-        if (this.releaseEndsCapture)
+        if (this.phase === "continuing" ? this.continuationHeld : this.releaseEndsCapture)
             this.endCapture();
     }
     /** Button released (or click when clickEndsCapture): stop the mic. */
@@ -102880,11 +103456,16 @@ class VoiceInputLayer {
             this.actions.requestRender();
         }
     }
+    get continuationStatus() {
+        if (!dashboard_settings_1.anthropicApiKeySetting.get().trim())
+            return "needs-key";
+        return this.stoppingCapture || this.pendingAutoSend ? "busy" : "ready";
+    }
     /** The menu rows: one per send target, then Continue, then Discard. */
     menuRows() {
         const text = this.displayText().trim();
         const hasText = text.length > 0 && !this.stoppingCapture;
-        const hasLlmKey = dashboard_settings_1.anthropicApiKeySetting.get().trim().length > 0;
+        const continuation = this.continuationStatus;
         const rows = [];
         for (const target of this.sendTargets) {
             rows.push({
@@ -102900,12 +103481,9 @@ class VoiceInputLayer {
             });
         }
         rows.push({
-            label: hasLlmKey ? "Continue" : "Continue (Needs LLM API key)",
-            dim: !hasLlmKey || this.stoppingCapture,
-            onSelect: () => {
-                if (hasLlmKey && !this.stoppingCapture)
-                    this.startContinuation();
-            },
+            label: continuation === "needs-key" ? "Continue (Needs LLM API key)" : "Continue (or hold)",
+            dim: continuation !== "ready",
+            onSelect: () => this.startContinuation(false),
         });
         rows.push({ label: "Discard", dim: false, onSelect: () => this.dismiss() });
         return rows;
@@ -102963,6 +103541,9 @@ class VoiceInputLayer {
             case "click":
                 this.menu.selectedItem?.onSelect();
                 return;
+            case "long-press":
+                this.startContinuation(true);
+                return;
             case "double-click":
                 this.dismiss();
                 return;
@@ -102970,8 +103551,11 @@ class VoiceInputLayer {
                 return;
         }
     }
-    /** Continue selected: keep the message aside and record a follow-up. */
-    startContinuation() {
+    /** Keep the message aside and record a follow-up. */
+    startContinuation(held) {
+        if (this.continuationStatus !== "ready")
+            return;
+        this.continuationHeld = held;
         this.acceptingTranscript = true;
         this.baseText = this.displayText().trim();
         this.finalizedText = "";
@@ -102982,7 +103566,7 @@ class VoiceInputLayer {
         void this.actions.startVoiceCapture();
         this.actions.requestRender();
     }
-    /** Follow-up tap: stop the mic, then refine once the transcript finalizes. */
+    /** Stop the mic, then refine once the follow-up transcript finalizes. */
     endContinuationCapture() {
         if (!this.capturing)
             return;
@@ -103115,6 +103699,10 @@ class VoiceInputLayer {
                     ? (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, "done"], [gestures_1.GESTURE_DOUBLE_CLICK, "close"]])
                     : (0, gestures_1.gestureHints)([[gestures_1.GESTURE_DOUBLE_CLICK, "close"]]);
             case "continuing":
+                if (!this.capturing)
+                    return `${gestures_1.GESTURE_DOUBLE_CLICK} cancel`;
+                if (this.continuationHeld)
+                    return HELD_PRESS_HINT;
                 return (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, "done"], [gestures_1.GESTURE_DOUBLE_CLICK, "cancel"]]);
             case "refining":
             default:
@@ -104144,6 +104732,11 @@ const WINDOW_MENU_MIN_HEIGHT = 150;
 const COLUMN_DIVIDER_VALUE = 40;
 /** How far the rule stops short of the box's top and bottom. */
 const COLUMN_DIVIDER_INSET = 8;
+/** Keep inactive rows readable without competing with the active column. */
+const INACTIVE_ROW_BRIGHTNESS = 0.5;
+const COLUMN_HINTS = (0, gestures_1.gestureHints)([[gestures_1.GESTURE_LONG_PRESS, "switch column"], [gestures_1.GESTURE_DOUBLE_CLICK, "close"]]);
+const SHORT_COLUMN_HINTS = (0, gestures_1.gestureHints)([[gestures_1.GESTURE_LONG_PRESS, "switch"], [gestures_1.GESTURE_DOUBLE_CLICK, "close"]]);
+const columnFooter = (font, width) => font.measureText(COLUMN_HINTS) <= width ? COLUMN_HINTS : SHORT_COLUMN_HINTS;
 /**
  * A menu floating over a window's content: centered, at the top of the band
  * (so it opens at the same place on screen whatever the window's height).
@@ -104222,11 +104815,10 @@ function haloContextMenuGeometry(viewport, columns, naturalHeight) {
     return { x, y: (0, numeric_util_1.clamp)((viewport.bandTop ?? 0) + viewport.padding.top, WINDOW_MENU_MARGIN, lowest), width, height, columnWidth };
 }
 /**
- * The context menu (see the top of this file). One column has input at a
- * time: it opens on the window's own. A long-press or another tap-then-hold
- * moves to the other column, as does scrolling off either end of one (the
- * two then read as one list, top to bottom and left to right) and, from the
- * watch, a swipe toward it. A double-tap closes the menu.
+ * Only the active column has a selection. Picking the first row, holding
+ * (long-press or tap-then-hold) or swiping across on the watch carries it to
+ * the same row in the other column. Scrolling reads the columns as one list,
+ * top to bottom and left to right. A double-tap closes the menu.
  */
 class ContextMenuLayer {
     /**
@@ -104240,32 +104832,48 @@ class ContextMenuLayer {
         this.acceptsDirectional = true;
         // Scrolling off the bottom of a column goes on at the top of the other,
         // and off the top at the other's bottom; a lone column wraps as any menu.
-        const exits = (other, column) => ({
-            top: () => { other().selectLast(); this.focus = column; },
-            bottom: () => { other().selectFirst(); this.focus = column; },
-        });
-        this.app = appItems.length ? new menu_1.MenuLayer(title, appItems, undefined, false, exits(() => this.system, "system")) : null;
-        const app = this.app;
-        this.system = new menu_1.MenuLayer(system_menu_1.SYSTEM_MENU_TITLE, entries.map((entry) => ({
+        const exits = appItems.length ? {
+            top: () => this.switchColumn("last"),
+            bottom: () => this.switchColumn("first"),
+        } : undefined;
+        const switchItem = (label) => ({ label, onSelect: () => this.switchColumn() });
+        this.app = appItems.length
+            ? new menu_1.MenuLayer(title, [switchItem(`${system_menu_1.SYSTEM_MENU_TITLE} -->`), ...appItems], undefined, false, exits)
+            : null;
+        const systemItems = entries.map((entry) => ({
             label: entry.label,
             onSelect: (ctx) => {
                 ctx.stack.pop();
                 onSystemAction(entry.action);
             },
-        })), undefined, false, app ? exits(() => app, "app") : undefined).selectItem((0, system_menu_1.initialSystemMenuIndex)(entries));
-        this.focus = app ? "app" : "system";
+        }));
+        if (this.app)
+            systemItems.unshift(switchItem(`<-- ${title}`));
+        this.system = new menu_1.MenuLayer(system_menu_1.SYSTEM_MENU_TITLE, systemItems, this.app ? { ...exports.WINDOW_MENU_LAYOUT, footer: columnFooter } : undefined, false, exits).selectItem(this.app ? null : (0, system_menu_1.initialSystemMenuIndex)(entries));
+        this.focus = this.app ? "app" : "system";
     }
     /** Which column has input. */
     get focusedColumn() {
         return this.focus;
     }
-    column(which = this.focus) {
-        return which === "app" && this.app ? this.app : this.system;
+    column() {
+        return this.focus === "app" && this.app ? this.app : this.system;
     }
-    /** Move input to the other column, which keeps the row it was on. No-op with one column. */
-    switchColumn() {
-        if (this.app)
-            this.focus = this.focus === "app" ? "system" : "app";
+    /** MenuLayer clamps a carried index to the last selectable row of a shorter column. */
+    switchColumn(row = "same") {
+        if (!this.app)
+            return;
+        const from = this.column();
+        const index = from.selectedIndex ?? 0;
+        from.selectItem(null);
+        this.focus = this.focus === "app" ? "system" : "app";
+        const to = this.column();
+        if (row === "first")
+            to.selectFirst();
+        else if (row === "last")
+            to.selectLast();
+        else
+            to.selectItem(index);
     }
     paint(ctx, paintBelow) {
         const image = paintBelow();
@@ -104282,7 +104890,8 @@ class ContextMenuLayer {
             if (index > 0 && !halo) {
                 image.drawLine(left, y + COLUMN_DIVIDER_INSET, left, y + height - 1 - COLUMN_DIVIDER_INSET, COLUMN_DIVIDER_VALUE);
             }
-            column.paintColumn(ctx, image, { x: left, y, width: columnWidth, height }, focused && column === this.column());
+            const active = column === this.column();
+            column.paintColumn(ctx, image, { x: left, y, width: columnWidth, height }, focused && active, active ? 1 : INACTIVE_ROW_BRIGHTNESS);
         });
         return image;
     }
@@ -104297,13 +104906,13 @@ class ContextMenuLayer {
                 return;
             case "swipe-right":
                 if (this.app && this.focus === "app") {
-                    this.focus = "system";
+                    this.switchColumn();
                     return;
                 }
                 break;
             case "swipe-left":
                 if (this.app && this.focus === "system") {
-                    this.focus = "app";
+                    this.switchColumn();
                     return;
                 }
                 break;
