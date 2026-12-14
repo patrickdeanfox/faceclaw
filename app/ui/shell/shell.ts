@@ -1385,6 +1385,11 @@ class Shell {
     return this.windows[this.selectedIndex] ?? this.windows[0];
   }
 
+  /** Whether the voice dialog is open or about to open: the wearer is speaking, so head motion is not input. */
+  isVoiceDialogOpen(): boolean {
+    return this.activeVoiceLayer !== null || this.voiceDialogPending;
+  }
+
   /**
    * Screen rect actually occupied by content, for cropping screenshots: the
    * foreground window's band (full height for a max-height window, the

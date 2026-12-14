@@ -87,6 +87,9 @@ import { confirmSdkAppPermissions } from "../apps/evenhub/sdk/install-prompt";
 import { WorkerAppHost } from "../ui/shell/worker-window";
 import { ALL_APPS } from "../apps/all-apps";
 import { voiceCommandApps } from "../apps/launcher";
+import { evenHubImuRouter } from "../apps/evenhub/imu-router";
+import { headGesturesSetting } from "../ui/head-gesture-settings";
+import { HeadGestureInput } from "./head-gesture-input";
 import { matchVoiceCommand, type VoiceCommand } from "../ui/voice-commands";
 import { type AppContext, type AppDefinition, type AppLaunchParams, type TextEditorHost } from "../apps/app-definition";
 import { type InProcessAppOptions, type InProcessWindow } from "../ui/shell/in-process-window";
@@ -363,6 +366,8 @@ class DashboardController {
   private glassesLocked = false;
   // Wear OS watch remote; constructed last so it sees a fully wired shell.
   private wearRemote: WearRemote | null = null;
+  /** The head as ring input while Settings > Gestures > Head gestures is on. */
+  private headGestures: HeadGestureInput | null = null;
   private lockSurfaceConfigured = false;
   private lastLockScreenEnabled = lockScreenEnabledSetting.get();
   private offState: (() => void) | null = null;
@@ -492,6 +497,18 @@ class DashboardController {
         this.emit();
       },
     });
+    this.headGestures = new HeadGestureInput({
+      wanted: () =>
+        this.phase === "connected" && !this.glassesLocked && shell.isScreenOn() && !shell.isVoiceDialogOpen() &&
+        !shell.foregroundWindow()?.isVoiceCapturing?.() && !evenHubImuRouter.hasActiveClient(),
+      usedByOthers: () => evenHubImuRouter.hasActiveClient(),
+      inject: (kind) => {
+        void this.injectSyntheticRingInput(kind).catch((error) =>
+          this.appendLog(`head gesture failed: ${this.formatError(error)}`));
+      },
+      log: (line) => this.appendLog(line),
+    });
+    this.headGestures.setEnabled(headGesturesSetting.get());
     // Boot hooks register windows that exist from startup (the launcher,
     // pinned first in the sidebar and the boot foreground).
     for (const app of ALL_APPS) {
@@ -506,6 +523,7 @@ class DashboardController {
     // (e.g. the text-setting editor), so re-emit the snapshot on any change.
     onAnySettingChanged(() => {
       this.emit();
+      this.headGestures?.setEnabled(headGesturesSetting.get());
       // Apply a firmware-debug-flags toggle live while connected (Java dedups).
       this.pushFirmwareDebugFlags();
       this.pushBrightness();

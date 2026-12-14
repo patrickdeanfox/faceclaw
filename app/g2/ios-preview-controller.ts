@@ -4,6 +4,9 @@ import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
 import { bindIosNotifications, iosNotificationsChanged, onIosNotificationPopup, readActiveNotifications } from '../native/notification-icons.ios'
 import { launcherEntries, voiceCommandApps } from '../apps/launcher'
 import { matchVoiceCommand, type VoiceCommand } from '../ui/voice-commands'
+import { evenHubImuRouter } from '../apps/evenhub/imu-router'
+import { headGesturesSetting } from '../ui/head-gesture-settings'
+import { HeadGestureInput, type HeadGestureInputKind } from './head-gesture-input'
 import { discardZeroedEvenHubPackage, getInstalledEvenHubAppById, installedEvenHubPackageId, uninstallEvenHubPackage } from '../apps/evenhub/installed-apps'
 import { isInstalledPackagePresent } from '../apps/evenhub/updates'
 import { launchEvenHubCard, openEvenHubStoreForPackage } from '../apps/evenhub'
@@ -186,6 +189,15 @@ export class IosPreviewController {
   private readonly continuousRetryBackoff = new CaptureRestartBackoff()
   /** The Apple Watch remote; constructed last so it sees a fully wired shell. */
   private wearRemote: WearRemote | null = null
+  /** The head as ring input while Settings > Gestures > Head gestures is on. */
+  private readonly headGestures = new HeadGestureInput({
+    wanted: () =>
+      !!this.communicator && this.state.phase === 'connected' && !this.glassesLocked && shell.isScreenOn() &&
+      !shell.isVoiceDialogOpen() && !shell.foregroundWindow()?.isVoiceCapturing?.() && !evenHubImuRouter.hasActiveClient(),
+    usedByOthers: () => evenHubImuRouter.hasActiveClient(),
+    inject: kind => this.injectHeadGesture(kind),
+    log: line => this.logBluetooth(line),
+  })
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     playBuzzerSequence: payload => this.communicator?.playBuzzerSequence(payload),
@@ -432,6 +444,7 @@ export class IosPreviewController {
       this.glance.dismiss()
       void this.display?.setScreenBlanked(!shell.isScreenOn()).catch(error => this.fail(error))
       this.offSettings?.(); this.offSettings = null
+      this.headGestures.setEnabled(false)
       for (const observer of this.batteryObservers.splice(0)) NSNotificationCenter.defaultCenter.removeObserver(observer)
       for (const observer of this.lockObservers.splice(0)) NSNotificationCenter.defaultCenter.removeObserver(observer)
       UIDevice.currentDevice.batteryMonitoringEnabled = false
@@ -462,7 +475,9 @@ export class IosPreviewController {
     }
     const phone = readPhoneBatteryState()
     this.logBluetooth(`Phone battery ${phone.battery ?? "unknown"}% charging=${phone.charging}`)
+    this.headGestures.setEnabled(headGesturesSetting.get())
     this.offSettings = onAnySettingChanged(() => {
+      this.headGestures.setEnabled(headGesturesSetting.get())
       syncAssistantBridge()
       this.syncLockSetting()
       this.syncContinuousRecording()
@@ -709,6 +724,10 @@ export class IosPreviewController {
   private quickVoiceCommand(text: string, dictating: boolean): (() => void) | null {
     const command = matchVoiceCommand(text, voiceCommandApps(ALL_APPS), dictating)
     return command ? () => this.runVoiceCommand(command) : null
+  }
+  /** On the controller queue with physical input; a nod or tilt stands in for its ring gesture. */
+  private injectHeadGesture(kind: HeadGestureInputKind): void {
+    this.inputQueue = this.inputQueue.then(() => this.receiveInput(makeInputEvent({ type: kind, source: 'ring' }))).catch(error => this.fail(error))
   }
   /** On the controller queue with physical input; a word stands in for its ring gesture. */
   private runVoiceCommand(command: VoiceCommand): void {

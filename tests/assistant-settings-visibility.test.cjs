@@ -98,6 +98,7 @@ function settingsEnv(initialUrl = '', initialModel = 'openai-compatible', glasse
       longPressActionSetting: { ...dummySetting, id: 'long-press-action', label: 'Long press', get: () => longPress },
       longPressListenUntilSetting: { ...dummySetting, id: 'long-press-listen-until', label: 'Listen until' },
     },
+    '../head-gesture-settings': { headGesturesSetting: { ...dummySetting, id: 'head-gestures', label: 'Head gestures' } },
     '../../native/wear-bridge': { wearBridge: {} },
     './settings-panel': {
       SettingsPanelLayer: class { constructor(sections) { this.sections = sections; } },
@@ -235,7 +236,7 @@ test('Whisper server rows appear only while Whisper server is the selected trans
   }
 });
 
-test('Gestures has the long press, then a Wake group with a row per gesture; each Listen until shows only while its gesture starts voice input', () => {
+test('Gestures has the long press, the Head gestures switch, then a Wake group with a row per gesture; each Listen until shows only while its gesture starts voice input', () => {
   for (const ios of [false, true]) {
     const env = settingsEnv('', 'auto', 'g2', { ios });
     const labels = env.sections.map(item => item.label);
@@ -245,16 +246,16 @@ test('Gestures has the long press, then a Wake group with a row per gesture; eac
     const rows = () => Array.from(section.items, item => item.label);
     const wake = ['Wake', 'Double-tap', 'Press and hold', 'Short-then-long'];
     // A long press starts voice input by default, so its Listen until shows.
-    assert.deepEqual(rows(), ['Long press', 'Listen until', ...wake]);
+    assert.deepEqual(rows(), ['Long press', 'Listen until', 'Head gestures', ...wake]);
     assert.deepEqual(Array.from(section.items).filter(item => item.heading).map(item => item.label), ['Wake']);
     const initial = section.items;
     assert.equal(section.items, initial, 'the same list between paints while nothing changes');
     env.setWakeVoice(true);
-    assert.deepEqual(rows(), ['Long press', 'Listen until', ...wake, 'Listen until']);
+    assert.deepEqual(rows(), ['Long press', 'Listen until', 'Head gestures', ...wake, 'Listen until']);
     env.setLongPress('context-menu');
-    assert.deepEqual(rows(), ['Long press', ...wake, 'Listen until']);
+    assert.deepEqual(rows(), ['Long press', 'Head gestures', ...wake, 'Listen until']);
     env.setWakeVoice(false);
-    assert.deepEqual(rows(), ['Long press', ...wake]);
+    assert.deepEqual(rows(), ['Long press', 'Head gestures', ...wake]);
     env.setLongPress('voice-input');
     assert.equal(section.items, initial);
     // The setting the wake gestures took over from is gone from Display.

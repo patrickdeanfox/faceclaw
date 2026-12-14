@@ -21974,6 +21974,10 @@ class EvenHubImuRouter {
             return;
         this.evaluate();
     }
+    /** Whether the foreground app is reading the accelerometer, so nothing else should drive the stream. */
+    hasActiveClient() {
+        return this.active !== null;
+    }
     /** A requesting app's foreground state changed. */
     notifyEligibilityChanged() {
         this.evaluate();
@@ -92331,7 +92335,7 @@ function remoteInputMenuItem() {
 exports.remoteInputMenuItem = remoteInputMenuItem;
 
 } },
-"app/ui/dashboard/settings-menus.ts": { imports: {"./remote-input-menu":"app/ui/dashboard/remote-input-menu.ts","@nativescript/core":"@nativescript/core","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/logo":"app/graphics/logo.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../version":"app/version.ts","../../native/local-llm":"app/native/local-llm.ts","../../native/asr-model":"app/native/asr-model.ts","../../apps/files/text-viewer":"app/apps/files/text-viewer.ts","../menu":"app/ui/menu.ts","../shell/shell":"app/ui/shell/shell.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../native/watch-app-install":"app/native/watch-app-install.ts","../../native/wear-bridge":"app/native/wear-bridge.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","./settings-panel":"app/ui/dashboard/settings-panel.ts","./watch-app-install-menu":"app/ui/dashboard/watch-app-install-menu.ts","../font-picker":"app/ui/font-picker.ts","../notification-filter":"app/ui/notification-filter.ts","../openai-compatible-model-picker":"app/ui/openai-compatible-model-picker.ts","../keyboard-settings":"app/ui/keyboard-settings.ts","../keybinding-settings":"app/ui/keybinding-settings.ts","../../native/openai-chat":"app/native/openai-chat.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/dashboard/settings-menus.ts": { imports: {"./remote-input-menu":"app/ui/dashboard/remote-input-menu.ts","@nativescript/core":"@nativescript/core","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/logo":"app/graphics/logo.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../version":"app/version.ts","../../native/local-llm":"app/native/local-llm.ts","../../native/asr-model":"app/native/asr-model.ts","../../apps/files/text-viewer":"app/apps/files/text-viewer.ts","../menu":"app/ui/menu.ts","../shell/shell":"app/ui/shell/shell.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../native/watch-app-install":"app/native/watch-app-install.ts","../../native/wear-bridge":"app/native/wear-bridge.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../head-gesture-settings":"app/ui/head-gesture-settings.ts","./settings-panel":"app/ui/dashboard/settings-panel.ts","./watch-app-install-menu":"app/ui/dashboard/watch-app-install-menu.ts","../font-picker":"app/ui/font-picker.ts","../notification-filter":"app/ui/notification-filter.ts","../openai-compatible-model-picker":"app/ui/openai-compatible-model-picker.ts","../keyboard-settings":"app/ui/keyboard-settings.ts","../keybinding-settings":"app/ui/keybinding-settings.ts","../../native/openai-chat":"app/native/openai-chat.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createSettingsPanelLayer = exports.NOTIFICATIONS_SETTINGS_SECTION = void 0;
@@ -92352,6 +92356,7 @@ const wear_bridge_1 = require("../../native/wear-bridge");
 const wake_gestures_1 = require("../../g2/wake-gestures");
 const wake_gesture_settings_1 = require("../wake-gesture-settings");
 const long_press_settings_1 = require("../long-press-settings");
+const head_gesture_settings_1 = require("../head-gesture-settings");
 const settings_panel_1 = require("./settings-panel");
 const watch_app_install_menu_1 = require("./watch-app-install-menu");
 const font_picker_1 = require("../font-picker");
@@ -92613,6 +92618,7 @@ function voiceRows() {
 function gestureRows() {
     const longPress = (0, dashboard_settings_1.enumSettingMenuItem)(long_press_settings_1.longPressActionSetting);
     const longPressListenUntil = (0, dashboard_settings_1.enumSettingMenuItem)(long_press_settings_1.longPressListenUntilSetting);
+    const headGestures = (0, dashboard_settings_1.toggleSettingMenuItem)(head_gesture_settings_1.headGesturesSetting);
     const wake = [(0, menu_1.menuHeadingItem)(wake_gesture_settings_1.WAKE_GESTURES_GROUP), ...wake_gestures_1.WAKE_GESTURES.map((gesture) => (0, dashboard_settings_1.enumSettingMenuItem)(wake_gesture_settings_1.wakeGestureSettings[gesture]))];
     const wakeListenUntil = (0, dashboard_settings_1.enumSettingMenuItem)(wake_gesture_settings_1.wakeListenUntilSetting);
     const variants = new Map();
@@ -92622,7 +92628,7 @@ function gestureRows() {
         const key = `${longPressVoice}|${wakeVoice}`;
         let rows = variants.get(key);
         if (!rows) {
-            rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
+            rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), headGestures, ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
             variants.set(key, rows);
         }
         return rows;
@@ -95096,6 +95102,27 @@ function haloIntentOf(event) {
     }
 }
 exports.haloIntentOf = haloIntentOf;
+
+} },
+"app/ui/head-gesture-settings.ts": { imports: {"./dashboard-settings":"app/ui/dashboard-settings.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.headGesturesSetting = void 0;
+/**
+ * Settings > Gestures: whether the head drives the screen. A nod is a tap, two
+ * nods a double tap, a tilt of the head to a shoulder a swipe. The phone
+ * controllers read this to run head-gesture-input.ts; Halo's hint lines read
+ * it to say "Tap or nod".
+ */
+const dashboard_settings_1 = require("./dashboard-settings");
+exports.headGesturesSetting = new dashboard_settings_1.ConfigSettingBoolean({
+    id: "head-gestures",
+    label: "Head gestures",
+    storageKey: "gestures.headGestures",
+    defaultValue: false,
+    // Three lines at most show (the Settings panel's description band).
+    description: "Nod to tap, nod twice for a double tap, tilt your head to a shoulder to swipe. Uses the glasses' motion sensor, so it costs battery.",
+});
 
 } },
 "app/ui/hidden-apps.ts": { imports: {"../native/settings-store":"app/native/settings-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -103401,6 +103428,10 @@ class Shell {
     }
     foregroundWindow() {
         return this.windows[this.selectedIndex] ?? this.windows[0];
+    }
+    /** Whether the voice dialog is open or about to open: the wearer is speaking, so head motion is not input. */
+    isVoiceDialogOpen() {
+        return this.activeVoiceLayer !== null || this.voiceDialogPending;
     }
     /**
      * Screen rect actually occupied by content, for cropping screenshots: the

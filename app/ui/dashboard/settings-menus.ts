@@ -108,6 +108,7 @@ import {
   wakeListenUntilSetting,
 } from "../wake-gesture-settings";
 import { longPressActionSetting, longPressListenUntilSetting } from "../long-press-settings";
+import { headGesturesSetting } from "../head-gesture-settings";
 import { openSettingsSubMenu, SettingsPanelLayer, type SettingsSection } from "./settings-panel";
 import { watchAppInstallMenuItems } from "./watch-app-install-menu";
 import { uiFontPickerMenuItem } from "../font-picker";
@@ -370,6 +371,7 @@ function voiceRows(): () => MenuItem[] {
 function gestureRows(): () => MenuItem[] {
   const longPress = enumSettingMenuItem(longPressActionSetting);
   const longPressListenUntil = enumSettingMenuItem(longPressListenUntilSetting);
+  const headGestures = toggleSettingMenuItem(headGesturesSetting);
   const wake = [menuHeadingItem(WAKE_GESTURES_GROUP), ...WAKE_GESTURES.map((gesture) => enumSettingMenuItem(wakeGestureSettings[gesture]))];
   const wakeListenUntil = enumSettingMenuItem(wakeListenUntilSetting);
   const variants = new Map<string, MenuItem[]>();
@@ -379,7 +381,7 @@ function gestureRows(): () => MenuItem[] {
     const key = `${longPressVoice}|${wakeVoice}`;
     let rows = variants.get(key);
     if (!rows) {
-      rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
+      rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), headGestures, ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
       variants.set(key, rows);
     }
     return rows;
