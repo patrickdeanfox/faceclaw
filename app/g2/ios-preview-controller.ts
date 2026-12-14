@@ -314,8 +314,8 @@ export class IosPreviewController {
     registerWindowTools({ apps: () => ALL_APPS.filter(app => app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       launchApp: id => this.launchApp(id), requestShellRender: () => this.requestShellRender() })
     registerNavigateTools(id => this.launchApp(id))
-    registerRoamTools(id => this.launchApp(id))
     registerMemoryTools()
+    registerRoamTools(id => this.launchApp(id))
     registerSdkTools({ launchApp: id => this.launchApp(id), confirmPermissions: confirmSdkAppPermissions })
     iosVoiceInput.onSpeechEnd(() => this.handleVoiceCaptureEnded())
     for (const app of ALL_APPS) if (app.appId !== 'launcher' && !iosAppUnavailableReason(app.appId)) app.boot?.(this.buildAppContext(app))
