@@ -39,7 +39,9 @@ function fixture() {
     linkLost(release) { this.calls.push(release ? 'lost+release' : 'lost'); }, retryNow() { this.calls.push('retry'); }, handleUnhandledKey() {} };
   const boardStats = { starts: 0, stops: 0, paints: 0 };
   const registered = [], inProcessApps = [];
-  const settings = { lock: true, enabled: true, tap: true, tilt: true, duration: 3000, depth: 0 };
+  const settings = { lock: true, enabled: true, tap: true, tilt: true, duration: 3000, depth: 0, head: false };
+  // Head gestures: the service the controller built (what it was told, and the options it was given), and whether an EvenHub app holds the accelerometer.
+  const head = { options: null, enabled: [], imuClient: false };
   // Settings > Wake gestures, as before it had settings: a double-tap wakes, either hold shows the Glanceboard.
   const wake = { 'double-tap': 'switcher', hold: 'glanceboard', 'short-then-long': 'glanceboard' };
   const clock = { Date: class extends Date { static now() { return now; } },
@@ -65,7 +67,7 @@ function fixture() {
     // Only the launcher is open, which counts as no app.
     getForegroundApp: () => null, getBatteryLevels: () => battery,
     setBatteryLevels: levels => Object.assign(battery, levels), underlayDim: () => 1, getFocus: () => 'app', hasOverlay: () => false,
-    describeInputTarget: () => 'test app',
+    describeInputTarget: () => 'test app', isVoiceDialogOpen: () => false,
     paintScene: () => new Uint8Array([0, 0]), paintSurface: () => [{ image: new images.GrayImage(640, 480, 0), x: 0, y: 0 }],
     receiveInput: async input => {
       received.push(input);
@@ -182,6 +184,9 @@ function fixture() {
     './ring-connection': { directRingRole: () => 'phone', noteRingSessionMode() {}, handRingBackToGlassesIfNeeded: () => false },
     './keyboard/service': { keyboardService: keyboard },
     '../apps/launcher': { launcherEntries: () => [] },
+    '../apps/evenhub/imu-router': { evenHubImuRouter: { hasActiveClient: () => head.imuClient } },
+    '../ui/head-gesture-settings': { headGesturesSetting: { get: () => settings.head } },
+    './head-gesture-input': { HeadGestureInput: class { constructor(options) { head.options = options; } setEnabled(on) { head.enabled.push(on); } } },
     '../apps/evenhub/installed-apps': {}, '../apps/evenhub/manager': { onPhoneShownChanged: () => () => {}, phoneUiButton: () => null },
     '../apps/evenhub/updates': {}, '../apps/evenhub': {},
     '../apps/launcher/launcher-app': { createLauncherWindow: () => window, LAUNCHER_SURFACE_ID: 'launcher' },
@@ -241,11 +246,34 @@ function fixture() {
   }
   async function phone(type, origin = 'ring') { controller.gesture(type, origin); await render(); }
   async function connect() { await controller.connect(); await render(); }
-  return { relay, controller, shell, battery, remoteHost, keyboard, keyboardChanged: session => shellOptions.onKeyboardInputChanged(session), settings, wake, phoneState, observers,
+  return { relay, controller, shell, battery, remoteHost, keyboard, head, keyboardChanged: session => shellOptions.onKeyboardInputChanged(session), settings, wake, phoneState, observers,
     watch: async kind => { await wearOptions.injectInput(kind); await render(); },
     get shellOptions() { return shellOptions; }, registered, inProcessApps, agentBridge,
     get bridge() { return bridge; }, connect, wear: wearing => bridge.emitWear(wearing), settingsChanged: () => settingsChanged(), sent, previews, received, boardStats, hardware, phone, advance, render };
 }
+test('head gestures run with the setting, only while connected with the display on, and send ring input', async () => {
+  const f = fixture();
+  const { head } = f;
+  assert.deepEqual(head.enabled, [false]);
+  f.settings.head = true; f.settingsChanged();
+  assert.deepEqual(head.enabled, [false, true]);
+  assert.equal(head.options.wanted(), false, 'no glasses yet');
+  await f.connect();
+  assert.equal(head.options.wanted(), true);
+  head.imuClient = true;
+  assert.equal(head.options.wanted(), false, 'an EvenHub app has the accelerometer');
+  assert.equal(head.options.usedByOthers(), true);
+  head.imuClient = false;
+  f.shell.sleep();
+  assert.equal(head.options.wanted(), false, 'display off');
+  f.shell.wake();
+  const before = f.received.length;
+  head.options.inject('double-click'); await f.render();
+  assert.deepEqual(f.received.slice(before).map(({ type, source }) => ({ type, source })), [{ type: 'double-click', source: 'ring' }]);
+  await f.controller.disconnect(); f.controller.pause();
+  assert.equal(head.enabled.at(-1), false, 'stopped with the runtime');
+});
+
 test('the session is told which glasses it drives, as a G2 session gets nowhere on a G1', async () => {
   for (const type of ['g1', 'g2']) {
     glassesType = type;
