@@ -46,7 +46,7 @@ import { WindowMenu, WindowMenuLayer } from "../../ui/window-menu";
 import type { Viewport } from "../../ui/viewport";
 import type { WorkerAppMessage, WorkerAppReply } from "../../ui/shell/worker-window";
 import type { ToolResult, ToolSpec } from "../../assistant/tool-registry";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import {
   t3codePairingLinkSetting,
   t3codeWakeOnAttentionSetting,
@@ -2021,7 +2021,7 @@ function threadFooterHint(): { text: string; value: number } {
   if (error) return { text: error, value: 150 };
   const pending = view.handle.model.pendingRequests()[0];
   if (pending) {
-    return { text: `${GESTURE_CLICK} ${pending.kind === "approval" ? "respond to approval" : "answer question"}`, value: 255 };
+    return { text: gestureHints([[GESTURE_CLICK, pending.kind === "approval" ? "respond to approval" : "answer question"]]), value: 255 };
   }
   if (view.firstLine !== null) return { text: `${GESTURE_CLICK} reply   (scrolled back)`, value: 120 };
   return { text: `${GESTURE_CLICK} reply`, value: 110 };

@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,6 +9,7 @@ const { bordered, unbordered } = require('./helpers/viewport.cjs');
 
 function load(file, modules = {}, globals = {}) {
   const sandbox = { exports: {}, require: id => {
+    if (isHaloModule(id) && !(id in modules)) return haloOff;
     if (!(id in modules)) throw new Error(`Unstubbed import: ${id}`);
     return modules[id];
   }, ...globals };

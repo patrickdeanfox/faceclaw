@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,7 +14,7 @@ const healthy = { cageTimestampMs: now, reservoirUnits: 100, batteryVoltage: 1.5
 
 function load(file, dependencies, globals = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const context = { exports: {}, require(name) { assert.ok(name in dependencies, name); return dependencies[name]; }, ...globals };
+  const context = { exports: {}, require(name) { if (isHaloModule(name) && !(name in dependencies)) return haloOff; assert.ok(name in dependencies, name); return dependencies[name]; }, ...globals };
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, context);
