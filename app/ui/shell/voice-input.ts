@@ -59,6 +59,12 @@ export type VoiceInputLayerOptions = {
   releaseEndsCapture?: boolean;
   /** Skip the menu: on capture end, send straight to the default target. */
   autoSend?: boolean;
+  /**
+   * Offered the finished utterance before the menu or an auto-send: how to
+   * run it when it is a quick voice command (app/ui/voice-commands.ts), else
+   * null. The dialog then closes and runs it, and nothing is sent.
+   */
+  quickCommand?: (text: string) => (() => void) | null;
 };
 
 /**
@@ -80,6 +86,9 @@ export type VoiceInputLayerOptions = {
  * A wake gesture set to voice input (Settings > Gestures) opens it in
  * whichever of those ways its Listen until setting names: a press still held
  * (heldPress), endpoint detection, or a click.
+ *
+ * However it ends, an utterance that is a quick command ("open weather",
+ * "next") runs at once instead of reaching the menu or the assistant.
  */
 export class VoiceInputLayer implements Layer {
   private phase: VoicePhase = "capturing";
@@ -110,7 +119,10 @@ export class VoiceInputLayer implements Layer {
   private readonly menu: Menu<VoiceMenuRow>;
   /** Auto-send (wakeword skip-confirmation) is waiting to fire. */
   private pendingAutoSend = false;
-  private autoSendTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The finished utterance is waiting for its final transcript to be checked for a quick command. */
+  private pendingQuickCommand = false;
+  /** Fallback for the trailing final transcript that a pending auto-send or quick command waits on. */
+  private utteranceTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeTranscript: (() => void) | null = null;
   private unsubscribeStatus: (() => void) | null = null;
   private unsubscribeSpeechEnd: (() => void) | null = null;
@@ -125,6 +137,7 @@ export class VoiceInputLayer implements Layer {
   private readonly heldPress: boolean;
   private readonly releaseEndsCapture: boolean;
   private readonly autoSend: boolean;
+  private readonly quickCommand: ((text: string) => (() => void) | null) | null;
 
   constructor(options: VoiceInputLayerOptions) {
     this.actions = options.actions;
@@ -136,6 +149,7 @@ export class VoiceInputLayer implements Layer {
     this.heldPress = options.heldPress ?? false;
     this.releaseEndsCapture = options.releaseEndsCapture ?? true;
     this.autoSend = options.autoSend ?? false;
+    this.quickCommand = options.quickCommand ?? null;
     const defaultIndex = options.defaultTargetIndex ?? 0;
     this.defaultTargetIndex = Math.min(Math.max(0, defaultIndex), Math.max(0, this.sendTargets.length - 1));
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultTargetIndex);
@@ -191,6 +205,7 @@ export class VoiceInputLayer implements Layer {
     }
     this.capturing = false;
     this.phase = "menu";
+    this.pendingQuickCommand = this.quickCommand !== null;
     if (this.autoSend && this.sendTargets.length) {
       // Skip-confirmation (wakeword): send to the default target as soon as the
       // transcript finalizes, or after a short wait for the trailing final.
@@ -202,8 +217,8 @@ export class VoiceInputLayer implements Layer {
       this.status = "Send, continue, or discard?";
     }
     this.stopCapture(() => {
-      if (this.pendingAutoSend) {
-        this.autoSendTimer = setTimeout(() => this.performAutoSend(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
+      if (this.pendingAutoSend || this.pendingQuickCommand) {
+        this.utteranceTimer = setTimeout(() => this.settleUtterance(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
       }
     });
     this.actions.requestRender();
@@ -228,17 +243,41 @@ export class VoiceInputLayer implements Layer {
       if (generation !== this.stopGeneration) return;
       this.stoppingCapture = false;
       this.pendingAutoSend = false;
+      this.pendingQuickCommand = false;
       this.acceptingTranscript = false;
       this.backToMenu(this.phase === "continuing" ? this.baseText : this.displayText(), String(error));
     });
   }
 
+  /**
+   * The utterance finalized, or the wait for its final ran out: run it as a
+   * quick command if it is one, otherwise fire a queued auto-send.
+   */
+  private settleUtterance(): void {
+    this.clearUtteranceTimer();
+    if (this.pendingQuickCommand) {
+      this.pendingQuickCommand = false;
+      const run = this.quickCommand?.(this.displayText().trim());
+      if (run) {
+        this.pendingAutoSend = false;
+        this.dismiss();
+        run();
+        return;
+      }
+    }
+    if (this.pendingAutoSend) this.performAutoSend();
+    else this.actions.requestRender();
+  }
+
+  private clearUtteranceTimer(): void {
+    if (this.utteranceTimer !== null) {
+      clearTimeout(this.utteranceTimer);
+      this.utteranceTimer = null;
+    }
+  }
+
   /** Fire the queued skip-confirmation send (or fall back to the menu). */
   private performAutoSend(): void {
-    if (this.autoSendTimer !== null) {
-      clearTimeout(this.autoSendTimer);
-      this.autoSendTimer = null;
-    }
     if (!this.pendingAutoSend) return;
     this.pendingAutoSend = false;
     const text = this.displayText().trim();
@@ -350,6 +389,9 @@ export class VoiceInputLayer implements Layer {
   /** Keep the message aside and record a follow-up. */
   private startContinuation(held: boolean): void {
     if (this.continuationStatus !== "ready") return;
+    // Saying more means the first utterance was no quick command.
+    this.pendingQuickCommand = false;
+    this.clearUtteranceTimer();
     this.continuationHeld = held;
     this.acceptingTranscript = true;
     this.baseText = this.displayText().trim();
@@ -452,11 +494,9 @@ export class VoiceInputLayer implements Layer {
       clearTimeout(this.followupFinalizeTimer);
       this.followupFinalizeTimer = null;
     }
-    if (this.autoSendTimer !== null) {
-      clearTimeout(this.autoSendTimer);
-      this.autoSendTimer = null;
-    }
+    this.clearUtteranceTimer();
     this.pendingAutoSend = false;
+    this.pendingQuickCommand = false;
     this.refineHandle?.cancel();
     this.refineHandle = null;
     if (this.capturing) {
@@ -520,10 +560,10 @@ export class VoiceInputLayer implements Layer {
         this.beginRefine();
         return;
       }
-      if (this.pendingAutoSend) {
-        // The utterance finalized; skip-confirmation can fire without waiting
-        // out the fallback timer.
-        this.performAutoSend();
+      if (this.pendingAutoSend || this.pendingQuickCommand) {
+        // The utterance finalized; the quick-command check and
+        // skip-confirmation can go ahead without waiting out the fallback timer.
+        this.settleUtterance();
         return;
       }
     } else {
