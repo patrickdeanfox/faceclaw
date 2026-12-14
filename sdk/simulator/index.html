@@ -37864,7 +37864,7 @@ exports.hiddenAppsMenu = hiddenAppsMenu;
 "app/apps/launcher/index.ts": { imports: {"../../ui/shell/shell":"app/ui/shell/shell.ts","./launcher-app":"app/apps/launcher/launcher-app.ts","../evenhub/installed-apps":"app/apps/evenhub/installed-apps.ts","../evenhub/widget/cards":"app/apps/evenhub/widget/cards.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.launcherEntries = void 0;
+exports.voiceCommandApps = exports.launcherEntries = void 0;
 const shell_1 = require("../../ui/shell/shell");
 const launcher_app_1 = require("./launcher-app");
 const installed_apps_1 = require("../evenhub/installed-apps");
@@ -37892,6 +37892,18 @@ function launcherEntries(apps) {
     ];
 }
 exports.launcherEntries = launcherEntries;
+/**
+ * The apps a quick voice command can open (app/ui/voice-commands.ts), the
+ * same on both phones: the grid's, hidden ones included (hiding only removes
+ * icons), plus the launcher itself by its name ("Apps").
+ */
+function voiceCommandApps(apps) {
+    return [
+        { appId: launcherApp.appId, name: launcherApp.title },
+        ...launcherEntries(apps).map((entry) => ({ appId: entry.appId, name: entry.label })),
+    ];
+}
+exports.voiceCommandApps = voiceCommandApps;
 const launcherApp = {
     appId: "launcher",
     title: "Apps",
@@ -103759,6 +103771,7 @@ class Shell {
             heldPress: options.heldPress ?? false,
             releaseEndsCapture: options.releaseEndsCapture,
             autoSend,
+            quickCommand: (text) => this.config.quickVoiceCommand?.(text, targets[defaultIndex]?.id === "app") ?? null,
         });
         this.activeVoiceLayer = layer;
         voice_activity_1.voiceActivity.setActive(true);
@@ -104675,6 +104688,9 @@ const HELD_PRESS_HINT = "Release when done";
  * A wake gesture set to voice input (Settings > Gestures) opens it in
  * whichever of those ways its Listen until setting names: a press still held
  * (heldPress), endpoint detection, or a click.
+ *
+ * However it ends, an utterance that is a quick command ("open weather",
+ * "next") runs at once instead of reaching the menu or the assistant.
  */
 class VoiceInputLayer {
     constructor(options) {
@@ -104704,7 +104720,10 @@ class VoiceInputLayer {
         this.refineHandle = null;
         /** Auto-send (wakeword skip-confirmation) is waiting to fire. */
         this.pendingAutoSend = false;
-        this.autoSendTimer = null;
+        /** The finished utterance is waiting for its final transcript to be checked for a quick command. */
+        this.pendingQuickCommand = false;
+        /** Fallback for the trailing final transcript that a pending auto-send or quick command waits on. */
+        this.utteranceTimer = null;
         this.unsubscribeTranscript = null;
         this.unsubscribeStatus = null;
         this.unsubscribeSpeechEnd = null;
@@ -104717,6 +104736,7 @@ class VoiceInputLayer {
         this.heldPress = options.heldPress ?? false;
         this.releaseEndsCapture = options.releaseEndsCapture ?? true;
         this.autoSend = options.autoSend ?? false;
+        this.quickCommand = options.quickCommand ?? null;
         const defaultIndex = options.defaultTargetIndex ?? 0;
         this.defaultTargetIndex = Math.min(Math.max(0, defaultIndex), Math.max(0, this.sendTargets.length - 1));
         this.menu = (0, input_dialog_1.createInputDialogMenu)(this.menuRows(), this.defaultTargetIndex);
@@ -104772,6 +104792,7 @@ class VoiceInputLayer {
         }
         this.capturing = false;
         this.phase = "menu";
+        this.pendingQuickCommand = this.quickCommand !== null;
         if (this.autoSend && this.sendTargets.length) {
             // Skip-confirmation (wakeword): send to the default target as soon as the
             // transcript finalizes, or after a short wait for the trailing final.
@@ -104784,8 +104805,8 @@ class VoiceInputLayer {
             this.status = "Send, continue, or discard?";
         }
         this.stopCapture(() => {
-            if (this.pendingAutoSend) {
-                this.autoSendTimer = setTimeout(() => this.performAutoSend(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
+            if (this.pendingAutoSend || this.pendingQuickCommand) {
+                this.utteranceTimer = setTimeout(() => this.settleUtterance(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
             }
         });
         this.actions.requestRender();
@@ -104811,16 +104832,40 @@ class VoiceInputLayer {
                 return;
             this.stoppingCapture = false;
             this.pendingAutoSend = false;
+            this.pendingQuickCommand = false;
             this.acceptingTranscript = false;
             this.backToMenu(this.phase === "continuing" ? this.baseText : this.displayText(), String(error));
         });
     }
+    /**
+     * The utterance finalized, or the wait for its final ran out: run it as a
+     * quick command if it is one, otherwise fire a queued auto-send.
+     */
+    settleUtterance() {
+        this.clearUtteranceTimer();
+        if (this.pendingQuickCommand) {
+            this.pendingQuickCommand = false;
+            const run = this.quickCommand?.(this.displayText().trim());
+            if (run) {
+                this.pendingAutoSend = false;
+                this.dismiss();
+                run();
+                return;
+            }
+        }
+        if (this.pendingAutoSend)
+            this.performAutoSend();
+        else
+            this.actions.requestRender();
+    }
+    clearUtteranceTimer() {
+        if (this.utteranceTimer !== null) {
+            clearTimeout(this.utteranceTimer);
+            this.utteranceTimer = null;
+        }
+    }
     /** Fire the queued skip-confirmation send (or fall back to the menu). */
     performAutoSend() {
-        if (this.autoSendTimer !== null) {
-            clearTimeout(this.autoSendTimer);
-            this.autoSendTimer = null;
-        }
         if (!this.pendingAutoSend)
             return;
         this.pendingAutoSend = false;
@@ -104935,6 +104980,9 @@ class VoiceInputLayer {
     startContinuation(held) {
         if (this.continuationStatus !== "ready")
             return;
+        // Saying more means the first utterance was no quick command.
+        this.pendingQuickCommand = false;
+        this.clearUtteranceTimer();
         this.continuationHeld = held;
         this.acceptingTranscript = true;
         this.baseText = this.displayText().trim();
@@ -105034,11 +105082,9 @@ class VoiceInputLayer {
             clearTimeout(this.followupFinalizeTimer);
             this.followupFinalizeTimer = null;
         }
-        if (this.autoSendTimer !== null) {
-            clearTimeout(this.autoSendTimer);
-            this.autoSendTimer = null;
-        }
+        this.clearUtteranceTimer();
         this.pendingAutoSend = false;
+        this.pendingQuickCommand = false;
         this.refineHandle?.cancel();
         this.refineHandle = null;
         if (this.capturing) {
@@ -105105,10 +105151,10 @@ class VoiceInputLayer {
                 this.beginRefine();
                 return;
             }
-            if (this.pendingAutoSend) {
-                // The utterance finalized; skip-confirmation can fire without waiting
-                // out the fallback timer.
-                this.performAutoSend();
+            if (this.pendingAutoSend || this.pendingQuickCommand) {
+                // The utterance finalized; the quick-command check and
+                // skip-confirmation can go ahead without waiting out the fallback timer.
+                this.settleUtterance();
                 return;
             }
         }

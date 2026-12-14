@@ -86,6 +86,8 @@ import { registerSdkTools } from "../assistant/sdk-tools";
 import { confirmSdkAppPermissions } from "../apps/evenhub/sdk/install-prompt";
 import { WorkerAppHost } from "../ui/shell/worker-window";
 import { ALL_APPS } from "../apps/all-apps";
+import { voiceCommandApps } from "../apps/launcher";
+import { matchVoiceCommand, type VoiceCommand } from "../ui/voice-commands";
 import { type AppContext, type AppDefinition, type AppLaunchParams, type TextEditorHost } from "../apps/app-definition";
 import { type InProcessAppOptions, type InProcessWindow } from "../ui/shell/in-process-window";
 import { loadPersistedOpenApps, savePersistedOpenApps } from "../ui/shell/open-apps-persistence";
@@ -467,6 +469,7 @@ class DashboardController {
         this.glassesLocked ? LOCK_SCREEN_TIMEOUT_MS : screenTimeoutSettingToMs(screenTimeoutSetting.get()),
       requestShellRender: () => this.requestShellRender(),
       prepareVoiceCapture: () => this.prepareVoiceCapture(),
+      quickVoiceCommand: (text, dictating) => this.quickVoiceCommand(text, dictating),
       onKeyboardInputChanged: (session) => {
         this.keyboardInput = session;
         this.emit();
@@ -2412,6 +2415,39 @@ class DashboardController {
       this.appendLog("voice input blocked: microphone permission denied");
     }
     return granted;
+  }
+
+  /**
+   * The voice dialog's quick commands (app/ui/voice-commands.ts): how to run
+   * the utterance when it is one, else null to leave it to the dialog and the
+   * assistant. The iPhone's twin is in ios-preview-controller.ts.
+   */
+  private quickVoiceCommand(text: string, dictating: boolean): (() => void) | null {
+    const command = matchVoiceCommand(text, voiceCommandApps(ALL_APPS), dictating);
+    if (!command) return null;
+    return () => {
+      void this.runVoiceCommand(command).catch((error) =>
+        this.appendLog(`voice command failed: ${this.formatError(error)}`));
+    };
+  }
+
+  private async runVoiceCommand(command: VoiceCommand): Promise<void> {
+    switch (command.kind) {
+      case "open":
+        this.appendLog(`voice command: open ${command.appId}`);
+        await this.launchApp(command.appId);
+        return;
+      case "sleep":
+        this.appendLog("voice command: sleep");
+        shell.sleep();
+        this.requestShellRender();
+        return;
+      case "gesture":
+        // The same input the ring sends, so the screen in front handles it as its own.
+        this.appendLog(`voice command: ${command.gesture}`);
+        await this.injectSyntheticRingInput(command.gesture);
+        return;
+    }
   }
 
   /**

@@ -279,6 +279,13 @@ export type ShellConfig = {
    */
   prepareVoiceCapture?: () => Promise<boolean>;
   /**
+   * A finished utterance in the voice dialog, offered before its menu or the
+   * assistant: how to run it when it is a quick voice command
+   * (app/ui/voice-commands.ts), else null. `dictating`: the words were going
+   * to be typed into the app in front.
+   */
+  quickVoiceCommand?: (text: string, dictating: boolean) => (() => void) | null;
+  /**
    * The keyboard dialog opened (with the session the phone types into) or
    * closed (null) by any path; the phone UI shows/hides its typing panel.
    */
@@ -1745,6 +1752,7 @@ class Shell {
       heldPress: options.heldPress ?? false,
       releaseEndsCapture: options.releaseEndsCapture,
       autoSend,
+      quickCommand: (text) => this.config.quickVoiceCommand?.(text, targets[defaultIndex]?.id === "app") ?? null,
     });
     this.activeVoiceLayer = layer;
     voiceActivity.setActive(true);

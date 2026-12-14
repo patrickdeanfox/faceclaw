@@ -18,8 +18,9 @@ function load(file, deps, globals = {}) {
 }
 
 function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = false, handsFree = false,
-  releaseEndsCapture, apiKey = 'key' } = {}) {
-  const listeners = new Set(), timers = new Map(), sent = [], refinements = [];
+  releaseEndsCapture, apiKey = 'key', quickCommand } = {}) {
+  const listeners = new Set(), timers = new Map(), sent = [], refinements = [], ran = [];
+  let closed = false;
   let complete, timerId = 0, starts = 0, frame, speechEnd, endpointing;
   let completion = new Promise(resolve => { complete = resolve; });
   const { VoiceInputLayer } = load('app/ui/shell/voice-input.ts', {
@@ -42,7 +43,10 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     clearTimeout(id) { timers.delete(id); },
   });
   const transcript = (text, isFinal = false) => { for (const cb of [...listeners]) cb({ text, isFinal }); };
-  const layer = new VoiceInputLayer({ autoSend, handsFree, releaseEndsCapture, onClosed() {}, dismiss: () => layer.onRemoved(),
+  const layer = new VoiceInputLayer({ autoSend, handsFree, releaseEndsCapture,
+    onClosed() { closed = true; }, dismiss: () => layer.onRemoved(),
+    // A fake matcher: the one phrase given is a quick command.
+    quickCommand: quickCommand && (text => (text === quickCommand ? () => ran.push(text) : null)),
     actions: { requestRender() {}, startVoiceCapture(value) { starts++; endpointing = value; }, stopVoiceCapture() {
       if (synchronousFinal) transcript(synchronousFinal, true);
       return deferred ? completion : undefined;
@@ -50,7 +54,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     sendTargets: [{ id: 'send', label: 'Send', onSend: text => sent.push(text) }],
   });
   layer.startCapture();
-  return { layer, sent, refinements, transcript, starts: () => starts,
+  return { layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
     endpoint: () => speechEnd?.(), endpointing: () => endpointing,
     input: type => layer.handleInput({ type }, {}),
     frame() { layer.paint({}, () => ({})); return frame; },
@@ -210,6 +214,47 @@ test('cloud fallback and a synchronous final still send exactly once', () => {
     env.transcript('partial'); env.layer.endCapture(); env.timeout();
     assert.deepEqual(env.sent, [synchronousFinal ?? 'partial']);
   }
+});
+
+for (const autoSend of [true, false]) {
+  test(`a quick command runs once final, instead of ${autoSend ? 'the auto-send' : 'the menu'}, and sends nothing`, async () => {
+    const env = dialog({ autoSend, quickCommand: 'Open weather' });
+    env.transcript('Open weather'); env.layer.endCapture(); env.timeout();
+    assert.deepEqual(env.ran, []); // a partial is not checked
+    env.transcript('Open weather', true);
+    assert.deepEqual(env.ran, ['Open weather']);
+    assert.equal(env.closed(), true);
+    await env.complete(); env.timeout(); env.input('click');
+    assert.deepEqual([env.ran.length, env.sent, env.timers()], [1, [], 0]);
+  });
+
+  test(`an utterance that is no quick command still ${autoSend ? 'auto-sends' : 'waits in the menu'}`, async () => {
+    const env = dialog({ autoSend, quickCommand: 'Open weather' });
+    env.transcript('Open weather and tell me the forecast'); env.layer.endCapture();
+    env.transcript('Open weather and tell me the forecast', true); await env.complete();
+    if (!autoSend) {
+      assert.deepEqual([env.sent, env.closed()], [[], false]);
+      env.input('click');
+    }
+    assert.deepEqual([env.ran, env.sent], [[], ['Open weather and tell me the forecast']]);
+  });
+}
+
+test('a quick command finalized before the capture ended runs when the wait for a trailing final runs out', async () => {
+  const env = dialog({ quickCommand: 'next' });
+  env.transcript('next', true); env.layer.endCapture(); await env.complete();
+  assert.deepEqual(env.ran, []);
+  env.timeout();
+  assert.deepEqual([env.ran, env.closed()], [['next'], true]);
+});
+
+test('Continue drops a pending quick-command check', async () => {
+  const env = dialog({ quickCommand: 'next' });
+  env.transcript('next'); env.layer.endCapture(); await env.complete();
+  env.nextCapture();
+  env.input('long-press');
+  env.transcript('next', true); env.timeout();
+  assert.deepEqual([env.ran, env.closed(), env.starts()], [[], false, 2]);
 });
 
 /** The Android voice bridge over a fake native controller (on-device recognition only). */

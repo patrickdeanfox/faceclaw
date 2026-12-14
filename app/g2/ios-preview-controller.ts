@@ -2,7 +2,8 @@ import { startRemoteInput } from "../remote/service"
 import type { KeyboardInputSession } from '../ui/shell/keyboard-input'
 import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
 import { bindIosNotifications, iosNotificationsChanged, onIosNotificationPopup, readActiveNotifications } from '../native/notification-icons.ios'
-import { launcherEntries } from '../apps/launcher'
+import { launcherEntries, voiceCommandApps } from '../apps/launcher'
+import { matchVoiceCommand, type VoiceCommand } from '../ui/voice-commands'
 import { discardZeroedEvenHubPackage, getInstalledEvenHubAppById, installedEvenHubPackageId, uninstallEvenHubPackage } from '../apps/evenhub/installed-apps'
 import { isInstalledPackagePresent } from '../apps/evenhub/updates'
 import { launchEvenHubCard, openEvenHubStoreForPackage } from '../apps/evenhub'
@@ -226,6 +227,7 @@ export class IosPreviewController {
         get history() { return session.history },
       } : null),
       prepareVoiceCapture: () => this.prepareVoiceCapture(),
+      quickVoiceCommand: (text, dictating) => this.quickVoiceCommand(text, dictating),
       getScreenTimeoutMs: () => null,
       requestShellRender: () => this.requestShellRender(),
       onWindowsChanged: () => { this.requestShellRender(); this.syncEvenHubPhoneUi(); this.wearRemote?.schedulePublish() },
@@ -698,6 +700,35 @@ export class IosPreviewController {
     })
     this.inputQueue = task.catch(error => this.fail(error))
     return task
+  }
+  /**
+   * The voice dialog's quick commands (app/ui/voice-commands.ts), as on
+   * Android (dashboard-controller.ts quickVoiceCommand): how to run the
+   * utterance when it is one, else null to leave it to the dialog and the assistant.
+   */
+  private quickVoiceCommand(text: string, dictating: boolean): (() => void) | null {
+    const command = matchVoiceCommand(text, voiceCommandApps(ALL_APPS), dictating)
+    return command ? () => this.runVoiceCommand(command) : null
+  }
+  /** On the controller queue with physical input; a word stands in for its ring gesture. */
+  private runVoiceCommand(command: VoiceCommand): void {
+    this.inputQueue = this.inputQueue.then(async () => {
+      switch (command.kind) {
+        case 'open':
+          console.log(`[ios-preview] voice command: open ${command.appId}`)
+          await this.launchApp(command.appId)
+          return
+        case 'sleep':
+          console.log('[ios-preview] voice command: sleep')
+          shell.sleep()
+          this.requestShellRender()
+          return
+        case 'gesture':
+          console.log(`[ios-preview] voice command: ${command.gesture}`)
+          await this.receiveInput(makeInputEvent({ type: command.gesture, source: 'ring' }))
+          return
+      }
+    }).catch(error => this.fail(error))
   }
   private async receiveInput(event: InputEvent, headTilt = false): Promise<void> {
     // Input can change the foreground app or the display state, and the shell doesn't announce those.
