@@ -13,6 +13,8 @@ import { menuAnimationDurationMs, nextAnimationToken } from "../../ui/menu-anima
 import { type MenuBox } from "../../ui/menu-core";
 import { WINDOW_MENU_LAYOUT } from "../../ui/window-menu";
 import { onAnySettingChanged } from "../../ui/dashboard-settings";
+import { getHiddenApps, getHiddenAppsFingerprint, setAppHidden } from "../../ui/hidden-apps";
+import { hiddenAppsMenu } from "./hidden-apps-menu";
 import { createInProcessWindow } from "../../ui/shell/in-process-window";
 import {
   getFolderAssignments,
@@ -166,9 +168,15 @@ class LauncherGridLayer implements Layer {
     return this.entries();
   }
 
+  /** The apps the grid shows: all of them, less the ones the user hid. */
+  private shownApps(): LauncherAppEntry[] {
+    const hidden = getHiddenApps();
+    return this.options.apps().filter((app) => !hidden.has(app.appId));
+  }
+
   /** The top grid's cells, computed fresh from the folder state. */
   private entries(): LauncherGridEntry[] {
-    const apps = this.options.apps();
+    const apps = this.shownApps();
     const byAppId = new Map(apps.map((app) => [app.appId, app]));
     const assignments = getFolderAssignments();
     const entries: LauncherGridEntry[] = [];
@@ -187,7 +195,7 @@ class LauncherGridLayer implements Layer {
 
   /** A folder's apps, in label order. */
   folderApps(name: string): LauncherAppCell[] {
-    const byAppId = new Map(this.options.apps().map((app) => [app.appId, app]));
+    const byAppId = new Map(this.shownApps().map((app) => [app.appId, app]));
     return (getFolders().get(name) ?? [])
       .map((appId) => byAppId.get(appId))
       .filter((app): app is LauncherAppEntry => !!app)
@@ -259,7 +267,7 @@ class LauncherGridLayer implements Layer {
    */
   menuItems(): MenuItem[] {
     const entry = haloChrome() ? this.picker.selectedEntry() : this.folder ? this.folder.selectedApp : this.grid.selectedItem;
-    if (!entry || entry.kind !== "app") return [];
+    if (!entry || entry.kind !== "app") return [this.hiddenAppsItem()];
     const app = this.options.apps().find((candidate) => candidate.appId === entry.appId);
     const cardAppId = app?.cardAppId;
     return [
@@ -283,6 +291,16 @@ class LauncherGridLayer implements Layer {
           );
         },
       },
+      {
+        label: "Hide",
+        onSelect: (ctx) => {
+          ctx.stack.pop();
+          // The app's cell is gone: close the folder it was in if that was the last one, as for an uninstall.
+          setAppHidden(entry.appId, true);
+          this.grid.enterRowMode();
+        },
+      },
+      this.hiddenAppsItem(),
       ...(app?.uninstallable
         ? [{
             label: "Uninstall",
@@ -310,6 +328,17 @@ class LauncherGridLayer implements Layer {
           } satisfies MenuItem]
         : []),
     ];
+  }
+
+  /** The context menu's row for unhiding apps: every app with a switch. */
+  private hiddenAppsItem(): MenuItem {
+    return {
+      label: "Hidden apps",
+      onSelect: (ctx) => {
+        ctx.stack.pop();
+        ctx.stack.push(hiddenAppsMenu(this.options.apps()));
+      },
+    };
   }
 
   /**
@@ -699,9 +728,9 @@ export function createLauncherWindow(options: LauncherOptions): ShellWindow {
   // keeps every unrelated setting change from repainting the launcher. The
   // launcher is pinned for the app's lifetime, so the subscription never needs
   // tearing down.
-  let lastState = `${getFolderStateFingerprint()}\n${launcherAppsFingerprint(options.apps())}`;
+  let lastState = `${getFolderStateFingerprint()}\n${getHiddenAppsFingerprint()}\n${launcherAppsFingerprint(options.apps())}`;
   onAnySettingChanged(() => {
-    const state = `${getFolderStateFingerprint()}\n${launcherAppsFingerprint(options.apps())}`;
+    const state = `${getFolderStateFingerprint()}\n${getHiddenAppsFingerprint()}\n${launcherAppsFingerprint(options.apps())}`;
     if (state === lastState) return;
     lastState = state;
     gridLayer.closeEmptyFolder(created.stack);
