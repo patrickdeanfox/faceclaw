@@ -1113,6 +1113,14 @@ export const wakeWordActionSetting = new ConfigSettingEnum<WakeWordAction>({
  * Toggled from the Transcribe and Translate apps' menus. One setting for
  * both: they share the mic stream, so its audio is either being saved or not.
  */
+export const voiceCommandsSetting = new ConfigSettingBoolean({
+  id: "voice-commands",
+  label: "Voice commands",
+  storageKey: "voice.commands",
+  defaultValue: false,
+  description: "Keep the microphone on so Back and Home can be spoken, and so a screen's own words work. Uses battery.",
+});
+
 export const saveRecordingSetting = new ConfigSettingBoolean({
   id: "save-recording",
   label: "Save Recording",

@@ -41,6 +41,7 @@ const menu = load('app/ui/menu.ts', {
 function fixture(initial = '50', viewport = { x: 64, y: 124, width: 576, height: 260 }) {
   let value = initial, writes = 0, closed = 0;
   const settings = {
+    voiceCommandsSetting: { get: () => false },
     brightnessSetting: { get: () => value, set: (next) => { value = next; writes++; } },
     brightnessSettingToLevel: (value) => value === 'auto' ? null : Number(value),
   };
@@ -134,6 +135,8 @@ test('the System entries hide Brightness in Auto, and picking it opens the picke
   const { shell } = load('app/ui/shell/shell.ts', {
     '../../graphics/image': graphics, '../layers': layers, '../menu': menu, '../gestures': gestures,
     '../dashboard-settings': f.settings, './geometry': f.geometry, './brightness-picker-layer': f.picker,
+    '../../native/voice-control': { voiceControlBridge: { onTranscript: () => () => {} } },
+    '../voice-commands': { matchVoiceCommand: () => null, SHELL_VOICE_COMMANDS: [] },
     '../system-menu': systemMenu,
     './chrome-layer': { ShellChromeLayer: class {} },
     './notification-modal-queue': load('app/ui/shell/notification-modal-queue.ts'),

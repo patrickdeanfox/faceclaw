@@ -20,6 +20,8 @@ import type { KeyEvent } from "../../g2/keyboard/keys";
 import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from "../layers";
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
+import { voiceControlBridge } from "../../native/voice-control";
+import { matchVoiceCommand, SHELL_VOICE_COMMANDS } from "../voice-commands";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
@@ -53,6 +55,7 @@ import {
   statusBarVisibilitySetting,
   timeFormatSetting,
   wakeWordActionSetting,
+  voiceCommandsSetting,
   windowBorderSetting,
 } from "../dashboard-settings";
 import {
@@ -353,6 +356,8 @@ export type ShellInputOutcome = { shell: boolean; window: boolean };
  * reply; "error" the message; "closed" fires when the overlay leaves the
  * stack by any path.
  */
+const VOICE_COMMANDS_CLIENT = "voice-commands";
+
 export type AssistantActivityEvent = {
   phase: "thinking" | "streaming" | "done" | "error" | "closed";
   text: string;
@@ -531,6 +536,7 @@ class Shell {
   // notification icons and the battery indicators.
   private readonly trayIcons = new Map<string, { icon: GrayImage; widget?: TrayWidget }>();
   private activeVoiceLayer: VoiceInputLayer | null = null;
+  private voiceCommandsStop: (() => void) | null = null;
   /**
    * A held press the shell took for itself is still down: one that woke the
    * screen (a press and hold, or short-then-long), or a long press that
@@ -611,6 +617,41 @@ class Shell {
     this.stack.setActions(config.actions);
     this.subscribeToChromeSettings();
     this.subscribeToAmbientCards();
+    this.syncVoiceCommands();
+  }
+
+  /**
+   * While the Voice commands setting is on, hold the microphone for it and
+   * listen to final transcripts. Off releases the hold.
+   */
+  private syncVoiceCommands(): void {
+    const enabled = voiceCommandsSetting.get();
+    if (enabled && !this.voiceCommandsStop) {
+      this.voiceCommandsStop = voiceControlBridge.onTranscript((event) => {
+        if (event.isFinal) this.handleVoiceCommand(event.text);
+      });
+      void this.config.actions.startContinuousVoiceCapture(VOICE_COMMANDS_CLIENT);
+    } else if (!enabled && this.voiceCommandsStop) {
+      this.voiceCommandsStop();
+      this.voiceCommandsStop = null;
+      void this.config.actions.stopContinuousVoiceCapture(VOICE_COMMANDS_CLIENT);
+    }
+  }
+
+  /**
+   * Run the word the user said. The top screen's own words win when it
+   * declares any; otherwise Back and Home. Nothing runs while the voice
+   * dialog is open, so the two do not fight over the same speech.
+   */
+  private handleVoiceCommand(text: string): void {
+    if (this.activeVoiceLayer || this.voiceDialogPending) return;
+    const declared = this.stack.topVoiceCommands();
+    const id = matchVoiceCommand(text, declared.length ? declared : SHELL_VOICE_COMMANDS);
+    if (!id) return;
+    if (declared.length) this.stack.runTopVoiceCommand(id);
+    else if (id === "back") {
+      if (!this.stack.isAtBase()) this.stack.pop();
+    } else this.stack.clearToBase();
   }
 
   // Ambient (encounter) cards live in the chrome paint; a posted or expired
@@ -632,6 +673,7 @@ class Shell {
     this.chromeSettingsSubscribed = true;
     this.lastChromeSettingsKey = chromeSettingsKey();
     onAnySettingChanged(() => {
+      this.syncVoiceCommands();
       const key = chromeSettingsKey();
       if (key === this.lastChromeSettingsKey) return;
       this.lastChromeSettingsKey = key;

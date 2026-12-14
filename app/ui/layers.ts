@@ -6,6 +6,7 @@ import { type ConfigSettingBoolean, type ConfigSettingString, type VoiceProvider
 import { type VoiceReplay } from "../native/voice-control";
 import { directionalFallback, isDirectionalInput, type InputEvent } from "./gestures";
 import { toViewport, type Viewport, type ViewportSize } from "./viewport";
+import { type VoiceCommand } from "./voice-commands";
 
 export type TextSettingsEditToggle = {
   setting: ConfigSettingBoolean;
@@ -165,6 +166,10 @@ export interface Layer {
    * the shell then has no app destination to offer.
    */
   receiveTextInput?(text: string, ctx: LayerContext): void;
+  /** The words this screen accepts by voice, shown on the SAY pill. Absent means none. */
+  voiceCommands?(): readonly VoiceCommand[];
+  /** A voice command this layer declared was spoken while it is on top. */
+  handleVoiceCommand?(id: string, ctx: LayerContext): Promise<void> | void;
 }
 
 export class LayerStack {
@@ -264,6 +269,16 @@ export class LayerStack {
     this.layers.splice(index, 1);
     notifyRemoved(layer);
     return true;
+  }
+
+  /** The words the top layer accepts by voice; none when it declares none. */
+  topVoiceCommands(): readonly VoiceCommand[] {
+    return this.layers[this.layers.length - 1]?.voiceCommands?.() ?? [];
+  }
+
+  /** Run a voice command the top layer declared. */
+  runTopVoiceCommand(id: string): void {
+    void this.layers[this.layers.length - 1]?.handleVoiceCommand?.(id, this.ctx);
   }
 
   isAtBase(): boolean {
