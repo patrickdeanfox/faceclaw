@@ -20,7 +20,6 @@ import type { KeyEvent } from "../../g2/keyboard/keys";
 import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from "../layers";
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
-import { stopSpeaking } from "../../native/speech-out";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
@@ -109,6 +108,7 @@ import {
   screenWidth,
 } from "./geometry";
 import type { AppSwitcherPosition } from "../dashboard-settings";
+import { stopSpeaking } from "../../native/speech-out";
 import type { Viewport } from "../viewport";
 
 /**
