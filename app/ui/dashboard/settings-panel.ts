@@ -3,11 +3,12 @@ import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText } from "../../graphics/textwrap";
 import { InputEvent } from "../gestures";
 import { Layer, LayerContext, PaintBelow } from "../layers";
-import { isMenuItemDisabled, MenuItem, MenuLayer, openModalMenu } from "../menu";
+import { isMenuItemDisabled, MenuItem, MenuLayer, menuRowTextValue, openModalMenu } from "../menu";
 import { Menu } from "../menu-core";
 import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight } from "../metrics";
 import { shell } from "../shell/shell";
 import type { Viewport } from "../viewport";
+import { haloFont, haloStyle, HALO_BRIGHT, HALO_DIM, HALO_SEPARATOR } from "../halo/halo";
 
 /**
  * One left-column entry. `items` are the right-column rows (reusing the shared
@@ -38,6 +39,11 @@ export type SettingsSection = {
 };
 
 const LEFT_W = 150;
+/** Halo's columns: the sections' width, and the gap to the rows (no divider line). */
+const HALO_LEFT_W = 170;
+const HALO_COLUMN_GAP = 16;
+/** How bright a section's rows show while they are only a preview. */
+const HALO_PREVIEW_DIM = 0.6;
 /** Between the left column's rows and the divider, and between the divider and the right column's content. */
 const DIVIDER_GAP_LEFT = 8;
 const DIVIDER_GAP_RIGHT = 14;
@@ -79,7 +85,9 @@ export class SettingsPanelLayer implements Layer {
       highlight: { radius: 6 },
       getHeight: () => listRowHeight(getDefaultSmallFont()),
       draw: ({ image, item, x, y, selected }) => {
-        image.drawText(getDefaultSmallFont(), x + ROW_TEXT_X, y + LIST_ROW_TEXT_INSET, item.label, selected ? 255 : 200);
+        // Halo: inside a section, the other sections go dim; the one you are in stays outlined.
+        const value = haloStyle() ? (this.focus === "right" && !selected ? HALO_DIM : HALO_BRIGHT) : selected ? 255 : 200;
+        image.drawText(getDefaultSmallFont(), x + ROW_TEXT_X, y + LIST_ROW_TEXT_INSET, item.label, value);
       },
     });
     this.rightMenu = new Menu<MenuItem>({
@@ -107,7 +115,7 @@ export class SettingsPanelLayer implements Layer {
           });
         } else {
           image.drawText(getDefaultSmallFont(), x + ROW_TEXT_X, y + LIST_ROW_TEXT_INSET, item.label,
-            disabled ? 70 : selected ? 255 : 200);
+            menuRowTextValue(selected, disabled));
         }
       },
     });
@@ -115,6 +123,11 @@ export class SettingsPanelLayer implements Layer {
 
   private section(): SettingsSection {
     return this.leftMenu.selectedItem ?? this.sections[0]!;
+  }
+
+  /** Halo's top row: "Settings", then the section once you are in it. */
+  where(): string {
+    return this.focus === "right" ? `Settings${HALO_SEPARATOR}${this.section().label}` : "Settings";
   }
 
   /**
@@ -172,11 +185,12 @@ export class SettingsPanelLayer implements Layer {
     const { top, bottom: listBottom, divX, rightX, rightW } = panelColumns(viewport);
 
     // Left column: section labels.
-    this.leftMenu.paint(image, { x: padding.left, y: 0, width: LEFT_W, height, padTop: padding.top, padBottom: padding.bottom },
+    const halo = haloStyle();
+    this.leftMenu.paint(image, { x: padding.left, y: 0, width: halo ? HALO_LEFT_W : LEFT_W, height, padTop: padding.top, padBottom: padding.bottom },
       appFocused && this.focus === "left");
 
-    // Column divider (a light rule, not a full border).
-    image.drawLine(divX, top, divX, listBottom, 40);
+    // Column divider (a light rule, not a full border). Halo keeps the middle clear of lines.
+    if (!halo) image.drawLine(divX, top, divX, listBottom, 40);
 
     // Right column: the highlighted section's contents.
     let rightTop = top;
@@ -197,14 +211,18 @@ export class SettingsPanelLayer implements Layer {
       const listEnd = description ? listBottom - description : height;
       if (listEnd > rightTop) {
         this.paintCtx = ctx;
+        // Halo: while focus is on the sections, their rows are a dim preview.
+        const preview = halo && this.focus === "left";
+        const target = preview ? new GrayImage(width, height, 0) : image;
         try {
-          this.rightMenu.paint(image, {
+          this.rightMenu.paint(target, {
             x: rightX - RIGHT_ROW_OVERHANG, y: listTop, width: rightW + RIGHT_ROW_OVERHANG, height: listEnd - listTop,
             padTop: fromEdge ? padding.top : 0, padBottom: description ? 0 : padding.bottom,
           }, appFocused);
         } finally {
           this.paintCtx = null;
         }
+        if (preview) image.bitBlt(target.dimmed(HALO_PREVIEW_DIM), 0, 0, { transparentZero: true });
       }
     }
 
@@ -264,6 +282,14 @@ export class SettingsPanelLayer implements Layer {
     const top = listBottom - (lines.length * lineStep(font) + 10);
     // 1 is opaque black in the plane model (0 is transparent).
     image.fillRect(rightX - 2, top, rightW + 4, listBottom - top, 1);
+    // Halo: the help text sits under the rows, small and dim, with no rule.
+    if (haloStyle()) {
+      const caption = haloFont("caption");
+      for (let i = 0; i < lines.length; i++) {
+        image.drawText(caption, rightX + ROW_TEXT_X, top + 6 + i * lineStep(font), lines[i]!, HALO_DIM);
+      }
+      return;
+    }
     image.drawLine(rightX, top, rightX + rightW, top, 40);
     for (let i = 0; i < lines.length; i++) {
       image.drawText(font, rightX + 4, top + 6 + i * lineStep(font), lines[i]!, 150);
@@ -335,6 +361,10 @@ export class SettingsPanelLayer implements Layer {
  */
 function panelColumns(viewport: Viewport): { top: number; bottom: number; divX: number; rightX: number; rightW: number } {
   const { width, height, padding } = viewport;
+  if (haloStyle()) {
+    const rightX = padding.left + HALO_LEFT_W + HALO_COLUMN_GAP;
+    return { top: padding.top, bottom: height - padding.bottom, divX: rightX, rightX, rightW: width - rightX - padding.right };
+  }
   const divX = padding.left + LEFT_W + DIVIDER_GAP_LEFT;
   const rightX = divX + DIVIDER_GAP_RIGHT;
   return { top: padding.top, bottom: height - padding.bottom, divX, rightX, rightW: width - rightX - padding.right };

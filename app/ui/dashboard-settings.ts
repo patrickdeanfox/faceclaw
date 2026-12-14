@@ -22,7 +22,11 @@ import { shouldShowNotificationOnGlasses } from "../native/notification-sources"
 import { normalizeWhisperServerUrl } from "../native/whisper-server-stt";
 import { normalizeOpenAiCompatibleUrl } from "../native/openai-chat";
 import { isValidSpotifyClientId, SPOTIFY_CLIENT_ID_KEY } from "../native/spotify-auth";
-import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, openModalMenu } from "./menu";
+import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, menuRowTextValue, openModalMenu } from "./menu";
+import { haloFont, haloStyle, HALO_DIM } from "./halo/halo";
+
+/** Halo: what the picker names the current value by. */
+const CURRENT_VALUE_LABEL = "Current";
 import { ANIMATION_SPEEDS, animationSpeedLabel, scaleAnimationDuration, type AnimationSpeed } from "./animation-speed";
 import { MENU_ANIMATION_KEY } from "./menu-animation-pref";
 import { LIST_ROW_TEXT_INSET, lineStep } from "./metrics";
@@ -1822,13 +1826,25 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       const items = setting.values.map((value): MenuItem => ({
         label: setting.displayValue(value),
         disabled: () => setting.isDisabled(value),
+        marked: () => setting.get() === value,
         onSelect: () => {
           const oldValue = setting.get();
           setting.set(value);
           opts?.onChange?.(ctx, value, oldValue);
           ctx.stack.pop();
         },
-        render: ({ image, x, y, disabled }) => {
+        render: ({ image, x, y, width, disabled }) => {
+          // Halo outlines the current value (MenuItem.marked) and names it on the right.
+          if (haloStyle()) {
+            const font = getDefaultSmallFont();
+            image.drawText(font, x, y + LIST_ROW_TEXT_INSET, setting.displayValue(value), menuRowTextValue(false, disabled));
+            if (setting.get() === value) {
+              const caption = haloFont("caption");
+              image.drawText(caption, x + width - Math.ceil(caption.measureText(CURRENT_VALUE_LABEL)), y + LIST_ROW_TEXT_INSET + font.ascent - caption.ascent,
+                CURRENT_VALUE_LABEL, HALO_DIM);
+            }
+            return;
+          }
           const selected = setting.get() === value ? " *" : "";
           image.drawText(
             getDefaultSmallFont(),
@@ -1841,6 +1857,7 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       }));
       const footer = opts?.pickerFooter;
       openModalMenu(ctx, label, items, Math.max(0, setting.values.indexOf(current)), {
+        help: setting.description,
         footer: footer?.text,
         onClosed: footer?.open(() => ctx.actions.requestRender()),
       });
