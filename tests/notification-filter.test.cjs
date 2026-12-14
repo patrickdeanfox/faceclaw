@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { bordered } = require('./helpers/viewport.cjs');
@@ -124,7 +125,7 @@ function ui(fontSize = 12, iconSize = 25) {
     './gestures': {},
   };
   const requireModule = (name) => {
-    assert.ok(name in dependencies, `Unexpected dependency ${name}`);
+    if (isHaloModule(name) && !(name in dependencies)) return haloOff; assert.ok(name in dependencies, `Unexpected dependency ${name}`);
     return dependencies[name];
   };
   dependencies['./menu-core'] = load('app/ui/menu-core.ts', requireModule);

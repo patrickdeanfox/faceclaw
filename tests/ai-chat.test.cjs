@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +13,7 @@ function load(file, deps, globals = {}) {
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, { exports, console, setTimeout, clearTimeout, ...globals, require(name) {
-    assert.ok(name in deps, `Unexpected import ${name} in ${file}`);
+    if (isHaloModule(name) && !(name in deps)) return haloOff; assert.ok(name in deps, `Unexpected import ${name} in ${file}`);
     return deps[name];
   } });
   return exports;

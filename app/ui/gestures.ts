@@ -1,4 +1,5 @@
 import type { RingInput } from "../g2/ring-input";
+import { haloGlyphHint } from "./halo/intents";
 
 /**
  * Where an input came from. The ring and the glasses' arms are the stock
@@ -173,10 +174,22 @@ export const GESTURE_LONG_PRESS = "—";
 export const GESTURE_SHORT_THEN_LONG_PRESS = GESTURE_CLICK + GESTURE_LONG_PRESS;
 
 /**
+ * Whether hints use Halo's words: set by ui/halo/halo.ts when it loads (it
+ * reads the settings store, which this leaf module must not import). Off
+ * until then.
+ */
+let haloHintReader: () => boolean = () => false;
+export function setHaloHintReader(reader: () => boolean): void {
+  haloHintReader = reader;
+}
+
+/**
  * Join "glyph action" hint pairs into a single line, e.g.
  *   gestureHints([[GESTURE_CLICK, "save"], [GESTURE_DOUBLE_CLICK, "back"]])
  *   => "● save   ●● back"
  */
 export function gestureHints(pairs: Array<[string, string]>): string {
+  // Halo names the gestures in words, joined as its hint line is.
+  if (haloHintReader()) return haloGlyphHint(pairs);
   return pairs.map(([glyph, action]) => `${glyph} ${action}`).join("   ");
 }
