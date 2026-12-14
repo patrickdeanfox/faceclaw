@@ -250,7 +250,7 @@ test('reopening Navidrome settings masks the saved password on the phone and gla
     if (id.includes('navidrome-model')) return require('../.test-build/app/native/navidrome-model.js');
     return {
       Layer: class {}, ASSISTANT_MODEL_CHOICES: [], getDefaultSmallFont: () => ({ lineHeight: 12 }),
-      wrapText: () => [], lineStep: () => 14,
+      wrapText: () => [], lineStep: () => 14, gestureHints: () => '',
       GrayImage: class { drawText(_font, _x, _y, text) { drawn.push(text); } },
     };
   }, { global: { isIOS: false } });

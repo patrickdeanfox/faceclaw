@@ -496,7 +496,7 @@ export class VoiceInputLayer implements Layer {
           ? gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "close"]])
           : gestureHints([[GESTURE_DOUBLE_CLICK, "close"]]);
       case "continuing":
-        if (!this.capturing) return `${GESTURE_DOUBLE_CLICK} cancel`;
+        if (!this.capturing) return gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]);
         if (this.continuationHeld) return HELD_PRESS_HINT;
         return gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "cancel"]]);
       case "refining":

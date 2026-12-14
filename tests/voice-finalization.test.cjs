@@ -31,7 +31,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     } },
     '../../native/anthropic': { refineDictation(options) { refinements.push(options); return { cancel() {} }; } },
     '../dashboard-settings': { anthropicApiKeySetting: { get: () => apiKey } },
-    '../gestures': { GESTURE_DOUBLE_CLICK: '●●', gestureHints: () => '' },
+    '../gestures': { GESTURE_DOUBLE_CLICK: '●●', gestureHints: (pairs) => pairs.map(([glyph, action]) => `${glyph} ${action}`).join('   ') },
     './input-dialog': {
       paintInputDialog(_image, options) { frame = options; },
       createInputDialogMenu: (items, selectedIndex) => new Menu({ items, selectedIndex, wrap: true, getHeight: () => 1, draw() {} }),
