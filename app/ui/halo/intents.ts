@@ -45,6 +45,12 @@ const HEAD_GESTURES: Partial<Record<HaloIntent, string>> = {
   sleep: "double nod",
 };
 
+/**
+ * The longest hint line that fits beside the wheel: 472 px of 6 px Terminus
+ * characters. A line that gets longer with head words falls back to the ring's.
+ */
+const HINT_MAX_CHARS = 78;
+
 /** Whether head gestures are on, set by halo.ts, which reads the setting. */
 let headGesturesReader: () => boolean = () => false;
 export function setHeadGestureReader(reader: () => boolean): void {
@@ -58,9 +64,14 @@ export type HaloHintItem = readonly [HaloIntent, string];
  * The hint line for a screen: each intent's gesture and what it does here,
  * joined with " · ": "Swipe to turn · Tap to open · Hold to talk". While
  * head gestures are on (`head`), gestures that have a head equivalent name
- * both ("Tap or nod to open").
+ * both ("Tap or nod to open"), unless that line would not fit (HINT_MAX_CHARS).
  */
 export function haloHint(items: readonly HaloHintItem[], head = headGesturesReader()): string {
+  const line = hintLine(items, head);
+  return head && line.length > HINT_MAX_CHARS ? hintLine(items, false) : line;
+}
+
+function hintLine(items: readonly HaloHintItem[], head: boolean): string {
   return items.map(([intent, verb]) => {
     const ring = RING_GESTURES[intent];
     const headGesture = head ? HEAD_GESTURES[intent] : undefined;
@@ -97,11 +108,17 @@ const ACTION_WORDS: Record<string, string> = {
  * for options").
  */
 export function haloGlyphHint(pairs: ReadonlyArray<readonly [string, string]>): string {
+  const head = headGesturesReader();
+  const line = glyphLine(pairs, head);
+  return head && line.length > HINT_MAX_CHARS ? glyphLine(pairs, false) : line;
+}
+
+function glyphLine(pairs: ReadonlyArray<readonly [string, string]>, head: boolean): string {
   return pairs.map(([glyph, action]) => {
     const words = GLYPH_WORDS[glyph];
     if (!words) return `${glyph} ${action}`;
     if (words.menu) return `${words.gesture} for ${action}`;
-    const gesture = headGesturesReader() && words.head ? `${words.gesture} or ${words.head}` : words.gesture;
+    const gesture = head && words.head ? `${words.gesture} or ${words.head}` : words.gesture;
     return `${gesture} to ${ACTION_WORDS[action] ?? action}`;
   }).join(" · ");
 }

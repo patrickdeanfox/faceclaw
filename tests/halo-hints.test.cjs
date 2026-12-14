@@ -21,8 +21,7 @@ test('with head gestures on, hints name the nod, double nod and tilt beside the 
   headOn = true;
   assert.equal(haloHint(LAUNCHER), 'Swipe or tilt to turn · Tap or nod to open · Double tap or double nod to close');
   assert.equal(haloHint([['sleep', 'sleep']]), 'Double tap or double nod to sleep');
-  assert.equal(haloGlyphHint(GLYPHS),
-    'Tap or nod to save · Double tap or double nod to go back · Swipe or tilt to move · Hold to talk · Tap and hold for menu');
+  assert.equal(haloGlyphHint(GLYPHS.slice(0, 2)), 'Tap or nod to save · Double tap or double nod to go back');
 });
 
 test('gestures with no head equivalent keep their words', () => {
@@ -35,4 +34,12 @@ test('a caller can still say whether head gestures are named', () => {
   assert.equal(haloHint([['accept', 'open']], false), 'Tap to open');
   headOn = false;
   assert.equal(haloHint([['accept', 'open']], true), 'Tap or nod to open');
+});
+
+test('a hint that gets too long with the head words keeps the ring words only', () => {
+  headOn = true;
+  const long = [[TAP, 'change gamma'], [DOUBLE_TAP, 'go back'], [SWIPE, 'change the size']];
+  assert.equal(haloGlyphHint(long), 'Tap to change gamma · Double tap to go back · Swipe to change the size');
+  assert.ok(!haloGlyphHint(long).includes('nod'));
+  assert.ok(haloHint([['move', 'turn'], ['accept', 'enter'], ['sleep', 'sleep']]).indexOf('nod') < 0);
 });
