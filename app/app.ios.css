@@ -25,27 +25,59 @@ Button {
 
 
 Page.main-page {
-  background-color: #ffffff;
-  color: #222222;
+  background-color: #f2f2f7;
+  color: #000000;
 }
+.ns-dark Page.main-page {
+  background-color: #000000;
+  color: #ffffff;
+}
+/* Native-style header: large title, a status line under it, a round "more" button. */
 .main-page .main-header {
-  background-color: #424242;
-  color: #ffffff;
-  padding: 0 0 0 16;
-  height: 56;
-}
-.main-page .action-bar-title { font-size: 18; font-weight: bold; color: #ffffff; }
-.main-page .action-bar-status { font-size: 14; color: #ffffff; margin-right: 12; }
-.main-page .action-bar-warning { font-size: 18; padding: 4 6; }
-.main-page .overflow-button {
   background-color: transparent;
-  color: #ffffff;
-  font-size: 24;
+  padding: 8 16 12 16;
+}
+.main-page .action-bar-title { font-size: 28; font-weight: bold; color: #000000; }
+.ns-dark .main-page .action-bar-title { color: #ffffff; }
+.main-page .status-row { margin-top: 2; }
+.main-page .status-dot { font-size: 10; color: #8e8e93; margin-right: 6; }
+.main-page .status-dot-on { color: #1f9d55; }
+.main-page .action-bar-status { font-size: 15; color: #6c6c70; }
+.ns-dark .main-page .action-bar-status { color: #aeaeb2; }
+.main-page .attention-pill {
+  font-size: 12;
+  font-weight: 600;
+  color: #8a4600;
+  background-color: #ffe8cc;
+  border-radius: 10;
+  padding: 2 8;
+  margin-left: 10;
+}
+.ns-dark .main-page .attention-pill { color: #ffb74d; background-color: #3a2a12; }
+.main-page .overflow-button {
+  background-color: #e5e5ea;
+  color: #1c1c1e;
+  font-size: 16;
   width: 44;
-  height: 48;
+  height: 44;
+  border-radius: 22;
   margin: 0;
   padding: 0;
 }
+.ns-dark .main-page .overflow-button { background-color: #1c1c1e; color: #f2f2f7; }
+/* The mirror is a rounded card; the image itself is clipped to it. */
+.main-page .mirror-card { border-radius: 22; }
+/* Control tiles and the touchpad: system fills, no elevation, larger radii. */
+.main-page .control-button {
+  background-color: #e5e5ea;
+  width: 72;
+  height: 64;
+  border-radius: 18;
+  margin: 0 4;
+}
+.main-page .control-button-last { margin-right: 0; }
+.ns-dark .main-page .control-button { background-color: #1c1c1e; }
+.main-page .touchpad { border-radius: 26; }
 .main-page .ble-bandwidth-indicator { color: #777777; font-size: 12; padding: 2 8; }
 
 .main-page .system-name-modal {

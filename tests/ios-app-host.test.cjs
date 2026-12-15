@@ -194,7 +194,7 @@ test('iOS bandwidth footer toggles live, polls only in foreground and resets its
     notifyPropertyChange() {}
     getActualSize() { return { width: 0, height: 0 }; }
     getViewById() { return null; }
-    static setRow() {} static setColumn() {}
+    static setRow() {} static setColumn() {} static setColumnSpan() {}
   }
   const core = { Application: { suspendEvent: 'suspend', resumeEvent: 'resume',
     on: (key, fn) => appEvents.set(key, fn), off: key => appEvents.delete(key) },

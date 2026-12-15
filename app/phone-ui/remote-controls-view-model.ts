@@ -102,6 +102,7 @@ export class RemoteControlsViewModel extends Observable {
     this.notifyPropertyChange("evenHubPhoneUiIcon", this.evenHubPhoneUiIcon);
     this.notifyPropertyChange("evenHubPhoneUiVisibility", this.evenHubPhoneUiVisibility);
     this.notifyPropertyChange("evenHubPhoneUiLabel", this.evenHubPhoneUiLabel);
+    this.notifyPropertyChange("evenHubPhoneUiTitle", this.evenHubPhoneUiTitle);
   }
 
   /** The app's own icon (white on transparent; the stylesheet tints it like the other buttons'). */
@@ -111,6 +112,11 @@ export class RemoteControlsViewModel extends Observable {
 
   get evenHubPhoneUiVisibility(): "visible" | "collapse" {
     return this._evenHubPhoneUi?.icon ? "visible" : "collapse";
+  }
+
+  /** The app's name, shown under the button's icon. */
+  get evenHubPhoneUiTitle(): string {
+    return this._evenHubPhoneUi?.title ?? "";
   }
 
   /** The button's accessibility label. */
