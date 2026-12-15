@@ -10,7 +10,10 @@
  * malformed or over a limit is skipped rather than drawn partly.
  */
 import { GrayImage, nibbleToGray } from "../../../graphics/image";
+import { drawCompanion } from "../../../ui/companion/blob";
+import { poseAt, type CompanionMood } from "../../../ui/companion/poses";
 import { fillHaloPill } from "../../../ui/halo/halo-pill";
+import { MOODS } from "../../../ui/voice-moods";
 
 /** Operation names. Keep in sync with the OP table in sdk/shim.ts. */
 export const SDK_OP = {
@@ -26,6 +29,7 @@ export const SDK_OP = {
   bitmap4: "b4",
   bitmap1: "b1",
   highlight: "hl",
+  companion: "cp",
 } as const;
 
 /** Per-frame budgets. Keep in sync with LIMITS in sdk/shim.ts. */
@@ -49,6 +53,12 @@ export const SDK_BITMAP1_MAX_SIDE = 64;
  * FONTS in sdk/shim.ts and sdk/faceclaw-sdk.d.ts.
  */
 export const SDK_FONT_SIZES = [24, 18, 32, 40, 14, 72] as const;
+
+/** The companion's square, in pixels on a side, and the moods it has. Keep in sync with COMPANION in sdk/shim.ts. */
+export const SDK_COMPANION_MIN_SIZE = 24;
+export const SDK_COMPANION_MAX_SIZE = 200;
+const SDK_COMPANION_MOODS: readonly CompanionMood[] = ["resting", ...MOODS];
+const MS_PER_S = 1000;
 
 export const SDK_ALIGN_LEFT = 0;
 export const SDK_ALIGN_CENTER = 1;
@@ -167,6 +177,20 @@ export function paintSdkFrame(
           drawn = drawTextBox(image, a[0]!, a[1]!, a[2]!, a[3]!, gray(a[4]!), a[5]!, a[6]!, a[7]!, text, fonts);
           if (drawn) textOps++;
         }
+        break;
+      }
+      case SDK_OP.companion: {
+        // x, y, size, how long it has been in the mood (ms), the mood.
+        if (imageOps >= SDK_MAX_IMAGE_OPS) break;
+        const a = integers(op, 1, 3);
+        const passed = op[4], mood = SDK_COMPANION_MOODS.find((one) => one === op[5]);
+        if (!a || !mood || typeof passed !== "number" || !Number.isFinite(passed) || passed < 0) break;
+        const side = a[2]!;
+        if (side < SDK_COMPANION_MIN_SIZE || side > SDK_COMPANION_MAX_SIZE || imagePixels + side * side > SDK_MAX_IMAGE_PIXELS) break;
+        drawCompanion(image, a[0]!, a[1]!, side, poseAt(mood, passed / MS_PER_S));
+        drawn = true;
+        imageOps++;
+        imagePixels += side * side;
         break;
       }
       case SDK_OP.bitmap4:

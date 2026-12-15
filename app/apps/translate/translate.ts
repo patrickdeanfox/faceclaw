@@ -1,6 +1,7 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { lineStep } from "../../ui/metrics";
+import { Companion } from "../../ui/companion/companion";
 import { MicLevelMeter, paintListeningHeader, RECORDING_FAILED_NOTICE } from "../../ui/listening-header";
 import { writeTextToDownloads } from "../../native/file-access";
 import { voiceControlBridge } from "../../native/voice-control";
@@ -13,6 +14,10 @@ import { resolveTranslationModel, streamTranslation } from "./translate-llm";
 import { resolveTranslateLanguage, spokenLanguageName, translateShowOriginalSetting } from "./translate-settings";
 
 const NO_MODEL_NOTICE = "No language model is set up.";
+
+/** The companion waits for the first words under the text, this far below it. */
+const COMPANION_SIZE = 72;
+const COMPANION_GAP = 8;
 
 /**
  * Live translation view. Continuous mic capture is owned by the app wrapper
@@ -33,6 +38,7 @@ export class TranslateLayer implements Layer {
   private readonly model = new TranslationModel();
   private readonly scroll = new TranscriptScroll();
   private readonly meter = new MicLevelMeter();
+  private companion: Companion | null = null;
   // The request in flight (the model tracks which job it is).
   private activeHandle: LlmStreamHandle | null = null;
   private requestRender: () => void = () => {};
@@ -46,6 +52,7 @@ export class TranslateLayer implements Layer {
   /** `isVisible` says whether the window is on screen (the level meter repaints only then). */
   start(requestRender: () => void, isVisible: () => boolean): void {
     this.requestRender = requestRender;
+    this.companion = new Companion(() => { if (isVisible()) requestRender(); });
     this.meter.start(requestRender, isVisible);
     this.unsubscribeTranscript = voiceControlBridge.onTranscript((event) => {
       if (this.model.accept(event)) {
@@ -88,15 +95,21 @@ export class TranslateLayer implements Layer {
     const maxWidth = layout.textWidth;
 
     let lines: TranslationLine[];
+    let waiting = false;
     if (this.problem) {
       lines = wrapTranscribeText(measure, `${this.problem}\n\nTap to check again.`, maxWidth).map((text) => ({ text, gray: 230 }));
     } else {
       lines = this.model.lines(measure, maxWidth, translateShowOriginalSetting.get());
       if (!lines.length) {
+        waiting = this.listening;
         const placeholder = this.listening ? "Listening..." : this.detail;
         lines = wrapTranscribeText(measure, placeholder, maxWidth).map((text) => ({ text, gray: 230 }));
       }
     }
+
+    if (waiting) this.companion?.feel("listening");
+    else this.companion?.stop();
+    this.companion?.paint(image, layout.textX, bodyTop + lines.length * step + COMPANION_GAP, COMPANION_SIZE);
 
     const firstLine = this.scroll.layout(lines.length, layout.pageLines);
     for (let index = firstLine; index < Math.min(lines.length, firstLine + layout.drawnLines); index++) {
@@ -132,6 +145,7 @@ export class TranslateLayer implements Layer {
   onRemoved(): void {
     this.removed = true;
     this.meter.stop();
+    this.companion?.stop();
     this.activeHandle?.cancel();
     this.activeHandle = null;
     this.unsubscribeTranscript?.();

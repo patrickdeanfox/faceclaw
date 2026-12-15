@@ -1,10 +1,7 @@
 import { type GrayImage } from "../../graphics/image";
 import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
-import { assistantCompanionSetting } from "../dashboard-settings";
 import { Companion } from "../companion/companion";
-import type { CompanionMood } from "../companion/poses";
-import { haloStyle } from "../halo/halo";
 import { asksBack } from "../voice-moods";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 
@@ -48,18 +45,12 @@ export class AssistantLayer implements Layer {
     this.companion = new Companion(() => this.actions.requestRender());
   }
 
-  /** Have the companion show a mood, if the wearer keeps one. Halo's dialog has room for it; the boxed one does not. */
-  private feel(mood: CompanionMood): void {
-    if (assistantCompanionSetting.get() && haloStyle()) this.companion.feel(mood);
-    else this.companion.stop();
-  }
-
   /** Shell: a new turn (initial utterance or follow-up) is starting. */
   startTurn(): void {
     this.phase = "thinking";
     this.replyText = "";
     this.status = "Thinking...";
-    this.feel("thinking");
+    this.companion.feel("thinking");
     this.menu.select(0);
     this.actions.requestRender();
   }
@@ -68,7 +59,7 @@ export class AssistantLayer implements Layer {
     this.replyText = textSoFar;
     if (this.phase === "thinking") {
       this.status = "Thinking...";
-      this.feel("thinking");
+      this.companion.feel("thinking");
     }
     this.actions.requestRender();
   }
@@ -76,7 +67,7 @@ export class AssistantLayer implements Layer {
   onToolActivity(label: string): void {
     if (this.phase === "thinking") {
       this.status = `→ ${label}`;
-      this.feel("working");
+      this.companion.feel("working");
     }
     this.actions.requestRender();
   }
@@ -84,7 +75,7 @@ export class AssistantLayer implements Layer {
   onTurnDone(): void {
     this.phase = "done";
     this.status = this.replyText.trim() ? "" : "(no reply)";
-    this.feel(asksBack(this.replyText) ? "unsure" : "done");
+    this.companion.feel(asksBack(this.replyText) ? "unsure" : "done");
     this.menu.select(0);
     this.actions.requestRender();
   }
@@ -92,7 +83,7 @@ export class AssistantLayer implements Layer {
   onError(message: string): void {
     this.phase = "error";
     this.status = message;
-    this.feel("error");
+    this.companion.feel("error");
     this.menu.select(0);
     this.actions.requestRender();
   }
@@ -107,8 +98,8 @@ export class AssistantLayer implements Layer {
       text: this.replyText,
       menu: inMenu ? this.menu : null,
       hint: inMenu ? undefined : gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]),
+      companion: this.companion,
     });
-    this.companion.paint(image);
     return image;
   }
 
@@ -118,7 +109,7 @@ export class AssistantLayer implements Layer {
         this.callbacks.onCancel();
         this.phase = "done";
         this.status = "Cancelled";
-        this.feel("resting");
+        this.companion.feel("resting");
         this.menu.select(0);
         this.actions.requestRender();
       }

@@ -21,6 +21,8 @@
     var MAX_TOKENS = 300;
     var STORE_KEY = "ask.last";
     var HINT = "tap to ask";
+    var COMPANION_SIZE = 88;
+    var COMPANION_STEP_MS = 200;
 
     // ---- state ----
     var sdk = window.faceclawSdk;
@@ -28,6 +30,7 @@
     var lines = [HINT];
     var firstLine = 0;
     var busy = false;
+    var mood = "resting";
 
     // ---- helpers ----
     function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
@@ -46,6 +49,7 @@
         var x = sdk.canvas.width / 2, y = sdk.canvas.height - 12;
         sdk.fillTriangle(x - 10, y - 8, x + 10, y - 8, x, y, 8);
       }
+      sdk.companion(sdk.canvas.width - MARGIN - COMPANION_SIZE, sdk.canvas.height - COMPANION_SIZE, COMPANION_SIZE, mood);
       sdk.present();
     }
     function show(text) {
@@ -60,18 +64,22 @@
     function ask() {
       if (busy) return;
       busy = true;
+      mood = "listening";
       sdk.voice.dictate().then(function (spoken) {
         question = spoken.trim();
         if (!question) throw new Error("I did not catch that.");
         setStatus("Asked: " + question);
+        mood = "thinking";
         return show("Thinking...");
       }).then(function () {
         return sdk.ai.ask(question, { system: SYSTEM, maxTokens: MAX_TOKENS });
       }).then(function (answer) {
         sdk.store.set(STORE_KEY, JSON.stringify({ question: question, answer: answer }));
+        mood = "done";
         return show(answer);
       }).catch(function (error) {
         log(error);
+        mood = "error";
         return show(String((error && error.message) || error));
       }).then(function () { busy = false; });
     }
@@ -88,7 +96,7 @@
       if (!sdk) { setStatus("This page needs the Faceclaw app SDK."); return; }
       sdk.run({
         init: function () {
-          sdk.setInterval(0);
+          sdk.setInterval(COMPANION_STEP_MS);
           sdk.onResize(function () { show(lines.join(" ")); });
           sdk.tools([{
             name: "ask",
@@ -104,6 +112,7 @@
             show(last.answer);
           }).catch(log);
         },
+        render: draw,
         event: function (event) {
           if (event === sdk.EVENT.TAP) ask();
           else if (event === sdk.EVENT.NEXT) scroll(pageSize() - 1 || 1);

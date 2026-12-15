@@ -2,6 +2,8 @@ import { type GrayImage } from "../../graphics/image";
 import { voiceControlBridge, type VoiceTranscriptEvent } from "../../native/voice-control";
 import { refineDictation, type AnthropicStreamHandle } from "../../native/anthropic";
 import { anthropicApiKeySetting } from "../dashboard-settings";
+import { Companion } from "../companion/companion";
+import type { CompanionMood } from "../companion/poses";
 import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, gestureHints, type InputEvent } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { type Menu } from "../menu-core";
@@ -129,6 +131,7 @@ export class VoiceInputLayer implements Layer {
   private unsubscribeStatus: (() => void) | null = null;
   private unsubscribeSpeechEnd: (() => void) | null = null;
 
+  private readonly companion: Companion;
   private readonly actions: LayerActions;
   private readonly onClosed: () => void;
   private readonly dismiss: () => void;
@@ -143,6 +146,7 @@ export class VoiceInputLayer implements Layer {
 
   constructor(options: VoiceInputLayerOptions) {
     this.actions = options.actions;
+    this.companion = new Companion(() => this.actions.requestRender());
     this.onClosed = options.onClosed;
     this.dismiss = options.dismiss;
     this.sendTargets = options.sendTargets;
@@ -344,12 +348,14 @@ export class VoiceInputLayer implements Layer {
     const image = paintBelow();
     const inMenu = this.phase === "menu";
     if (inMenu) this.menu.setItems(this.menuRows());
+    this.companion.feel(this.companionMood());
     paintInputDialog(image, {
       title: this.capturing && this.listening ? "Voice ●" : "Voice",
       status: this.stoppingCapture ? "Finishing transcription..." : this.status,
       text: this.displayText() || this.placeholderText(),
       menu: inMenu ? this.menu : null,
       hint: inMenu ? undefined : this.hintText(),
+      companion: this.companion,
     });
     return image;
   }
@@ -499,6 +505,7 @@ export class VoiceInputLayer implements Layer {
 
   onRemoved(): void {
     ++this.stopGeneration;
+    this.companion.stop();
     this.acceptingTranscript = false;
     this.pendingFollowup = false;
     this.unsubscribeTranscript?.();
@@ -543,6 +550,13 @@ export class VoiceInputLayer implements Layer {
       case "menu":
         return "(no speech detected)";
     }
+  }
+
+  private companionMood(): CompanionMood {
+    // The words may still be settling after the microphone closed.
+    if (this.phase === "refining" || this.stoppingCapture || this.pendingAutoSend || this.pendingQuickCommand) return "thinking";
+    if (this.phase === "menu") return this.displayText() ? "resting" : "unsure";
+    return "listening";
   }
 
   private hintText(): string {

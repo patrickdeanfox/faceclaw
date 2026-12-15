@@ -1,21 +1,18 @@
 /**
- * The assistant's companion on the glasses: keeps its mood, has the screen
- * drawn again while it moves, and draws it at the bottom right of Halo's
- * dialog. poses.ts says how it moves, blob.ts how it looks.
+ * The companion on the glasses: keeps its mood, has the screen drawn again
+ * while it moves, and draws it where it is asked to. The shell's dialogs and
+ * the apps that listen, think or ring each keep one. poses.ts says how it
+ * moves, blob.ts how it looks.
  */
 import type { GrayImage } from "../../graphics/image";
-import { HALO_MARGIN } from "../halo/halo";
-import { appViewportRect, minWindowHeight, minWindowTop } from "../shell/geometry";
+import { assistantCompanionSetting } from "../dashboard-settings";
+import { haloStyle } from "../halo/halo";
 import { drawCompanion } from "./blob";
-import { poseAt, type CompanionMood } from "./poses";
+import { movesForMs, poseAt, type CompanionMood } from "./poses";
 
-const SIZE = 88;
 /** Every picture goes to the glasses over Bluetooth, so it moves in few steps, and only while there is something to show. */
 const STEP_MS = 200;
 const MS_PER_S = 1000;
-/** Moods that last go on moving; the others end in a still pose after this long. */
-const MOVES_ON: readonly CompanionMood[] = ["thinking", "working"];
-const SETTLED_MS = 2000;
 
 export class Companion {
   private mood: CompanionMood | null = null;
@@ -24,14 +21,22 @@ export class Companion {
 
   constructor(private readonly requestRender: () => void) {}
 
+  /**
+   * Show a mood from now on, if the wearer keeps a companion; the mood it is
+   * already in goes on. It is part of Halo's look: the boxed one has no room.
+   */
   feel(mood: CompanionMood): void {
+    if (!assistantCompanionSetting.get() || !haloStyle()) {
+      this.stop();
+      return;
+    }
     if (mood === this.mood) return;
     this.mood = mood;
     this.since = Date.now();
     this.hold();
     this.timer = setInterval(() => {
       this.requestRender();
-      if (!MOVES_ON.includes(mood) && Date.now() - this.since >= SETTLED_MS) this.hold();
+      if (Date.now() - this.since >= movesForMs(mood)) this.hold();
     }, STEP_MS);
   }
 
@@ -41,16 +46,20 @@ export class Companion {
     this.mood = null;
   }
 
+  /** Whether there is one to draw. */
+  get shown(): boolean {
+    return this.mood !== null;
+  }
+
   private hold(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
   }
 
-  paint(image: GrayImage): void {
+  /** Draw it into the `size` by `size` square at (x, y). */
+  paint(image: GrayImage, x: number, y: number, size: number): void {
     if (!this.mood) return;
-    const passed = Date.now() - this.since;
-    const at = MOVES_ON.includes(this.mood) ? passed : Math.min(passed, SETTLED_MS);
-    const band = appViewportRect("min");
-    drawCompanion(image, band.x + band.width - HALO_MARGIN - SIZE, minWindowTop() + minWindowHeight() - SIZE, SIZE, poseAt(this.mood, at / MS_PER_S));
+    const at = Math.min(Date.now() - this.since, movesForMs(this.mood));
+    drawCompanion(image, x, y, size, poseAt(this.mood, at / MS_PER_S));
   }
 }

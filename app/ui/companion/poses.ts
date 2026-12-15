@@ -71,6 +71,17 @@ function hop(t: number, seconds: number, height: number): Pick<Pose, "jump" | "w
   return { jump: 0, wide: 1 + 0.18 * landing, tall: 1 - 0.2 * landing };
 }
 
+/** Moods that go on moving for as long as they last, and how long it keeps moving in the others before it holds still. */
+const MOVES_ON: readonly CompanionMood[] = ["thinking", "working"];
+const LISTENS_MS = 10000;
+const SETTLES_MS = 2000;
+
+/** How long it moves in a mood. Keep in sync with COMPANION in app/apps/evenhub/sdk/shim.ts. */
+export function movesForMs(mood: CompanionMood): number {
+  if (MOVES_ON.includes(mood)) return Infinity;
+  return mood === "listening" ? LISTENS_MS : SETTLES_MS;
+}
+
 /** How it holds itself `t` seconds into a mood. */
 export function poseAt(mood: CompanionMood, t: number): Pose {
   switch (mood) {

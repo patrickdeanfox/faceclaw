@@ -1,4 +1,5 @@
 const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
+const { companionStub } = require('./helpers/companion-stub.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -708,10 +709,12 @@ function chatLayerEnv() {
   const graphics = require('../.test-build/app/graphics/image.js');
   const font = BdfFont.parse(fs.readFileSync(path.join(__dirname, '../app/fonts/terminus/ter-u12n.bdf'), 'utf8'));
   let windowOptions;
+  const companion = companionStub();
   const { createAiChatWindow } = load('app/apps/ai-chat/ai-chat-app.ts', {
     '../../graphics/image': graphics, '../../graphics/ui-fonts': { getDefaultSmallFont: () => font },
     '../../graphics/textwrap': textwrap, '../../assistant/models': { assistantModelLabel: (s) => s },
     '../../ui/dashboard-settings': { assistantBackendSetting: { get: () => 'direct' } },
+    '../../ui/companion/companion': companion,
     '../../ui/gestures': load('app/ui/gestures.ts', {}), '../../ui/window-menu': {},
     '../../ui/shell/in-process-window': { createInProcessWindow(options) {
       windowOptions = options; return { requestRender() {} };
@@ -722,7 +725,7 @@ function chatLayerEnv() {
   createAiChatWindow({ actions: {}, setSurfaceVisible() {}, onClosed() {} });
   const layer = windowOptions.baseLayer;
   // A framed window (8px of padding all round) unless a viewport says otherwise.
-  return { ...env, layer, paint: (width = 576, height = 260, viewport = bordered(width, height)) =>
+  return { ...env, layer, moods: companion.moods, paint: (width = 576, height = 260, viewport = bordered(width, height)) =>
     layer.paint({ stack: { getBaseSize: () => viewport } }) };
 }
 
@@ -742,6 +745,21 @@ test('scrollback stays anchored during streaming, follows at the bottom and rese
   env.layer.handleInput({ type: 'scroll-up' });
   env.store.create(); env.paint();
   assert.equal(env.layer.firstLine, null);
+});
+
+test('the companion in chat listens, thinks, works and is done along with the conversation', () => {
+  const env = chatLayerEnv();
+  env.paint();
+  Object.assign(env.layer.draft, { active: true, phase: 'listening' }); env.paint();
+  env.layer.draft.phase = 'finishing'; env.paint();
+  Object.assign(env.layer.draft, { active: false, phase: 'idle' });
+  const session = env.store.ensureSession();
+  session.sendUtterance('Set a timer', {}, callbacks()); env.paint();
+  env.turns.at(-1).callbacks.onToolActivity('timer.set'); env.paint();
+  env.done('Done.'); env.paint();
+  session.sendUtterance('And another', {}, callbacks()); env.paint();
+  env.turns.at(-1).callbacks.onError('No network'); env.paint();
+  assert.deepEqual(env.moods, ['resting', 'listening', 'thinking', 'working', 'done', 'thinking', 'error']);
 });
 
 test('chat paints at both window heights with pending speech pinned beneath history', () => {

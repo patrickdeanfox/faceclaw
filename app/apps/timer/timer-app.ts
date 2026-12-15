@@ -21,6 +21,7 @@ import { ensurePreinstalledFonts, installedFontPath } from "../../graphics/insta
 import { truncateText } from "../../graphics/textwrap";
 import { TtfFont } from "../../graphics/ttf-font";
 import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { Companion } from "../../ui/companion/companion";
 import { timeFormatSetting } from "../../ui/dashboard-settings";
 import {
   GESTURE_CLICK,
@@ -108,6 +109,8 @@ const LIST_DIVIDER_GAP = 7;
 const STAGE_LIST_GAP = 18;
 /** How far the stage's small-font content is indented from its title, and ends short of the stage's right edge. */
 const STAGE_BODY_INSET = 2;
+/** The companion, at the right of the stage, standing on its buttons. */
+const COMPANION_SIZE = 64;
 /** Brightness factor for the list while a picker owns the stage. */
 const LIST_DIM = 0.4;
 /** Big-digit sizes tried largest first until the text fits the stage. */
@@ -224,6 +227,16 @@ export class TimersLayer implements Layer {
   private initialised = false;
   /** Feedback shown on the stage after a picker refuses (e.g. zero duration). */
   private notice = "";
+  /** It is there while something rings. */
+  private readonly companion: Companion;
+
+  constructor(requestRender: () => void) {
+    this.companion = new Companion(requestRender);
+  }
+
+  onRemoved(): void {
+    this.companion.stop();
+  }
 
   // -------------------------------------------------------------------------
   // Rows
@@ -1004,6 +1017,8 @@ export class TimersLayer implements Layer {
   }
 
   private paintStage(image: GrayImage, stage: StageRect, row: Row, now: number, focused: boolean): void {
+    if (row.timer?.rungAtMs != null || row.alarm?.ringingSinceMs != null) this.companion.feel("surprised");
+    else this.companion.stop();
     switch (row.kind) {
       case "timer":
         this.paintTimerStage(image, stage, row.timer!, now, focused);
@@ -1044,6 +1059,7 @@ export class TimersLayer implements Layer {
       block.title(image, "Time's up", flash ? 255 : 170);
       block.digits(image, `+${formatCountdown(now - timer.rungAtMs!)}`, 200);
       block.line(image, `${timerDisplayName(timer)} · rang at ${formatClockAt(timer.rungAtMs!, twelveHour())}`, 150);
+      block.companion(image, this.companion);
       block.buttons(image, ["Dismiss", "Again"], this.ringButton, focused);
       block.hints(image, [[GESTURE_SCROLL, "choose"], [GESTURE_CLICK, "select"]]);
       return;
@@ -1094,6 +1110,7 @@ export class TimersLayer implements Layer {
     block.digits(image, twelveHour() ? formatTimeOfDay(alarm.hour, alarm.minute, true).replace(/ [AP]M$/, "") : time, alarm.enabled ? 250 : 130, suffix);
     block.days(image, alarm.days, alarm.enabled ? 230 : 110);
     if (ringing) {
+      block.companion(image, this.companion);
       block.buttons(image, ["Dismiss", `Snooze ${timersSnoozeSetting.get()}m`], this.ringButton, focused);
       block.hints(image, [[GESTURE_SCROLL, "choose"], [GESTURE_CLICK, "select"]]);
       return;
@@ -1330,12 +1347,25 @@ class StageBlock {
   }
 
   /** A row of buttons; the highlighted one is filled, the rest outlined. */
+  /** Where the buttons' row starts, at the bottom of the stage unless there is too much above it. */
+  private get buttonsTop(): number {
+    return Math.max(this.cursorY + 4, this.hintsTop - 10 - this.buttonHeight);
+  }
+
+  private get buttonHeight(): number {
+    return smallFont().lineHeight + 14;
+  }
+
+  companion(image: GrayImage, companion: Companion): void {
+    companion.paint(image, this.rect.x + this.rect.width - COMPANION_SIZE, this.buttonsTop - COMPANION_SIZE, COMPANION_SIZE);
+  }
+
   buttons(image: GrayImage, labels: string[], selected: number, focused: boolean): void {
     const font = smallFont();
     const gap = 12;
-    const height = font.lineHeight + 14;
+    const height = this.buttonHeight;
     const width = Math.floor((this.bodyWidth - gap * (labels.length - 1)) / labels.length);
-    const y = Math.max(this.cursorY + 4, this.hintsTop - 10 - height);
+    const y = this.buttonsTop;
     for (let index = 0; index < labels.length; index++) {
       const x = this.bodyX + index * (width + gap);
       const active = index === selected;
@@ -1412,7 +1442,7 @@ function pad2(value: number): string {
 let windowLayer: TimersLayer | null = null;
 
 export function createTimerAppWindow(options: InProcessAppOptions): InProcessWindow {
-  const layer = new TimersLayer();
+  const layer = new TimersLayer(() => { if (visible()) app.requestRender(); });
   windowLayer = layer;
   let tick: ReturnType<typeof setInterval> | null = null;
   let unsubscribe: (() => void) | null = null;

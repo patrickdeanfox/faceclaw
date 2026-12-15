@@ -152,6 +152,7 @@ Everything drawn between `begin()` and `present()` replaces the previous frame. 
 | `bitmap4(x, y, w, h, bytes)` | A 16-level image. Rows are `ceil(w / 2)` bytes, left pixel in the high half. Level 15 is see-through |
 | `bitmap1(x, y, w, h, bytes, gray)` | A one-colour mask up to 64 x 64. Rows are `ceil(w / 8)` bytes, highest bit first |
 | `highlight(x, y, w, h, radius)` | Halo's chosen row: what is drawn in the box turns dark on a bright pill. Draw the row first. `radius` defaults to `h / 2` |
+| `companion(x, y, size, mood)` | The little creature the assistant shows, in a `size` by `size` square (24 to 200). `mood` is `"resting"` (the default) or one of `sdk.sound.MOODS`. It moves only while you redraw, in steps of 200 ms. It goes on moving while `thinking` and `working`, and comes to rest after 10 seconds of `listening` and 2 seconds of the others |
 
 `sdk.wrapText(text, font, width)` returns a promise of the lines that fit `width` in that font (at most 400). Use it for text you did not write yourself.
 

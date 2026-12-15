@@ -1,3 +1,4 @@
+const { companionStub } = require('./helpers/companion-stub.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -21,6 +22,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
   releaseEndsCapture, apiKey = 'key', quickCommand, soundMs } = {}) {
   const listeners = new Set(), timers = new Map(), sent = [], refinements = [], ran = [];
   let closed = false;
+  const companion = companionStub();
   let complete, timerId = 0, starts = 0, stops = 0, frame, speechEnd, endpointing;
   let completion = new Promise(resolve => { complete = resolve; });
   const { VoiceInputLayer } = load('app/ui/shell/voice-input.ts', {
@@ -32,6 +34,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     } },
     '../../native/anthropic': { refineDictation(options) { refinements.push(options); return { cancel() {} }; } },
     '../dashboard-settings': { anthropicApiKeySetting: { get: () => apiKey } },
+    '../companion/companion': companion,
     '../gestures': { GESTURE_DOUBLE_CLICK: '●●', gestureHints: (pairs) => pairs.map(([glyph, action]) => `${glyph} ${action}`).join('   ') },
     './input-dialog': {
       paintInputDialog(_image, options) { frame = options; },
@@ -55,7 +58,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     sendTargets: [{ id: 'send', label: 'Send', onSend: text => sent.push(text) }],
   });
   layer.startCapture(soundMs);
-  return { stops: () => stops, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
+  return { stops: () => stops, moods: companion.moods, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
     endpoint: () => speechEnd?.(), endpointing: () => endpointing,
     input: type => layer.handleInput({ type }, {}),
     frame() { layer.paint({}, () => ({})); return frame; },
@@ -65,6 +68,15 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     timers: () => timers.size,
   };
 }
+
+test('the companion listens, thinks while the words settle, is puzzled by silence, and leaves with the dialog', async () => {
+  const env = dialog();
+  env.frame();
+  env.layer.pressReleased(); env.frame();
+  await env.complete(); env.frame();
+  env.input('double-click');
+  assert.deepEqual(env.moods, ['listening', 'thinking', 'unsure', null]);
+});
 
 for (const autoSend of [true, false]) {
   test(`iOS wakeword silence completion ${autoSend ? 'auto-sends' : 'asks for confirmation'} only after final recognition`, async () => {

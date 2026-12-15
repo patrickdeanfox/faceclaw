@@ -16,7 +16,7 @@ export const FACECLAW_SDK_SCRIPT = `
   var CHANNEL = "faceclawSdk";
   var API_VERSION = 1;
   var OP = { line: "ln", fillRect: "fr", strokeRect: "sr", fillRoundRect: "frr", strokeRoundRect: "srr",
-    fillCircle: "fc", strokeCircle: "sc", fillTriangle: "ft", text: "tx", bitmap4: "b4", bitmap1: "b1", highlight: "hl" };
+    fillCircle: "fc", strokeCircle: "sc", fillTriangle: "ft", text: "tx", bitmap4: "b4", bitmap1: "b1", highlight: "hl", companion: "cp" };
   var LIMITS = { ops: 512, textOps: 64, imageOps: 64, imagePixels: 131072, textLength: 2000 };
   var EVENT = { TAP: 0, PREVIOUS: 1, NEXT: 2, DOUBLE_TAP: 3, LONG_PRESS: 9, HOLD_END: 12, LEFT: 13, RIGHT: 14 };
   // What a key does on a ready-made screen, so a keyboard still works there while the app takes keys.
@@ -159,6 +159,19 @@ export const FACECLAW_SDK_SCRIPT = `
     return true;
   }
 
+  // The creature the assistant shows. It moves in steps and comes to rest, so that a drawn frame stays the same once it has.
+  // Keep in sync with sdk/canvas.ts and with movesForMs in app/ui/companion/poses.ts.
+  var COMPANION = { minSize: 24, maxSize: 200, stepMs: 200, settlesMs: 2000, listensMs: 10000, movesOn: ["thinking", "working"] };
+  var companionMood = "";
+  var companionSince = 0;
+  function companionAt(mood) {
+    var now = Date.now();
+    if (mood !== companionMood) { companionMood = mood; companionSince = now; }
+    var passed = Math.floor((now - companionSince) / COMPANION.stepMs) * COMPANION.stepMs;
+    if (COMPANION.movesOn.indexOf(mood) >= 0) return passed;
+    return Math.min(passed, mood === "listening" ? COMPANION.listensMs : COMPANION.settlesMs);
+  }
+
   var started = null;
   function start() {
     if (!started) {
@@ -221,6 +234,16 @@ export const FACECLAW_SDK_SCRIPT = `
     strokeCircle: function (cx, cy, radius, line, gray) { return push([OP.strokeCircle, cx, cy, radius, line, gray]); },
     fillTriangle: function (x0, y0, x1, y1, x2, y2, gray) { return push([OP.fillTriangle, x0, y0, x1, y1, x2, y2, gray]); },
     highlight: function (x, y, w, h, radius) { return push([OP.highlight, x, y, w, h, radius === undefined ? Math.floor(h / 2) : radius]); },
+    companion: function (x, y, size, mood) {
+      var name = mood === undefined ? "resting" : String(mood);
+      if (name !== "resting" && MOODS.indexOf(name) < 0) throw new Error("faceclawSdk: no companion mood " + name);
+      if (!(size >= COMPANION.minSize && size <= COMPANION.maxSize)) throw new Error("faceclawSdk: companion size must be " + COMPANION.minSize + " to " + COMPANION.maxSize);
+      if (counts && (counts.images >= LIMITS.imageOps || counts.pixels + size * size > LIMITS.imagePixels)) return false;
+      if (!push([OP.companion, x, y, size, companionAt(name), name])) return false;
+      counts.images++;
+      counts.pixels += size * size;
+      return true;
+    },
     text: function (x, y, w, h, gray, font, align, lineSpacing, text) {
       var value = String(text);
       if (value.length > LIMITS.textLength || counts.text >= LIMITS.textOps) return false;
@@ -869,7 +892,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight", "sound"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight", "sound", "companion"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

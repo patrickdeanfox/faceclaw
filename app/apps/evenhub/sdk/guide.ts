@@ -36,6 +36,7 @@ Each frame replaces the last. Redraw only when something changed.
 - sdk.text(x, y, w, h, gray, font, align, lineSpacing, text): clipped to its box; split lines yourself with "\\n"; lineSpacing 0 uses the font's own.
   font: sdk.FONTS.BODY (24 px), SMALL (18), LARGE (32), TITLE (40), CAPTION (14), READOUT (72). align: sdk.ALIGN.LEFT, CENTER, RIGHT.
 - sdk.highlight(x, y, w, h, radius): the chosen row's look. Draw the row's text first, then this over it: everything in the box turns dark on a bright pill. radius defaults to h / 2.
+- sdk.companion(x, y, size, mood): the little creature the assistant shows, in a size by size square (24 to 200; 64 reads well beside text). mood: "resting" (default) or one of sdk.sound.MOODS, such as "thinking" while an answer is awaited and "done" after. It moves only if you redraw: every 200 ms is enough, and it comes to rest 2 seconds after most moods.
 - sdk.wrapText(text, font, width): a promise of the lines that fit that width in that font. Use it for any text you did not write yourself (answers, dictation), keep the lines, and draw a page of them joined with "\\n".
 - sdk.bitmap4(x, y, w, h, bytes): 16 levels, rows of ceil(w / 2) bytes, left pixel in the high half, level 15 is see-through.
 - sdk.bitmap1(x, y, w, h, bytes, gray): one colour, up to 64 x 64, rows of ceil(w / 8) bytes, highest bit first.

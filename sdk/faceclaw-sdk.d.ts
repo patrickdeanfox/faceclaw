@@ -251,6 +251,13 @@ interface FaceclawSdk {
    * this over it. `radius` defaults to half the height (fully round).
    */
   highlight(x: number, y: number, w: number, h: number, radius?: number): boolean;
+  /**
+   * The little creature the assistant shows, in a `size` by `size` square
+   * (24 to 200). It moves only while you redraw, in steps of 200 ms: for as
+   * long as it is "thinking" or "working", and until it comes to rest in the
+   * other moods. `mood` defaults to "resting".
+   */
+  companion(x: number, y: number, size: number, mood?: FaceclawMood | "resting"): boolean;
   /** 16-level image: rows of ceil(w / 2) bytes, left pixel in the high half; level 15 is see-through. */
   bitmap4(x: number, y: number, w: number, h: number, pixels: ArrayLike<number>): boolean;
   /** One-colour mask up to 64 x 64: rows of ceil(w / 8) bytes, highest bit first. */

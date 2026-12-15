@@ -24,3 +24,4 @@ Not yet released; the list below is what version 1 holds so far.
 - Sound: `sound.say` and `sound.MOODS` (the robot voice), `sound.guide` (beeps that follow a direction or a distance).
 - Photo: `photo.pick`, `photo.fromRgba`.
 - Halo, Faceclaw's look: `highlight` (a chosen row as Faceclaw's lists show it, dark on a bright pill), `FONTS.CAPTION` (14 px, labels and hint lines) and `FONTS.READOUT` (72 px, the one big value). The ready-made screens are drawn in this style: a small dim label, rows that fill when chosen, and a hint line naming the gestures.
+- Companion: `companion`, the little creature the assistant shows, drawn in a mood.

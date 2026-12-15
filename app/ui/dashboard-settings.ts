@@ -1160,7 +1160,7 @@ export const assistantCompanionSetting = new ConfigSettingBoolean({
   label: "Companion",
   storageKey: "assistant.companion",
   defaultValue: true,
-  description: "A little creature beside the assistant's replies that thinks, works and is pleased along with it. Shown in Halo's style only.",
+  description: "A little creature that listens, thinks and is pleased along with the assistant. It also shows in AI Chat, Transcribe, Translate and Timers. Halo's style only.",
 });
 
 export type AssistantBackendKind = "direct" | "external";
