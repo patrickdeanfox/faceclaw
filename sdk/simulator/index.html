@@ -68266,6 +68266,42 @@ class DirectAssistantBackend {
 exports.DirectAssistantBackend = DirectAssistantBackend;
 
 } },
+"app/assistant/find-tools.ts": { imports: {"../ui/glasses-finder":"app/ui/glasses-finder.ts","./tool-registry":"app/assistant/tool-registry.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.registerFindTools = void 0;
+/**
+ * The assistant's find.* tools, for when it is asked from the watch or the
+ * phone: the glasses cannot hear their wearer from under the sofa.
+ */
+const glasses_finder_1 = require("../ui/glasses-finder");
+const tool_registry_1 = require("./tool-registry");
+let registered = false;
+function registerFindTools(registry = tool_registry_1.toolRegistry) {
+    if (registered)
+        return;
+    registered = true;
+    registry.registerSystemTool({
+        name: "find.glasses",
+        description: "Make the user's glasses chirp so that they can be found, or stop the chirping. They stop by themselves when put on, or after 5 minutes.",
+        inputSchema: {
+            type: "object",
+            properties: { chirp: { type: "boolean", description: "true to chirp, false to stop." } },
+            required: ["chirp"],
+            additionalProperties: false,
+        },
+    }, (args) => {
+        if (args?.chirp === false) {
+            glasses_finder_1.glassesFinder.stop();
+            return { ok: true, content: "Stopped." };
+        }
+        const problem = glasses_finder_1.glassesFinder.start();
+        return problem ? { ok: false, error: problem } : { ok: true, content: "The glasses are chirping." };
+    });
+}
+exports.registerFindTools = registerFindTools;
+
+} },
 "app/assistant/gbnf.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -91324,9 +91360,9 @@ exports.formatClockDate = formatClockDate;
 "app/ui/dashboard-settings.ts": { imports: {"../apps/nightscout/nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","../native/navidrome-model":"app/native/navidrome-model.ts","./gestures":"app/ui/gestures.ts","../g2/brightness-curve":"app/g2/brightness-curve.ts","~/native/settings-store":"app/native/settings-store.ts","~/graphics/screen-size":"app/graphics/screen-size.ts","~/graphics/ui-fonts":"app/graphics/ui-fonts.ts","~/graphics/textwrap":"app/graphics/textwrap.ts","~/assistant/models":"app/assistant/models.ts","../native/local-llm":"app/native/local-llm.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/whisper-server-stt":"app/native/whisper-server-stt.ts","../native/openai-chat":"app/native/openai-chat.ts","../native/spotify-auth":"app/native/spotify-auth.ts","./menu":"app/ui/menu.ts","./halo/halo":"app/ui/halo/halo.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./metrics":"app/ui/metrics.ts","~/graphics/image":"app/graphics/image.ts","../analytics/privacy-disclosure":"app/analytics/privacy-disclosure.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.mirrorTouchSetting = exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
-exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSoundsSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = void 0;
-exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = void 0;
+exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.notificationSoundsSetting = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
+exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSoundsSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = exports.mirrorTouchSetting = void 0;
+exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = exports.t3codePairingLinkSetting = void 0;
 const nightscout_alerts_1 = require("../apps/nightscout/nightscout-alerts");
 const navidrome_model_1 = require("../native/navidrome-model");
 const gestures_1 = require("./gestures");
@@ -91892,6 +91928,13 @@ exports.newNotificationDisplaySetting = new ConfigSettingEnum({
     formatValue: newNotificationDisplayLabel,
     description: "Pop up new phone notifications on the glasses. A timed popup closes once left untouched that long; " +
         "the notification stays on the phone and in the status bar.",
+});
+exports.notificationSoundsSetting = new ConfigSettingBoolean({
+    id: "notification-sounds",
+    label: "Notification sounds",
+    storageKey: "notifications.sounds",
+    defaultValue: false,
+    description: "A short sound on the glasses with each notification that pops up: one for messages, one for calls and one for the rest.",
 });
 /** Whether a newly posted phone notification from this app pops up on the glasses (the global setting, then the app's filter toggle). */
 function shouldPopUpNewNotification(packageName) {
@@ -93166,6 +93209,7 @@ function settingsSections() {
             label: exports.NOTIFICATIONS_SETTINGS_SECTION,
             items: [
                 (0, dashboard_settings_1.enumSettingMenuItem)(dashboard_settings_1.newNotificationDisplaySetting),
+                (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.notificationSoundsSetting),
                 notificationFilterMenuItem(),
             ],
         },
@@ -95302,6 +95346,83 @@ function gestureHints(pairs) {
     return pairs.map(([glyph, action]) => `${glyph} ${action}`).join("   ");
 }
 exports.gestureHints = gestureHints;
+
+} },
+"app/ui/glasses-finder.ts": { imports: {"../g2/glasses-presence":"app/g2/glasses-presence.ts","./sound-desk":"app/ui/sound-desk.ts","./sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.glassesFinder = void 0;
+/**
+ * Find my glasses: they chirp until they are put on, for at most MAX_MS.
+ * Started from the phone or the computer, since whoever looks for the
+ * glasses is not wearing them.
+ */
+const glasses_presence_1 = require("../g2/glasses-presence");
+const sound_desk_1 = require("./sound-desk");
+const sound_effects_1 = require("./sound-effects");
+const CHIRP_EVERY_MS = 2000;
+const MAX_MS = 5 * 60 * 1000;
+const FULL_DUTY = 50;
+/** Two rising chirps where the buzzer is loudest, and easy to tell the direction of. */
+const CHIRP = [0, 1].flatMap(() => [...(0, sound_effects_1.sweep)(2000, 3800, 180, 15, FULL_DUTY), { freq: 1, duty: 0, ms: 80 }]);
+class GlassesFinder {
+    constructor() {
+        this.timer = null;
+        this.endsAt = 0;
+        this.unsubscribe = null;
+        this.listeners = new Set();
+    }
+    isOn() {
+        return this.timer !== null;
+    }
+    onChange(listener) {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+    /** Start chirping. Returns why it cannot, or null. */
+    start() {
+        const { connected, worn } = (0, glasses_presence_1.getGlassesPresence)();
+        if (!connected)
+            return "The glasses are not connected: out of range, in their case or out of battery.";
+        if (worn)
+            return "You are wearing the glasses.";
+        this.endsAt = Date.now() + MAX_MS;
+        if (this.isOn())
+            return null;
+        this.timer = setInterval(() => this.chirp(), CHIRP_EVERY_MS);
+        this.unsubscribe = (0, glasses_presence_1.onGlassesPresenceChanged)((presence) => {
+            if (presence.worn || !presence.connected)
+                this.stop();
+        });
+        this.chirp();
+        this.changed();
+        return null;
+    }
+    stop() {
+        if (this.timer === null)
+            return;
+        clearInterval(this.timer);
+        this.timer = null;
+        this.unsubscribe?.();
+        this.unsubscribe = null;
+        this.changed();
+    }
+    chirp() {
+        if (Date.now() >= this.endsAt) {
+            this.stop();
+            return;
+        }
+        void Promise.resolve(sound_desk_1.soundDesk.play("alarm", (0, sound_effects_1.buildSoundSequencePayload)(CHIRP)))
+            .catch((error) => console.warn(`find my glasses: chirp failed: ${error}`));
+    }
+    changed() {
+        for (const listener of Array.from(this.listeners))
+            listener();
+    }
+}
+exports.glassesFinder = new GlassesFinder();
 
 } },
 "app/ui/guides/bearing.ts": { imports: {"../sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -99341,6 +99462,54 @@ class NotificationFilterLayer {
     }
 }
 exports.NotificationFilterLayer = NotificationFilterLayer;
+
+} },
+"app/ui/notification-sounds.ts": { imports: {"../native/notification-icons":"app/native/notification-icons.ts","./dashboard-settings":"app/ui/dashboard-settings.ts","./sound-desk":"app/ui/sound-desk.ts","./sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.startNotificationSounds = exports.notificationKind = exports.NOTIFICATION_SOUNDS = void 0;
+/**
+ * A sound on the glasses with each notification that pops up: one for
+ * messages, one for calls and one for the rest, so that the wearer knows
+ * which it is without looking. Even notes, where the assistant's voice
+ * (voice-moods.ts) slides. Settings > Notifications turns them on.
+ */
+const notification_icons_1 = require("../native/notification-icons");
+const dashboard_settings_1 = require("./dashboard-settings");
+const sound_desk_1 = require("./sound-desk");
+const sound_effects_1 = require("./sound-effects");
+/** By Android's Notification.CATEGORY_ values, and the numbers iPhone notifications carry (g2/ancs-client.ts). */
+const KIND_BY_CATEGORY = {
+    msg: "message", email: "message", "4": "message", "6": "message",
+    call: "call", "1": "call",
+};
+/** Several at once make one sound. */
+const QUIET_AFTER_MS = 2000;
+const REST = (ms) => ({ freq: 1, duty: 0, ms });
+const RING = [0, 1, 2].flatMap(() => [{ freq: 2093, ms: 45 }, { freq: 2637, ms: 45 }]);
+exports.NOTIFICATION_SOUNDS = {
+    message: [{ freq: 1760, ms: 60 }, REST(40), { freq: 2349, ms: 110 }],
+    call: [...RING, REST(150), ...RING],
+    other: [{ freq: 1976, ms: 90 }],
+};
+function notificationKind(category) {
+    return KIND_BY_CATEGORY[category] ?? "other";
+}
+exports.notificationKind = notificationKind;
+/** Follow the shell's notifications. Called once, by each host as it starts. */
+function startNotificationSounds(source) {
+    let lastAt = -Infinity;
+    source.onNotificationShown((key) => {
+        const now = Date.now();
+        if (!dashboard_settings_1.notificationSoundsSetting.get() || now - lastAt < QUIET_AFTER_MS)
+            return;
+        lastAt = now;
+        const category = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).find((one) => one.key === key)?.category ?? "";
+        const payload = (0, sound_effects_1.buildSoundSequencePayload)(exports.NOTIFICATION_SOUNDS[notificationKind(category)]);
+        void Promise.resolve(sound_desk_1.soundDesk.play("notification", payload)).catch((error) => console.warn(`notification sound failed: ${error}`));
+    });
+}
+exports.startNotificationSounds = startNotificationSounds;
 
 } },
 "app/ui/notifications.ts": { imports: {"~/util/numeric-util":"app/util/numeric-util.ts","~/util/date-util":"app/util/date-util.ts","../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../graphics/textwrap":"app/graphics/textwrap.ts","../graphics/image":"app/graphics/image.ts","./metrics":"app/ui/metrics.ts","../native/notification-icons":"app/native/notification-icons.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/notification-icon-size":"app/native/notification-icon-size.ts","../native/notification-access":"app/native/notification-access.ts","../util/render-freshness":"app/util/render-freshness.ts","./menu-core":"app/ui/menu-core.ts","./halo/halo":"app/ui/halo/halo.ts","./halo/intents":"app/ui/halo/intents.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -103737,6 +103906,7 @@ class Shell {
         this.assistantLayer = null;
         this.assistantActivityListeners = new Set();
         this.alertListeners = new Set();
+        this.notificationShownListeners = new Set();
         /** Running while a window has yet to answer the context-menu gesture (see CONTEXT_MENU_FALLBACK_MS). */
         this.contextMenuFallback = null;
         this.actions = { ...noopActions };
@@ -104138,6 +104308,8 @@ class Shell {
         if (!this.screenOn)
             return;
         this.notificationModals.post(notificationKey, wokeScreen);
+        for (const listener of Array.from(this.notificationShownListeners))
+            listener(notificationKey);
         this.config.requestShellRender();
     }
     /**
@@ -105092,6 +105264,13 @@ class Shell {
         this.assistantActivityListeners.add(listener);
         return () => {
             this.assistantActivityListeners.delete(listener);
+        };
+    }
+    /** Observe notifications as they pop up, or join the queue to (ui/notification-sounds.ts). */
+    onNotificationShown(listener) {
+        this.notificationShownListeners.add(listener);
+        return () => {
+            this.notificationShownListeners.delete(listener);
         };
     }
     /** Observe showAlert popups (mirrored to the watch). */
@@ -106822,7 +107001,7 @@ const voice_activity_1 = require("./shell/voice-activity");
  * From least to most important. "guide" beeps again by itself, so it gives way to the assistant's moods ("voice"); "app" is
  * what a one-file or Even Hub app plays.
  */
-const KINDS = ["guide", "voice", "app", "alarm"];
+const KINDS = ["guide", "voice", "notification", "app", "alarm"];
 /** From sending a sound to the glasses starting it. Measured 2026-12-15: they answer after about 30 ms. */
 const START_DELAY_MS = 40;
 class SoundDesk {
@@ -106838,7 +107017,7 @@ class SoundDesk {
     /** Play a buzzer message (buildSoundSequencePayload), unless something more important is sounding. */
     play(kind, payload) {
         // The microphone hears the buzzer. Apps and alarms are left alone: the wearer asked for those.
-        if ((kind === "voice" || kind === "guide") && voice_activity_1.voiceActivity.isActive())
+        if (kind !== "app" && kind !== "alarm" && voice_activity_1.voiceActivity.isActive())
             return;
         const now = this.now();
         if (this.playing && this.playing.endsAt > now && KINDS.indexOf(this.playing.kind) > KINDS.indexOf(kind))
@@ -143712,7 +143891,7 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/assistant/guide-tools":"app/assistant/guide-tools.ts","../../../app/ui/assistant-voice":"app/ui/assistant-voice.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/ui/sound-desk":"app/ui/sound-desk.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/assistant/find-tools":"app/assistant/find-tools.ts","../../../app/assistant/guide-tools":"app/assistant/guide-tools.ts","../../../app/ui/assistant-voice":"app/ui/assistant-voice.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/ui/notification-sounds":"app/ui/notification-sounds.ts","../../../app/ui/sound-desk":"app/ui/sound-desk.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simPhoneDataChanged = exports.simVoice = exports.simWorld = void 0;
@@ -143730,9 +143909,11 @@ const image_1 = require("../../../app/graphics/image");
 const geometry_1 = require("../../../app/ui/shell/geometry");
 const gestures_1 = require("../../../app/ui/gestures");
 const input_monitor_1 = require("../../../app/ui/input-monitor");
+const find_tools_1 = require("../../../app/assistant/find-tools");
 const guide_tools_1 = require("../../../app/assistant/guide-tools");
 const assistant_voice_1 = require("../../../app/ui/assistant-voice");
 const layers_1 = require("../../../app/ui/layers");
+const notification_sounds_1 = require("../../../app/ui/notification-sounds");
 const sound_desk_1 = require("../../../app/ui/sound-desk");
 const all_apps_1 = require("../../../app/apps/all-apps");
 const session_1 = require("../../../app/apps/evenhub/session");
@@ -143858,7 +144039,9 @@ class SimController {
         // Read at each sound: the page may put its own player in place of the action.
         sound_desk_1.soundDesk.setOutput((payload) => this.actions.playBuzzerSequence(payload));
         (0, assistant_voice_1.startAssistantVoice)(shell_1.shell);
+        (0, notification_sounds_1.startNotificationSounds)(shell_1.shell);
         (0, guide_tools_1.registerGuideTools)();
+        (0, find_tools_1.registerFindTools)();
         // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
         world_1.simWorld.popUpNotification = (key) => {
             const notification = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);

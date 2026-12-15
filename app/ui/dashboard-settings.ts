@@ -759,6 +759,14 @@ export const newNotificationDisplaySetting = new ConfigSettingEnum<NewNotificati
     "the notification stays on the phone and in the status bar.",
 });
 
+export const notificationSoundsSetting = new ConfigSettingBoolean({
+  id: "notification-sounds",
+  label: "Notification sounds",
+  storageKey: "notifications.sounds",
+  defaultValue: false,
+  description: "A short sound on the glasses with each notification that pops up: one for messages, one for calls and one for the rest.",
+});
+
 /** Whether a newly posted phone notification from this app pops up on the glasses (the global setting, then the app's filter toggle). */
 export function shouldPopUpNewNotification(packageName: string): boolean {
   return newNotificationDisplaySetting.get() !== "off" && shouldShowNotificationOnGlasses(packageName);

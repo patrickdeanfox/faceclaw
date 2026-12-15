@@ -12,6 +12,7 @@ import { isInstalledPackagePresent } from '../apps/evenhub/updates'
 import { launchEvenHubCard, openEvenHubStoreForPackage } from '../apps/evenhub'
 import { launchInstalledPackage, closeRunningPackage, onPhoneShownChanged, phoneUiButton, showOnPhone, type PhoneUiButton } from '../apps/evenhub/manager'
 import { registerSystemTools } from '../assistant/system-tools'
+import { registerFindTools } from '../assistant/find-tools'
 import { registerGuideTools } from '../assistant/guide-tools'
 import { registerHomeTools } from '../assistant/home-tools'
 import { registerWindowTools } from '../assistant/window-tools'
@@ -27,6 +28,7 @@ import { Dialogs, File, knownFolders, path, Utils, type ImageSource } from '@nat
 import { iosVoiceInput } from '../native/ios-voice-input'
 import { CaptureRestartBackoff } from '../native/capture-restart'
 import { startAssistantVoice } from '../ui/assistant-voice'
+import { startNotificationSounds } from '../ui/notification-sounds'
 import { soundDesk } from '../ui/sound-desk'
 import { voiceActivity } from '../ui/shell/voice-activity'
 import { nightscoutBridge } from '../native/nightscout-bridge'
@@ -330,6 +332,7 @@ export class IosPreviewController {
     registerSystemTools()
     registerHomeTools()
     registerGuideTools()
+    registerFindTools()
     registerWindowTools({ apps: () => ALL_APPS.filter(app => app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       launchApp: id => this.launchApp(id), requestShellRender: () => this.requestShellRender() })
     registerNavigateTools(id => this.launchApp(id))
@@ -339,6 +342,7 @@ export class IosPreviewController {
     for (const app of ALL_APPS) if (app.appId !== 'launcher' && !iosAppUnavailableReason(app.appId)) app.boot?.(this.buildAppContext(app))
     soundDesk.setOutput(payload => this.actions.playBuzzerSequence(payload))
     startAssistantVoice(shell)
+    startNotificationSounds(shell)
     this.wearRemote = new WearRemote({
       apps: () => ALL_APPS.filter(app => app.showInLauncher !== false && app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       injectInput: kind => this.injectWatchInput(kind),

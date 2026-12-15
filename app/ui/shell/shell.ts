@@ -593,6 +593,7 @@ class Shell {
   private assistantLayer: AssistantLayer | null = null;
   private readonly assistantActivityListeners = new Set<(event: AssistantActivityEvent) => void>();
   private readonly alertListeners = new Set<(text: string) => void>();
+  private readonly notificationShownListeners = new Set<(notificationKey: string) => void>();
   /** Running while a window has yet to answer the context-menu gesture (see CONTEXT_MENU_FALLBACK_MS). */
   private contextMenuFallback: { windowId: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly actions: LayerActions = { ...noopActions };
@@ -977,6 +978,7 @@ class Shell {
   openNotificationModal(notificationKey: string, wokeScreen: boolean): void {
     if (!this.screenOn) return;
     this.notificationModals.post(notificationKey, wokeScreen);
+    for (const listener of Array.from(this.notificationShownListeners)) listener(notificationKey);
     this.config.requestShellRender();
   }
 
@@ -1940,6 +1942,14 @@ class Shell {
     this.assistantActivityListeners.add(listener);
     return () => {
       this.assistantActivityListeners.delete(listener);
+    };
+  }
+
+  /** Observe notifications as they pop up, or join the queue to (ui/notification-sounds.ts). */
+  onNotificationShown(listener: (notificationKey: string) => void): () => void {
+    this.notificationShownListeners.add(listener);
+    return () => {
+      this.notificationShownListeners.delete(listener);
     };
   }
 

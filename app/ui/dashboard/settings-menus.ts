@@ -81,6 +81,7 @@ import {
   lockScreenEnabledSetting,
   menuAnimationSetting,
   newNotificationDisplaySetting,
+  notificationSoundsSetting,
   showBleBandwidthSetting,
   suspendEvenHubWhenScreenOffSetting,
   temperatureUnitSetting,
@@ -175,6 +176,7 @@ function settingsSections(): SettingsSection[] {
       label: NOTIFICATIONS_SETTINGS_SECTION,
       items: [
         enumSettingMenuItem(newNotificationDisplaySetting),
+        toggleSettingMenuItem(notificationSoundsSetting),
         notificationFilterMenuItem(),
       ],
     },

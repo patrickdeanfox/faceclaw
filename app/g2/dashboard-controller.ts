@@ -67,6 +67,7 @@ import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from "../apps/onb
 import { beginRenderPass, endRenderPass } from "../util/render-freshness";
 import { VoiceReplay, voiceControlBridge } from "../native/voice-control";
 import { startAssistantVoice } from "../ui/assistant-voice";
+import { startNotificationSounds } from "../ui/notification-sounds";
 import { soundDesk } from "../ui/sound-desk";
 import { voiceActivity } from "../ui/shell/voice-activity";
 import { GrayImage } from "../graphics/image";
@@ -77,6 +78,7 @@ import { rawInputEventToInputEvent, shell, type ShellInputOutcome } from "../ui/
 import { NotificationPopupDelay, notificationPopupDelayMs } from "../ui/shell/notification-popup-delay";
 import { type InputEvent } from "../ui/gestures";
 import { registerSystemTools } from "../assistant/system-tools";
+import { registerFindTools } from "../assistant/find-tools";
 import { registerGuideTools } from "../assistant/guide-tools";
 import { registerHomeTools } from "../assistant/home-tools";
 import { updateGlassesPresence } from "./glasses-presence";
@@ -453,6 +455,7 @@ class DashboardController {
     // home.* tools talk to Home Assistant, so they need no window either.
     registerHomeTools();
     registerGuideTools();
+    registerFindTools();
     // nav.* tools launch the Navigate app on demand, so they need launchApp.
     registerNavigateTools((appId) => this.launchApp(appId));
     // roam.* tools launch the Roam app on demand likewise.
@@ -590,6 +593,7 @@ class DashboardController {
     });
     soundDesk.setOutput((payload) => this.playBuzzerSequence(payload));
     startAssistantVoice(shell);
+    startNotificationSounds(shell);
     this.wearRemote = new WearRemote({
       apps: launchableApps,
       injectInput: (kind) => this.injectSyntheticRingInput(kind, "watch"),
