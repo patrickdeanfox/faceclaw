@@ -41,6 +41,18 @@ ActionItem {
   vertical-align: center;
 }
 
+/* Main screen controls (phone-ui/remote-controls.xml): tonal fills with no
+ * elevation and larger radii, to sit with the iOS app's look. Later than the
+ * @import above, so these win the equal-specificity tie. */
+.control-button {
+  background-color: #e5e5ea;
+  android-elevation: 0;
+  border-radius: 16;
+}
+.ns-dark .control-button { background-color: #2c2c2e; }
+.touchpad { border-radius: 24; }
+.display-preview-message { border-radius: 22; }
+
 TextField {
   background-color: #ffffff;
   color: #222222;
