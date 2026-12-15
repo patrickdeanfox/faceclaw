@@ -22893,7 +22893,7 @@ function onEvenHubStorageChanged(listener) {
 exports.onEvenHubStorageChanged = onEvenHubStorageChanged;
 
 } },
-"app/apps/evenhub/manager.ts": { imports: {"@nativescript/core":"@nativescript/core","../../native/file-access":"app/native/file-access.ts","./unpack-runtime":"app/apps/evenhub/unpack-runtime.ts","./session":"app/apps/evenhub/session.ts","./evenhub-window":"app/apps/evenhub/evenhub-window.ts","./device-status-source":"app/apps/evenhub/device-status-source.ts","./webview":"app/apps/evenhub/webview.ts","./widget/card-window":"app/apps/evenhub/widget/card-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../graphics/image":"app/graphics/image.ts","../../native/gray-image-preview":"app/native/gray-image-preview.ts","./installed-apps":"app/apps/evenhub/installed-apps.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/evenhub/manager.ts": { imports: {"@nativescript/core":"@nativescript/core","../../native/file-access":"app/native/file-access.ts","./unpack-runtime":"app/apps/evenhub/unpack-runtime.ts","./session":"app/apps/evenhub/session.ts","./evenhub-window":"app/apps/evenhub/evenhub-window.ts","./device-status-source":"app/apps/evenhub/device-status-source.ts","./webview":"app/apps/evenhub/webview.ts","./widget/card-window":"app/apps/evenhub/widget/card-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/sound-desk":"app/ui/sound-desk.ts","../../graphics/image":"app/graphics/image.ts","../../native/gray-image-preview":"app/native/gray-image-preview.ts","./installed-apps":"app/apps/evenhub/installed-apps.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.runningAppCount = exports.phoneUiButton = exports.hidePhone = exports.showOnPhone = exports.closeRunningPackage = exports.launchInstalledPackage = exports.normalizeAppUrl = exports.launchUrl = exports.launchPackage = exports.onPhoneShownChanged = void 0;
@@ -22919,6 +22919,7 @@ const device_status_source_1 = require("./device-status-source");
 const webview_1 = require("./webview");
 const card_window_1 = require("./widget/card-window");
 const shell_1 = require("../../ui/shell/shell");
+const sound_desk_1 = require("../../ui/sound-desk");
 const image_1 = require("../../graphics/image");
 const gray_image_preview_1 = require("../../native/gray-image-preview");
 const installed_apps_1 = require("./installed-apps");
@@ -22993,7 +22994,7 @@ exports.launchPackage = launchPackage;
  */
 async function startApp(ctx, manifest, distDir, remoteUrl, appId, cleanup) {
     const windowId = `evenhub:app:${nextSerial++}`;
-    const session = new session_1.EvenHubSession(manifest, distDir, ctx.appendLog, remoteUrl, payload => ctx.actions.playBuzzerSequence(payload), device_status_source_1.liveDeviceStatusSource);
+    const session = new session_1.EvenHubSession(manifest, distDir, ctx.appendLog, remoteUrl, payload => sound_desk_1.soundDesk.play("app", payload), device_status_source_1.liveDeviceStatusSource);
     const webView = (0, webview_1.createEvenHubWebView)(session);
     session.attachWebView({
         evaluateJs: webView.evaluateJs,
@@ -62454,11 +62455,12 @@ function subscribe(set, listener) {
 }
 
 } },
-"app/apps/timer/index.ts": { imports: {"../app-definition":"app/apps/app-definition.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../assistant/timer-tools":"app/assistant/timer-tools.ts","./timer-engine":"app/apps/timer/timer-engine.ts","./timer-app":"app/apps/timer/timer-app.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/timer/index.ts": { imports: {"../app-definition":"app/apps/app-definition.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/sound-desk":"app/ui/sound-desk.ts","../../assistant/timer-tools":"app/assistant/timer-tools.ts","./timer-engine":"app/apps/timer/timer-engine.ts","./timer-app":"app/apps/timer/timer-app.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 const app_definition_1 = require("../app-definition");
 const shell_1 = require("../../ui/shell/shell");
+const sound_desk_1 = require("../../ui/sound-desk");
 const timer_tools_1 = require("../../assistant/timer-tools");
 const timer_engine_1 = require("./timer-engine");
 const timer_app_1 = require("./timer-app");
@@ -62473,7 +62475,7 @@ const timerApp = {
     icon: "timer",
     boot: (ctx) => {
         timer_engine_1.timerEngine.boot({
-            playBuzzer: (payload) => ctx.actions.playBuzzerSequence(payload),
+            playBuzzer: (payload) => sound_desk_1.soundDesk.play("alarm", payload),
             onRing: (item) => {
                 // Bring the ringing item on screen: focus the Timers window, then
                 // wake the display if it is off (a setting, since a wearer may
@@ -90556,6 +90558,87 @@ function scaleAnimationDuration(normalMs, speed) {
 exports.scaleAnimationDuration = scaleAnimationDuration;
 
 } },
+"app/ui/assistant-voice.ts": { imports: {"./dashboard-settings":"app/ui/dashboard-settings.ts","./sound-desk":"app/ui/sound-desk.ts","./sound-effects":"app/ui/sound-effects.ts","./voice-moods":"app/ui/voice-moods.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.startAssistantVoice = exports.say = void 0;
+/**
+ * Gives the assistant its robot voice: hears what it is doing from the shell
+ * and says the mood that fits (voice-moods.ts). Settings > Assistant >
+ * Assistant sounds says how much of it.
+ */
+const dashboard_settings_1 = require("./dashboard-settings");
+const sound_desk_1 = require("./sound-desk");
+const sound_effects_1 = require("./sound-effects");
+const voice_moods_1 = require("./voice-moods");
+/** The first "thinking" comes after one of these, so a quick answer has none. */
+const THINKING_EVERY_MS = 2000;
+const THINKING_MOST = 5;
+/** Tools can start in quick succession; their ticks keep at least this far apart. */
+const WORKING_GAP_MS = 1000;
+/** The moods that only "all" plays: they repeat while the wearer waits. */
+const WAITING_MOODS = ["thinking", "working"];
+let thinkingTimer = null;
+let lastWorkingAt = 0;
+function say(mood) {
+    return sound_desk_1.soundDesk.play("voice", (0, sound_effects_1.buildSoundSequencePayload)((0, voice_moods_1.moodSteps)(mood)));
+}
+exports.say = say;
+function sayIfWanted(mood) {
+    const wanted = dashboard_settings_1.assistantSoundsSetting.get();
+    if (wanted === "off" || (wanted === "few" && WAITING_MOODS.includes(mood)))
+        return;
+    void Promise.resolve(say(mood)).catch((error) => console.warn(`assistant sound failed: ${error}`));
+}
+function stopThinking() {
+    if (thinkingTimer === null)
+        return;
+    clearInterval(thinkingTimer);
+    thinkingTimer = null;
+}
+function startThinking() {
+    stopThinking();
+    let said = 0;
+    thinkingTimer = setInterval(() => {
+        sayIfWanted("thinking");
+        if (++said === THINKING_MOST)
+            stopThinking();
+    }, THINKING_EVERY_MS);
+}
+function onActivity(event) {
+    switch (event.phase) {
+        case "listening":
+            sayIfWanted("listening");
+            return;
+        case "thinking":
+            startThinking();
+            return;
+        case "working":
+            if (Date.now() - lastWorkingAt < WORKING_GAP_MS)
+                return;
+            lastWorkingAt = Date.now();
+            sayIfWanted("working");
+            return;
+        case "done":
+            stopThinking();
+            sayIfWanted(event.text.trim().endsWith("?") ? "unsure" : "done");
+            return;
+        case "error":
+            stopThinking();
+            sayIfWanted("error");
+            return;
+        default:
+            // The answer is on its way, or the wearer closed the assistant.
+            stopThinking();
+    }
+}
+/** Follow the shell's assistant. Called once, by each host as it starts. */
+function startAssistantVoice(source) {
+    source.onAssistantActivity(onActivity);
+}
+exports.startAssistantVoice = startAssistantVoice;
+
+} },
 "app/ui/clock-format.ts": { imports: {"../util/date-util":"app/util/date-util.ts","./dashboard-settings":"app/ui/dashboard-settings.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -90589,8 +90672,8 @@ exports.formatClockDate = formatClockDate;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.mirrorTouchSetting = exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
-exports.t3codeWakeOnAttentionSetting = exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = void 0;
-exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = void 0;
+exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSoundsSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = void 0;
+exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = void 0;
 const nightscout_alerts_1 = require("../apps/nightscout/nightscout-alerts");
 const navidrome_model_1 = require("../native/navidrome-model");
 const gestures_1 = require("./gestures");
@@ -91454,6 +91537,16 @@ exports.assistantSkipConfirmationSetting = new ConfigSettingBoolean({
     storageKey: "assistant.skipConfirmationAfterWakeword",
     defaultValue: false,
     description: "After a wakeword utterance, send the transcript straight to the assistant instead of stopping at the Send/Type confirmation menu.",
+});
+const assistantSoundsLabels = { off: "Off", few: "Few", all: "All" };
+exports.assistantSoundsSetting = new ConfigSettingEnum({
+    id: "assistant-sounds",
+    label: "Assistant sounds",
+    storageKey: "assistant.sounds",
+    defaultValue: "few",
+    values: ["off", "few", "all"],
+    formatValue: (value) => assistantSoundsLabels[value] ?? value,
+    description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while it thinks and works.",
 });
 const assistantBackendLabels = {
     direct: "On-phone",
@@ -92460,6 +92553,7 @@ function settingsSections() {
                     // iOS's on-phone model is Apple Intelligence; Android downloads one.
                     global.isIOS ? systemModelMenuItem() : localModelMenuItem(),
                     (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.assistantSkipConfirmationSetting),
+                    (0, dashboard_settings_1.enumSettingMenuItem)(dashboard_settings_1.assistantSoundsSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgeHostSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgePortSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgeTokenSetting),
@@ -102457,7 +102551,7 @@ class NotificationPopupTimeout {
 exports.NotificationPopupTimeout = NotificationPopupTimeout;
 
 } },
-"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts","../hidden-apps":"app/ui/hidden-apps.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/shell.ts": { imports: {"../../native/frame-timings":"app/native/frame-timings.ts","../../graphics/shell-scene":"app/graphics/shell-scene.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/plane":"app/graphics/plane.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../g2/events":"app/g2/events.ts","../input-monitor":"app/ui/input-monitor.ts","../gestures":"app/ui/gestures.ts","../layers":"app/ui/layers.ts","../menu":"app/ui/menu.ts","./voice-input":"app/ui/shell/voice-input.ts","./keyboard-input":"app/ui/shell/keyboard-input.ts","../sound-desk":"app/ui/sound-desk.ts","./voice-activity":"app/ui/shell/voice-activity.ts","./assistant":"app/ui/shell/assistant.ts","../../assistant/models":"app/assistant/models.ts","../../assistant/conversations":"app/assistant/conversations.ts","../../native/settings-store":"app/native/settings-store.ts","../notifications":"app/ui/notifications.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../../g2/wake-gestures":"app/g2/wake-gestures.ts","../wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../long-press-settings":"app/ui/long-press-settings.ts","../system-menu":"app/ui/system-menu.ts","./ambient-cards":"app/ui/shell/ambient-cards.ts","./chrome-layer":"app/ui/shell/chrome-layer.ts","./halo-alert":"app/ui/shell/halo-alert.ts","./modal-layer":"app/ui/shell/modal-layer.ts","./notification-modal-queue":"app/ui/shell/notification-modal-queue.ts","./notification-popup-timeout":"app/ui/shell/notification-popup-timeout.ts","../../native/notification-icons":"app/native/notification-icons.ts","./tool-debug-layer":"app/ui/shell/tool-debug-layer.ts","./brightness-picker-layer":"app/ui/shell/brightness-picker-layer.ts","../../assistant/tool-registry":"app/assistant/tool-registry.ts","../../assistant/date-format":"app/assistant/date-format.ts","./geometry":"app/ui/shell/geometry.ts","../hidden-apps":"app/ui/hidden-apps.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.inputEventToString = exports.rawInputEventToInputEvent = exports.shell = void 0;
@@ -102473,6 +102567,7 @@ const layers_1 = require("../layers");
 const menu_1 = require("../menu");
 const voice_input_1 = require("./voice-input");
 const keyboard_input_1 = require("./keyboard-input");
+const sound_desk_1 = require("../sound-desk");
 const voice_activity_1 = require("./voice-activity");
 const assistant_1 = require("./assistant");
 const models_1 = require("../../assistant/models");
@@ -103841,9 +103936,11 @@ class Shell {
             quickCommand: (text) => this.config.quickVoiceCommand?.(text, targets[defaultIndex]?.id === "app") ?? null,
         });
         this.activeVoiceLayer = layer;
+        if (targets[defaultIndex]?.id === "assistant")
+            this.emitAssistantActivity({ phase: "listening", text: "" });
         voice_activity_1.voiceActivity.setActive(true);
         this.stack.push(layer);
-        layer.startCapture();
+        layer.startCapture(sound_desk_1.soundDesk.voiceEndsInMs());
     }
     /**
      * The send destinations offered by the voice dialog: the assistant (when an
@@ -104143,7 +104240,10 @@ class Shell {
                 layer?.onTextDelta(delta, textSoFar);
                 this.emitAssistantActivity({ phase: "streaming", text: textSoFar });
             },
-            onToolActivity: (label) => layer?.onToolActivity(label),
+            onToolActivity: (label) => {
+                layer?.onToolActivity(label);
+                this.emitAssistantActivity({ phase: "working", text: label });
+            },
             onTurnDone: () => {
                 layer?.onTurnDone();
                 this.emitAssistantActivity({ phase: "done", text: replySoFar });
@@ -104184,9 +104284,10 @@ class Shell {
             autoSend: handsFree && dashboard_settings_1.assistantSkipConfirmationSetting.get(),
         });
         this.activeVoiceLayer = voice;
+        this.emitAssistantActivity({ phase: "listening", text: "" });
         voice_activity_1.voiceActivity.setActive(true);
         this.stack.push(voice);
-        voice.startCapture();
+        voice.startCapture(sound_desk_1.soundDesk.voiceEndsInMs());
         this.config.requestShellRender();
     }
     closeAssistantLayer() {
@@ -104781,6 +104882,8 @@ class VoiceInputLayer {
         /** Continuation stopped; waiting for the trailing final transcript. */
         this.followupFinalizeTimer = null;
         this.pendingFollowup = false;
+        /** The microphone opens when this runs out; null once it has, or was never to. */
+        this.microphoneTimer = null;
         this.stoppingCapture = false;
         this.stopGeneration = 0;
         this.acceptingTranscript = true;
@@ -104808,7 +104911,8 @@ class VoiceInputLayer {
         this.defaultTargetIndex = Math.min(Math.max(0, defaultIndex), Math.max(0, this.sendTargets.length - 1));
         this.menu = (0, input_dialog_1.createInputDialogMenu)(this.menuRows(), this.defaultTargetIndex);
     }
-    startCapture() {
+    /** `afterMs` holds the microphone back until a sound on the glasses has ended, so that it does not hear it. */
+    startCapture(afterMs = 0) {
         if (this.capturing)
             return;
         this.unsubscribeTranscript = voice_control_1.voiceControlBridge.onTranscript((event) => this.onTranscript(event));
@@ -104831,7 +104935,15 @@ class VoiceInputLayer {
             });
         }
         this.capturing = true;
-        void this.actions.startVoiceCapture(this.handsFree);
+        if (afterMs > 0) {
+            this.microphoneTimer = setTimeout(() => {
+                this.microphoneTimer = null;
+                void this.actions.startVoiceCapture(this.handsFree);
+            }, afterMs);
+        }
+        else {
+            void this.actions.startVoiceCapture(this.handsFree);
+        }
         this.actions.requestRender();
     }
     /**
@@ -104889,7 +105001,7 @@ class VoiceInputLayer {
             onStopped();
             this.actions.requestRender();
         };
-        const stopped = this.actions.stopVoiceCapture();
+        const stopped = this.stopMicrophone();
         if (!stopped) {
             afterStop();
             return;
@@ -104903,6 +105015,13 @@ class VoiceInputLayer {
             this.acceptingTranscript = false;
             this.backToMenu(this.phase === "continuing" ? this.baseText : this.displayText(), String(error));
         });
+    }
+    /** Stop the microphone, or keep it from opening when it has not yet. */
+    stopMicrophone() {
+        if (this.microphoneTimer === null)
+            return this.actions.stopVoiceCapture();
+        clearTimeout(this.microphoneTimer);
+        this.microphoneTimer = null;
     }
     /**
      * The utterance finalized, or the wait for its final ran out: run it as a
@@ -105156,7 +105275,7 @@ class VoiceInputLayer {
         this.refineHandle = null;
         if (this.capturing) {
             this.capturing = false;
-            void this.actions.stopVoiceCapture();
+            void this.stopMicrophone();
         }
         if (global.isIOS)
             voice_control_1.voiceControlBridge.cancelPushToTalk();
@@ -105710,23 +105829,77 @@ class WorkerAppHost {
 exports.WorkerAppHost = WorkerAppHost;
 
 } },
+"app/ui/sound-desk.ts": { imports: {"./sound-effects":"app/ui/sound-effects.ts","./shell/voice-activity":"app/ui/shell/voice-activity.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.soundDesk = exports.SoundDesk = void 0;
+/**
+ * Decides what the glasses' one buzzer plays. The firmware drops the sound
+ * that is playing as soon as another arrives, so without this a chirp could
+ * cut off an alarm.
+ *
+ * A sound plays now or not at all: one that lost its moment is worse than
+ * none. It is dropped while something more important is sounding, and
+ * otherwise replaces what is.
+ *
+ * Pure (no NativeScript imports), so it runs under node tests.
+ */
+const sound_effects_1 = require("./sound-effects");
+const voice_activity_1 = require("./shell/voice-activity");
+/** From least to most important. "voice" is the assistant's moods, "app" what a one-file or Even Hub app plays. */
+const KINDS = ["voice", "app", "alarm"];
+/** From sending a sound to the glasses starting it. Measured 2026-12-15: they answer after about 30 ms. */
+const START_DELAY_MS = 40;
+class SoundDesk {
+    constructor(now = Date.now) {
+        this.now = now;
+        this.output = () => { };
+        this.playing = null;
+    }
+    /** Where tones go: the connected glasses. Set by whatever owns the connection. */
+    setOutput(output) {
+        this.output = output;
+    }
+    /** Play a buzzer message (buildSoundSequencePayload), unless something more important is sounding. */
+    play(kind, payload) {
+        // The microphone hears the buzzer. Apps and alarms are left alone: the wearer asked for those.
+        if (kind === "voice" && voice_activity_1.voiceActivity.isActive())
+            return;
+        const now = this.now();
+        if (this.playing && this.playing.endsAt > now && KINDS.indexOf(this.playing.kind) > KINDS.indexOf(kind))
+            return;
+        this.playing = { kind, endsAt: now + START_DELAY_MS + (0, sound_effects_1.payloadDurationMs)(payload) };
+        return this.output(payload);
+    }
+    /** How long until the voice falls silent; 0 when it is, whatever else is sounding. */
+    voiceEndsInMs() {
+        return this.playing?.kind === "voice" ? Math.max(0, this.playing.endsAt - this.now()) : 0;
+    }
+}
+exports.SoundDesk = SoundDesk;
+exports.soundDesk = new SoundDesk();
+
+} },
 "app/ui/sound-effects.ts": { imports: {"../g2/cfw-message-type":"app/g2/cfw-message-type.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SOUND_EFFECTS = exports.playSoundEffect = exports.findSoundEffect = exports.effectPhrases = exports.phraseDurationMs = exports.buildSoundSequencePayload = exports.CFW_SEQ_MAX = void 0;
+exports.SOUND_EFFECTS = exports.sweep = exports.playSoundEffect = exports.findSoundEffect = exports.effectPhrases = exports.phraseDurationMs = exports.payloadDurationMs = exports.buildSoundSequencePayload = exports.CFW_SEQ_MAX = void 0;
 const cfw_message_type_1 = require("../g2/cfw-message-type");
 /** Mirrors CFW_SEQ_MAX in g2flash/patches/cfw_context.h. */
 exports.CFW_SEQ_MAX = 48;
+/** The wire buffer's bytes before its steps, and for each step. */
+const PAYLOAD_HEAD_BYTES = 3;
+const PAYLOAD_STEP_BYTES = 5;
 /** Build the wire buffer: [5][4][nSteps][ freqLo,freqHi,duty,msLo,msHi ]*n. */
 function buildSoundSequencePayload(steps) {
     const count = Math.min(steps.length, exports.CFW_SEQ_MAX);
-    const out = new Uint8Array(3 + count * 5);
+    const out = new Uint8Array(PAYLOAD_HEAD_BYTES + count * PAYLOAD_STEP_BYTES);
     out[0] = cfw_message_type_1.CFW_MSG_BUZZER;
     out[1] = 0x04;
     out[2] = count;
     for (let index = 0; index < count; index++) {
         const { freq, duty = 50, ms } = steps[index];
-        const offset = 3 + index * 5;
+        const offset = PAYLOAD_HEAD_BYTES + index * PAYLOAD_STEP_BYTES;
         const clampedFreq = Math.max(1, Math.min(20000, Math.round(freq)));
         const clampedDuty = Math.max(0, Math.min(100, Math.round(duty)));
         const clampedMs = Math.max(1, Math.min(65535, Math.round(ms)));
@@ -105739,6 +105912,15 @@ function buildSoundSequencePayload(steps) {
     return out;
 }
 exports.buildSoundSequencePayload = buildSoundSequencePayload;
+/** How long a message from buildSoundSequencePayload plays. */
+function payloadDurationMs(payload) {
+    let total = 0;
+    for (let end = PAYLOAD_HEAD_BYTES + PAYLOAD_STEP_BYTES; end <= payload.length; end += PAYLOAD_STEP_BYTES) {
+        total += payload[end - 2] | (payload[end - 1] << 8);
+    }
+    return total;
+}
+exports.payloadDurationMs = payloadDurationMs;
 function phraseDurationMs(steps) {
     return steps.reduce((total, step) => total + step.ms, 0);
 }
@@ -105805,6 +105987,7 @@ function sweep(from, to, ms, steps = 16, duty = 50) {
     }
     return out;
 }
+exports.sweep = sweep;
 const cat = (...parts) => parts.flat();
 const rest = (ms) => ({ freq: 1, duty: 0, ms });
 const rep = (steps, n) => Array.from({ length: n }, () => steps).flat();
@@ -106022,6 +106205,58 @@ function paddedRect(viewport) {
     };
 }
 exports.paddedRect = paddedRect;
+
+} },
+"app/ui/voice-moods.ts": { imports: {"./sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.moodSteps = exports.MOODS = void 0;
+/**
+ * The glasses' robot voice: a short sound for each mood, played on the
+ * buzzer. Each is a run of pitch slides, because a slide is what makes a
+ * plain tone sound like a voice. A mood comes out a little higher or lower
+ * every time, so that one heard often does not grate.
+ *
+ * Pure (no NativeScript imports), so it runs under node tests.
+ */
+const sound_effects_1 = require("./sound-effects");
+exports.MOODS = [
+    "listening", "thinking", "working", "done", "unsure", "error", "happy", "sad", "sleepy", "surprised",
+];
+const PAUSE = 0;
+/** One step of a slide: short enough to hear as a glide. */
+const SLIDE_STEP_MS = 12;
+/** How far a mood's pitch may wander, as a part of it. */
+const PITCH_WANDER = 0.03;
+/** Duty of the moods that repeat while the wearer waits; a narrow pulse is quieter than the usual even one. */
+const QUIET_DUTY = 15;
+const FULL_DUTY = 50;
+const VOICE = {
+    listening: { slides: [[1500, 1800, 60], [PAUSE, PAUSE, 30], [2100, 2700, 80]] },
+    thinking: { slides: [[1050, 1200, 45], [PAUSE, PAUSE, 70], [1200, 1100, 45]], duty: QUIET_DUTY },
+    working: { slides: [[1900, 2000, 24]], duty: QUIET_DUTY },
+    done: { slides: [[1300, 2300, 110], [PAUSE, PAUSE, 35], [1900, 1900, 60], [1900, 1750, 110]] },
+    unsure: { slides: [[1500, 1400, 90], [PAUSE, PAUSE, 40], [1500, 2200, 170]] },
+    error: { slides: [[1700, 1150, 130], [PAUSE, PAUSE, 50], [1250, 750, 210]] },
+    happy: { slides: [[1500, 2200, 70], [PAUSE, PAUSE, 25], [1700, 2500, 70], [PAUSE, PAUSE, 25], [2100, 3000, 90]] },
+    sad: { slides: [[1500, 1250, 200], [PAUSE, PAUSE, 50], [1250, 900, 280]] },
+    sleepy: { slides: [[900, 1150, 220], [1150, 800, 300]], duty: QUIET_DUTY },
+    surprised: { slides: [[1000, 2900, 100], [PAUSE, PAUSE, 30], [2900, 2500, 90]] },
+};
+function slideSteps([from, to, ms], pitch, duty) {
+    if (from === PAUSE)
+        return [{ freq: 1, duty: 0, ms }];
+    if (from === to)
+        return [{ freq: from * pitch, duty, ms }];
+    return (0, sound_effects_1.sweep)(from * pitch, to * pitch, ms, Math.round(ms / SLIDE_STEP_MS), duty);
+}
+/** The tones of a mood. `random` gives 0 to 1. */
+function moodSteps(mood, random = Math.random) {
+    const { slides, duty = FULL_DUTY } = VOICE[mood];
+    const pitch = 1 + PITCH_WANDER * (2 * random() - 1);
+    return slides.flatMap((slide) => slideSteps(slide, pitch, duty));
+}
+exports.moodSteps = moodSteps;
 
 } },
 "app/ui/wake-gesture-settings.ts": { imports: {"../apps/glanceboard/configuration":"app/apps/glanceboard/configuration.ts","../g2/wake-gestures":"app/g2/wake-gestures.ts","../native/settings-store":"app/native/settings-store.ts","./dashboard-settings":"app/ui/dashboard-settings.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -142497,7 +142732,7 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/ui/assistant-voice":"app/ui/assistant-voice.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/ui/sound-desk":"app/ui/sound-desk.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simPhoneDataChanged = exports.simVoice = exports.simWorld = void 0;
@@ -142515,7 +142750,9 @@ const image_1 = require("../../../app/graphics/image");
 const geometry_1 = require("../../../app/ui/shell/geometry");
 const gestures_1 = require("../../../app/ui/gestures");
 const input_monitor_1 = require("../../../app/ui/input-monitor");
+const assistant_voice_1 = require("../../../app/ui/assistant-voice");
 const layers_1 = require("../../../app/ui/layers");
+const sound_desk_1 = require("../../../app/ui/sound-desk");
 const all_apps_1 = require("../../../app/apps/all-apps");
 const session_1 = require("../../../app/apps/evenhub/session");
 const evenhub_window_1 = require("../../../app/apps/evenhub/evenhub-window");
@@ -142599,6 +142836,7 @@ class SimController {
         this.launcherWindowId = "";
         this.actions = {
             ...layers_1.noopLayerActions,
+            playBuzzerSequence: (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`),
             requestRender: () => this.requestShellRender(),
             // The shell's voice dialog. The words come from the page's Captions tab, through the speech stand-in.
             startVoiceCapture: () => voice_control_1.voiceControlBridge.startPushToTalk({}),
@@ -142636,6 +142874,9 @@ class SimController {
             onScreenStateChanged: () => this.requestShellRender(),
             openNotificationsWindow: () => this.openInProcessApp(notifications_app_1.NOTIFICATIONS_WINDOW_ID, notifications_app_1.NOTIFICATIONS_SURFACE_ID, (windowOptions) => (0, notifications_app_1.createNotificationsAppWindow)(windowOptions, () => { void this.launchApp("settings"); }), false),
         });
+        // Read at each sound: the page may put its own player in place of the action.
+        sound_desk_1.soundDesk.setOutput((payload) => this.actions.playBuzzerSequence(payload));
+        (0, assistant_voice_1.startAssistantVoice)(shell_1.shell);
         // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
         world_1.simWorld.popUpNotification = (key) => {
             const notification = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);

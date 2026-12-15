@@ -314,7 +314,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake =
       pressReleased() { this.options.releases = (this.options.releases ?? 0) + 1; }
       onRemoved() { this.options.onClosed(); }
     } }, './keyboard-input': {}, './voice-activity': { voiceActivity: { setActive() {} } }, './assistant': {},
-    '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
+    '../sound-desk': { soundDesk: { voiceEndsInMs: () => 0 } }, '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
     '../notifications': {}, '../dashboard-settings': settings, './ambient-cards': {},
     '../../g2/wake-gestures': require('../.test-build/app/g2/wake-gestures.js'),
     '../wake-gesture-settings': { wakeGestures: () => wake, wakeGestureDestination: (gesture) => wake[gesture],

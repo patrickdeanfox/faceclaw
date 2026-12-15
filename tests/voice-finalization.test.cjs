@@ -18,10 +18,10 @@ function load(file, deps, globals = {}) {
 }
 
 function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = false, handsFree = false,
-  releaseEndsCapture, apiKey = 'key', quickCommand } = {}) {
+  releaseEndsCapture, apiKey = 'key', quickCommand, soundMs } = {}) {
   const listeners = new Set(), timers = new Map(), sent = [], refinements = [], ran = [];
   let closed = false;
-  let complete, timerId = 0, starts = 0, frame, speechEnd, endpointing;
+  let complete, timerId = 0, starts = 0, stops = 0, frame, speechEnd, endpointing;
   let completion = new Promise(resolve => { complete = resolve; });
   const { VoiceInputLayer } = load('app/ui/shell/voice-input.ts', {
     '../../native/voice-control': { voiceControlBridge: {
@@ -48,13 +48,14 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     // A fake matcher: the one phrase given is a quick command.
     quickCommand: quickCommand && (text => (text === quickCommand ? () => ran.push(text) : null)),
     actions: { requestRender() {}, startVoiceCapture(value) { starts++; endpointing = value; }, stopVoiceCapture() {
+      stops++;
       if (synchronousFinal) transcript(synchronousFinal, true);
       return deferred ? completion : undefined;
     } },
     sendTargets: [{ id: 'send', label: 'Send', onSend: text => sent.push(text) }],
   });
-  layer.startCapture();
-  return { layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
+  layer.startCapture(soundMs);
+  return { stops: () => stops, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
     endpoint: () => speechEnd?.(), endpointing: () => endpointing,
     input: type => layer.handleInput({ type }, {}),
     frame() { layer.paint({}, () => ({})); return frame; },
@@ -375,4 +376,22 @@ test('Android continuous captures record to the requested file, and report one t
   bridge.recordTo('transcribe-2');
   controller.listener.onPcm([10]);
   assert.deepEqual([bridge.recording, bridge.recordingFailed, recordings.at(-1).path], [true, false, '/Download/transcribe-2.mka']);
+});
+
+test('the microphone waits for the listening sound, and stays shut when the hold ends first', () => {
+  const env = dialog({ soundMs: 200 });
+  assert.equal(env.starts(), 0);
+  env.timeout();
+  assert.equal(env.starts(), 1);
+
+  const quick = dialog({ soundMs: 200 });
+  quick.layer.pressReleased();
+  quick.timeout();
+  assert.equal(quick.starts(), 0);
+  assert.equal(quick.stops(), 0);
+
+  const closed = dialog({ soundMs: 200 });
+  closed.input('double-click');
+  assert.equal(closed.timers(), 0);
+  assert.equal(closed.stops(), 0);
 });

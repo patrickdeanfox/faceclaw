@@ -23,16 +23,20 @@ export type Effect = Step[] | Step[][];
 /** Mirrors CFW_SEQ_MAX in g2flash/patches/cfw_context.h. */
 export const CFW_SEQ_MAX = 48;
 
+/** The wire buffer's bytes before its steps, and for each step. */
+const PAYLOAD_HEAD_BYTES = 3;
+const PAYLOAD_STEP_BYTES = 5;
+
 /** Build the wire buffer: [5][4][nSteps][ freqLo,freqHi,duty,msLo,msHi ]*n. */
 export function buildSoundSequencePayload(steps: Step[]): Uint8Array {
   const count = Math.min(steps.length, CFW_SEQ_MAX);
-  const out = new Uint8Array(3 + count * 5);
+  const out = new Uint8Array(PAYLOAD_HEAD_BYTES + count * PAYLOAD_STEP_BYTES);
   out[0] = CFW_MSG_BUZZER;
   out[1] = 0x04;
   out[2] = count;
   for (let index = 0; index < count; index++) {
     const { freq, duty = 50, ms } = steps[index]!;
-    const offset = 3 + index * 5;
+    const offset = PAYLOAD_HEAD_BYTES + index * PAYLOAD_STEP_BYTES;
     const clampedFreq = Math.max(1, Math.min(20000, Math.round(freq)));
     const clampedDuty = Math.max(0, Math.min(100, Math.round(duty)));
     const clampedMs = Math.max(1, Math.min(65535, Math.round(ms)));
@@ -43,6 +47,15 @@ export function buildSoundSequencePayload(steps: Step[]): Uint8Array {
     out[offset + 4] = (clampedMs >> 8) & 0xff;
   }
   return out;
+}
+
+/** How long a message from buildSoundSequencePayload plays. */
+export function payloadDurationMs(payload: Uint8Array): number {
+  let total = 0;
+  for (let end = PAYLOAD_HEAD_BYTES + PAYLOAD_STEP_BYTES; end <= payload.length; end += PAYLOAD_STEP_BYTES) {
+    total += payload[end - 2]! | (payload[end - 1]! << 8);
+  }
+  return total;
 }
 
 export function phraseDurationMs(steps: Step[]): number {
@@ -103,7 +116,7 @@ function notes(dsl: string, defMs = 140, duty = 50): Step[] {
 
 // Geometric (log-linear = constant perceived glide) frequency sweep across
 // `ms`, approximated by `steps` short constant-tone segments.
-function sweep(from: number, to: number, ms: number, steps = 16, duty = 50): Step[] {
+export function sweep(from: number, to: number, ms: number, steps = 16, duty = 50): Step[] {
   steps = Math.max(2, Math.min(CFW_SEQ_MAX, steps));
   const per = Math.max(1, ms / steps);
   const out: Step[] = [];

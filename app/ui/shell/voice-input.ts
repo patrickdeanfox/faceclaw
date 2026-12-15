@@ -111,6 +111,8 @@ export class VoiceInputLayer implements Layer {
   /** Continuation stopped; waiting for the trailing final transcript. */
   private followupFinalizeTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingFollowup = false;
+  /** The microphone opens when this runs out; null once it has, or was never to. */
+  private microphoneTimer: ReturnType<typeof setTimeout> | null = null;
   private stoppingCapture = false;
   private stopGeneration = 0;
   private acceptingTranscript = true;
@@ -155,7 +157,8 @@ export class VoiceInputLayer implements Layer {
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultTargetIndex);
   }
 
-  startCapture(): void {
+  /** `afterMs` holds the microphone back until a sound on the glasses has ended, so that it does not hear it. */
+  startCapture(afterMs = 0): void {
     if (this.capturing) return;
     this.unsubscribeTranscript = voiceControlBridge.onTranscript((event) => this.onTranscript(event));
     this.unsubscribeStatus = voiceControlBridge.onStatus((state) => {
@@ -176,7 +179,14 @@ export class VoiceInputLayer implements Layer {
       });
     }
     this.capturing = true;
-    void this.actions.startVoiceCapture(this.handsFree);
+    if (afterMs > 0) {
+      this.microphoneTimer = setTimeout(() => {
+        this.microphoneTimer = null;
+        void this.actions.startVoiceCapture(this.handsFree);
+      }, afterMs);
+    } else {
+      void this.actions.startVoiceCapture(this.handsFree);
+    }
     this.actions.requestRender();
   }
 
@@ -234,7 +244,7 @@ export class VoiceInputLayer implements Layer {
       onStopped();
       this.actions.requestRender();
     };
-    const stopped = this.actions.stopVoiceCapture();
+    const stopped = this.stopMicrophone();
     if (!stopped) {
       afterStop();
       return;
@@ -247,6 +257,13 @@ export class VoiceInputLayer implements Layer {
       this.acceptingTranscript = false;
       this.backToMenu(this.phase === "continuing" ? this.baseText : this.displayText(), String(error));
     });
+  }
+
+  /** Stop the microphone, or keep it from opening when it has not yet. */
+  private stopMicrophone(): ReturnType<LayerActions["stopVoiceCapture"]> {
+    if (this.microphoneTimer === null) return this.actions.stopVoiceCapture();
+    clearTimeout(this.microphoneTimer);
+    this.microphoneTimer = null;
   }
 
   /**
@@ -501,7 +518,7 @@ export class VoiceInputLayer implements Layer {
     this.refineHandle = null;
     if (this.capturing) {
       this.capturing = false;
-      void this.actions.stopVoiceCapture();
+      void this.stopMicrophone();
     }
     if (global.isIOS) voiceControlBridge.cancelPushToTalk();
     this.onClosed();

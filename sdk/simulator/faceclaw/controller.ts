@@ -12,7 +12,9 @@ import { GrayImage, G2_LENS_WIDTH, G2_LENS_HEIGHT } from "../../../app/graphics/
 import { appViewportRect } from "../../../app/ui/shell/geometry";
 import { makeInputEvent, type InputEventPayload, type InputSource } from "../../../app/ui/gestures";
 import { acceptInput } from "../../../app/ui/input-monitor";
+import { startAssistantVoice } from "../../../app/ui/assistant-voice";
 import { noopLayerActions, type LayerActions } from "../../../app/ui/layers";
+import { soundDesk } from "../../../app/ui/sound-desk";
 import type { ShellWindow } from "../../../app/ui/shell/shell";
 import { ALL_APPS } from "../../../app/apps/all-apps";
 import { EvenHubSession, EVENHUB_BRIDGE_INJECT_SCRIPT, buildFaceclawExtensionsScript } from "../../../app/apps/evenhub/session";
@@ -144,6 +146,7 @@ export class SimController {
   private launcherWindowId = "";
   private readonly actions: LayerActions = {
     ...noopLayerActions,
+    playBuzzerSequence: (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`),
     requestRender: () => this.requestShellRender(),
     // The shell's voice dialog. The words come from the page's Captions tab, through the speech stand-in.
     startVoiceCapture: () => voiceControlBridge.startPushToTalk({} as Parameters<typeof voiceControlBridge.startPushToTalk>[0]),
@@ -183,6 +186,9 @@ export class SimController {
         this.openInProcessApp(NOTIFICATIONS_WINDOW_ID, NOTIFICATIONS_SURFACE_ID,
           (windowOptions) => createNotificationsAppWindow(windowOptions, () => { void this.launchApp("settings"); }), false),
     });
+    // Read at each sound: the page may put its own player in place of the action.
+    soundDesk.setOutput((payload) => this.actions.playBuzzerSequence(payload));
+    startAssistantVoice(shell);
     // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
     simWorld.popUpNotification = (key) => {
       const notification = readActiveNotifications(ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);

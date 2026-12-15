@@ -21,6 +21,7 @@ import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from 
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
+import { soundDesk } from "../sound-desk";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
 import { AssistantSession, type AssistantBackendConfig } from "../../assistant/session";
@@ -358,13 +359,15 @@ type StatusSelection = {
 export type ShellInputOutcome = { shell: boolean; window: boolean };
 
 /**
- * Assistant overlay activity, for mirrors outside the glasses (the watch).
+ * Assistant activity, for mirrors outside the glasses (the watch) and the
+ * robot voice (ui/assistant-voice.ts). "listening" comes just before the
+ * microphone opens for a request; "working" names the tool that started;
  * "streaming" carries the reply so far (replace semantics); "done" the final
  * reply; "error" the message; "closed" fires when the overlay leaves the
  * stack by any path.
  */
 export type AssistantActivityEvent = {
-  phase: "thinking" | "streaming" | "done" | "error" | "closed";
+  phase: "listening" | "thinking" | "working" | "streaming" | "done" | "error" | "closed";
   text: string;
 };
 
@@ -1760,9 +1763,10 @@ class Shell {
       quickCommand: (text) => this.config.quickVoiceCommand?.(text, targets[defaultIndex]?.id === "app") ?? null,
     });
     this.activeVoiceLayer = layer;
+    if (targets[defaultIndex]?.id === "assistant") this.emitAssistantActivity({ phase: "listening", text: "" });
     voiceActivity.setActive(true);
     this.stack.push(layer);
-    layer.startCapture();
+    layer.startCapture(soundDesk.voiceEndsInMs());
   }
 
   /**
@@ -2060,7 +2064,10 @@ class Shell {
         layer?.onTextDelta(delta, textSoFar);
         this.emitAssistantActivity({ phase: "streaming", text: textSoFar });
       },
-      onToolActivity: (label) => layer?.onToolActivity(label),
+      onToolActivity: (label) => {
+        layer?.onToolActivity(label);
+        this.emitAssistantActivity({ phase: "working", text: label });
+      },
       onTurnDone: () => {
         layer?.onTurnDone();
         this.emitAssistantActivity({ phase: "done", text: replySoFar });
@@ -2101,9 +2108,10 @@ class Shell {
       autoSend: handsFree && assistantSkipConfirmationSetting.get(),
     });
     this.activeVoiceLayer = voice;
+    this.emitAssistantActivity({ phase: "listening", text: "" });
     voiceActivity.setActive(true);
     this.stack.push(voice);
-    voice.startCapture();
+    voice.startCapture(soundDesk.voiceEndsInMs());
     this.config.requestShellRender();
   }
 

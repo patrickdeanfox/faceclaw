@@ -1132,6 +1132,21 @@ export const assistantSkipConfirmationSetting = new ConfigSettingBoolean({
   description: "After a wakeword utterance, send the transcript straight to the assistant instead of stopping at the Send/Type confirmation menu.",
 });
 
+/** How much of the assistant's robot voice to play (ui/assistant-voice.ts). */
+export type AssistantSounds = "off" | "few" | "all";
+
+const assistantSoundsLabels: Record<AssistantSounds, string> = { off: "Off", few: "Few", all: "All" };
+
+export const assistantSoundsSetting = new ConfigSettingEnum<AssistantSounds>({
+  id: "assistant-sounds",
+  label: "Assistant sounds",
+  storageKey: "assistant.sounds",
+  defaultValue: "few",
+  values: ["off", "few", "all"],
+  formatValue: (value) => assistantSoundsLabels[value] ?? value,
+  description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while it thinks and works.",
+});
+
 export type AssistantBackendKind = "direct" | "external";
 
 const assistantBackendLabels: Record<AssistantBackendKind, string> = {

@@ -26,6 +26,7 @@ import { liveDeviceStatusSource } from "./device-status-source";
 import { createEvenHubWebView, type EvenHubWebView } from "./webview";
 import { closeEvenHubCard } from "./widget/card-window";
 import { shell } from "../../ui/shell/shell";
+import { soundDesk } from "../../ui/sound-desk";
 import { GrayImage } from "../../graphics/image";
 import { grayImageToWhiteIconSource } from "../../native/gray-image-preview";
 import {
@@ -129,7 +130,7 @@ async function startApp(
 ): Promise<void> {
   const windowId = `evenhub:app:${nextSerial++}`;
   const session = new EvenHubSession(manifest, distDir, ctx.appendLog, remoteUrl,
-    payload => ctx.actions.playBuzzerSequence(payload), liveDeviceStatusSource);
+    payload => soundDesk.play("app", payload), liveDeviceStatusSource);
   const webView = createEvenHubWebView(session);
   session.attachWebView({
     evaluateJs: webView.evaluateJs,

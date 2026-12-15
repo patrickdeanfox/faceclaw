@@ -66,6 +66,8 @@ import { isPreviewOnlyMode } from "../phone-ui/onboarding-state";
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from "../apps/onboarding/onboarding-progress";
 import { beginRenderPass, endRenderPass } from "../util/render-freshness";
 import { VoiceReplay, voiceControlBridge } from "../native/voice-control";
+import { startAssistantVoice } from "../ui/assistant-voice";
+import { soundDesk } from "../ui/sound-desk";
 import { voiceActivity } from "../ui/shell/voice-activity";
 import { GrayImage } from "../graphics/image";
 import { flattenPlanesWithDraws, planesFingerprint, type Plane } from "../graphics/plane";
@@ -584,6 +586,8 @@ class DashboardController {
       // display sleeps stays connected, and its next key wakes the display.
       shouldReconnect: () => this.phase === "connected" && shell.isScreenOn(),
     });
+    soundDesk.setOutput((payload) => this.playBuzzerSequence(payload));
+    startAssistantVoice(shell);
     this.wearRemote = new WearRemote({
       apps: launchableApps,
       injectInput: (kind) => this.injectSyntheticRingInput(kind, "watch"),

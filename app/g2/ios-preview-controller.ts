@@ -25,6 +25,8 @@ import { bindBandwidthBenchmarkSession } from '../native/bandwidth-benchmark.ios
 import { Dialogs, File, knownFolders, path, Utils, type ImageSource } from '@nativescript/core'
 import { iosVoiceInput } from '../native/ios-voice-input'
 import { CaptureRestartBackoff } from '../native/capture-restart'
+import { startAssistantVoice } from '../ui/assistant-voice'
+import { soundDesk } from '../ui/sound-desk'
 import { voiceActivity } from '../ui/shell/voice-activity'
 import { nightscoutBridge } from '../native/nightscout-bridge'
 import { weatherBridge } from '../native/weather'
@@ -333,6 +335,8 @@ export class IosPreviewController {
     registerSdkTools({ launchApp: id => this.launchApp(id), confirmPermissions: confirmSdkAppPermissions })
     iosVoiceInput.onSpeechEnd(() => this.handleVoiceCaptureEnded())
     for (const app of ALL_APPS) if (app.appId !== 'launcher' && !iosAppUnavailableReason(app.appId)) app.boot?.(this.buildAppContext(app))
+    soundDesk.setOutput(payload => this.actions.playBuzzerSequence(payload))
+    startAssistantVoice(shell)
     this.wearRemote = new WearRemote({
       apps: () => ALL_APPS.filter(app => app.showInLauncher !== false && app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       injectInput: kind => this.injectWatchInput(kind),
