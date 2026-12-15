@@ -35,16 +35,28 @@
          explicit star row makes the cell fill the tile's height so the icon's
          center alignment has room to work in. -->
     <GridLayout col="1" rows="*" accessible="true" accessibilityRole="button" accessibilityLabel="{{ evenHubPhoneUiLabel }}" tap="{{ onEvenHubPhoneUiTap }}" visibility="{{ evenHubPhoneUiVisibility }}" class="control-button">
-      <Image src="{{ evenHubPhoneUiIcon }}" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+      <StackLayout verticalAlignment="center">
+        <Image src="{{ evenHubPhoneUiIcon }}" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+        <Label text="{{ evenHubPhoneUiTitle }}" textWrap="false" class="control-label" horizontalAlignment="center" isUserInteractionEnabled="false" />
+      </StackLayout>
     </GridLayout>
     <GridLayout col="2" rows="*" accessible="true" accessibilityRole="button" accessibilityLabel="Voice input" tap="{{ onSyntheticMicTap }}" class="control-button">
-      <Image src="res://ic_control_mic" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+      <StackLayout verticalAlignment="center">
+        <Image src="res://ic_control_mic" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+        <Label text="Voice" textWrap="false" class="control-label" horizontalAlignment="center" isUserInteractionEnabled="false" />
+      </StackLayout>
     </GridLayout>
     <GridLayout col="3" rows="*" accessible="true" accessibilityRole="button" accessibilityLabel="Keyboard input" tap="{{ onKeyboardTap }}" class="control-button">
-      <Image src="res://ic_control_keyboard" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+      <StackLayout verticalAlignment="center">
+        <Image src="res://ic_control_keyboard" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+        <Label text="Keyboard" textWrap="false" class="control-label" horizontalAlignment="center" isUserInteractionEnabled="false" />
+      </StackLayout>
     </GridLayout>
     <GridLayout col="4" rows="*" accessible="true" accessibilityRole="button" accessibilityLabel="Settings" tap="{{ onSettingsTap }}" class="control-button control-button-last">
-      <Image src="res://ic_control_settings" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+      <StackLayout verticalAlignment="center">
+        <Image src="res://ic_control_settings" class="control-icon" verticalAlignment="center" horizontalAlignment="center" />
+        <Label text="Settings" textWrap="false" class="control-label" horizontalAlignment="center" isUserInteractionEnabled="false" />
+      </StackLayout>
     </GridLayout>
   </GridLayout>
 
