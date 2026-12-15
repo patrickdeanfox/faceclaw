@@ -78,7 +78,8 @@ test('the EvenHub phone-UI button shows only with an icon and opens that app thr
   assert.equal(h.model.evenHubPhoneUiVisibility, 'visible');
   assert.equal(h.model.evenHubPhoneUiIcon, icon);
   assert.equal(h.model.evenHubPhoneUiLabel, 'Open Chess on phone');
-  assert.deepEqual(h.changes.map(change => change[0]), ['evenHubPhoneUiIcon', 'evenHubPhoneUiVisibility', 'evenHubPhoneUiLabel']);
+  assert.equal(h.model.evenHubPhoneUiTitle, 'Chess');
+  assert.deepEqual(h.changes.map(change => change[0]), ['evenHubPhoneUiIcon', 'evenHubPhoneUiVisibility', 'evenHubPhoneUiLabel', 'evenHubPhoneUiTitle']);
   h.model.onEvenHubPhoneUiTap();
   assert.deepEqual(opened, ['w1']);
 
