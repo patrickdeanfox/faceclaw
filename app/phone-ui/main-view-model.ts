@@ -27,6 +27,11 @@ import { isPreviewOnlyMode } from "./onboarding-state";
 import { formatErrorMessage } from "../util/format-error";
 import { screenHeight, screenWidth } from "../ui/shell/geometry";
 
+/** Space either side of the portrait mirror card. Must match .mirror-inset in app.css. */
+const MIRROR_INSET = 16;
+const STATUS_DOT_CLASS = "status-dot";
+const STATUS_DOT_ON_CLASS = "status-dot status-dot-on";
+
 /** The paired glasses' screen aspect (4:3 on the G2, 27:11 on the RayNeo iO). */
 function lensAspectRatio(): number {
   return screenWidth() / screenHeight();
@@ -173,6 +178,11 @@ export class MainViewModel extends RemoteControlsViewModel {
     }
   }
 
+  /** The action bar's status dot: lit while the glasses are connected or charging. */
+  get connectionDotClass(): string {
+    return this._phase === "connected" || this._phase === "charging" ? STATUS_DOT_ON_CLASS : STATUS_DOT_CLASS;
+  }
+
   get previewMode(): boolean {
     return this._previewMode;
   }
@@ -232,7 +242,7 @@ export class MainViewModel extends RemoteControlsViewModel {
   }
 
   get displayPreviewHeight(): number {
-    return Screen.mainScreen.widthDIPs / lensAspectRatio();
+    return (Screen.mainScreen.widthDIPs - 2 * MIRROR_INSET) / lensAspectRatio();
   }
 
   get landscapeDisplayPreviewWidth(): number {
@@ -762,6 +772,7 @@ export class MainViewModel extends RemoteControlsViewModel {
       this.notifyPropertyChange("canRun", this.canRun);
       this.notifyPropertyChange("connectItemEnabled", this.connectItemEnabled);
       this.notifyPropertyChange("connectionStatusLabel", this.connectionStatusLabel);
+      this.notifyPropertyChange("connectionDotClass", this.connectionDotClass);
     }
   }
 
