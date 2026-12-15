@@ -51,6 +51,7 @@ const compass = load('app/apps/compass/compass-app.ts', {
   './calibration-layer': {},
   './compass-rose': rose,
   './declination': {},
+  '../../ui/guides/heading-guide': { headingGuide: { current: () => null, onChange: () => () => {} } },
   './heading': { getNorthReference: () => 'magnetic', resolveHeading: (n) => ({ displayDegrees: n }) },
 }, `
 export { CompassLayer };

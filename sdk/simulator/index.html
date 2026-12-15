@@ -15599,12 +15599,13 @@ function signedDegrees(value) {
 }
 
 } },
-"app/apps/compass/compass-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../native/compass":"app/native/compass.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../native/location-permissions":"app/native/location-permissions.ts","./calibration":"app/apps/compass/calibration.ts","./compass-rose":"app/apps/compass/compass-rose.ts","./calibration-layer":"app/apps/compass/calibration-layer.ts","./declination":"app/apps/compass/declination.ts","./heading":"app/apps/compass/heading.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/compass/compass-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../native/compass":"app/native/compass.ts","../../ui/guides/heading-guide":"app/ui/guides/heading-guide.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/shell/geometry":"app/ui/shell/geometry.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../native/location-permissions":"app/native/location-permissions.ts","./calibration":"app/apps/compass/calibration.ts","./compass-rose":"app/apps/compass/compass-rose.ts","./calibration-layer":"app/apps/compass/calibration-layer.ts","./declination":"app/apps/compass/declination.ts","./heading":"app/apps/compass/heading.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.northReferenceName = exports.createCompassAppWindow = exports.COMPASS_SURFACE_ID = exports.COMPASS_WINDOW_ID = void 0;
 const ui_fonts_1 = require("../../graphics/ui-fonts");
 const compass_1 = require("../../native/compass");
+const heading_guide_1 = require("../../ui/guides/heading-guide");
 const textwrap_1 = require("../../graphics/textwrap");
 const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const metrics_1 = require("../../ui/metrics");
@@ -15636,12 +15637,14 @@ class CompassLayer {
         this.timer = null;
         this.unsubscribe = null;
         this.unsubscribeDeclination = null;
+        this.unsubscribeGuide = null;
         this.requestingPermission = false;
         this.background = null;
     }
     start() {
         this.unsubscribe = (0, compass_1.addCompassListener)((event) => this.onCompassEvent(event));
         this.unsubscribeDeclination = (0, declination_1.onDeclinationChanged)(() => this.requestRender());
+        this.unsubscribeGuide = heading_guide_1.headingGuide.onChange(() => this.requestRender());
         this.timer = setInterval(() => this.reconcile(), RECONCILE_INTERVAL_MS);
         this.reconcile();
         this.ensureDeclination();
@@ -15694,6 +15697,8 @@ class CompassLayer {
         this.unsubscribe = null;
         this.unsubscribeDeclination?.();
         this.unsubscribeDeclination = null;
+        this.unsubscribeGuide?.();
+        this.unsubscribeGuide = null;
         if (this.enabled)
             (0, compass_1.setCompassEnabled)(false);
         this.enabled = false;
@@ -15705,6 +15710,10 @@ class CompassLayer {
         if (ctx.stack.topMatches((layer) => layer instanceof calibration_layer_1.CompassCalibrationLayer))
             return;
         ctx.stack.push(new calibration_layer_1.CompassCalibrationLayer(() => this.rawHeading));
+    }
+    /** The heading on show, or null before the first. */
+    heading() {
+        return this.rawHeading === null ? null : (0, heading_1.resolveHeading)(this.rawHeading).displayDegrees;
     }
     reconcile() {
         if (this.removed)
@@ -15748,6 +15757,9 @@ class CompassLayer {
             return "Waiting for compass data…";
         if ((0, calibration_1.needsCalibrationTurn)(this.diagnostics))
             return "Turn around once to calibrate";
+        const guide = heading_guide_1.headingGuide.current();
+        if (guide)
+            return (0, heading_guide_1.describeHeadingGuide)(guide);
         if (!(0, calibration_1.isCompassCalibrated)())
             return "Uncalibrated - Tap to calibrate";
         return frameStatusText();
@@ -15756,7 +15768,7 @@ class CompassLayer {
         const { width, height, padding } = ctx.stack.getBaseSize();
         const small = (0, ui_fonts_1.getDefaultSmallFont)();
         const large = (0, ui_fonts_1.getDefaultLargeFont)();
-        const heading = this.rawHeading === null ? null : (0, heading_1.resolveHeading)(this.rawHeading).displayDegrees;
+        const heading = this.heading();
         const headingText = heading === null ? "--°" : `${Math.round(heading)}° ${(0, compass_rose_1.cardinalDirection)(heading)}`;
         // Text and the rose keep inside the padding suggested for the window's edges.
         const textWidth = Math.max(0, width - padding.left - padding.right);
@@ -15828,6 +15840,7 @@ function createCompassAppWindow(options) {
         closeable: true,
         actions: options.actions,
         menuItems: () => !(0, dashboard_settings_1.glassesHaveCompass)() ? [] : [
+            ...guideMenuItems(() => layer.heading()),
             {
                 label: "Calibrate",
                 onSelect: (ctx) => {
@@ -15867,6 +15880,25 @@ function createCompassAppWindow(options) {
     return app;
 }
 exports.createCompassAppWindow = createCompassAppWindow;
+/** Start or stop being kept on a heading by ear. It goes on when the Compass app is closed. */
+function guideMenuItems(heading) {
+    const item = (label, description, run) => ({
+        label,
+        description,
+        onSelect: (ctx) => {
+            ctx.stack.pop();
+            run();
+        },
+    });
+    if (heading_guide_1.headingGuide.current())
+        return [item("Stop the guide", "Ends the beeps that say which way to turn.", () => heading_guide_1.headingGuide.stop())];
+    const now = heading();
+    const how = "Low beeps mean turn left, high beeps turn right, and silence means you face it.";
+    return [
+        item("Stay north by ear", how, () => heading_guide_1.headingGuide.start(0)),
+        ...(now === null ? [] : [item(`Keep ${Math.round(now)}° by ear`, how, () => heading_guide_1.headingGuide.start(now))]),
+    ];
+}
 function northReferenceName(reference) {
     return reference === "true" ? "True" : "Magnetic";
 }
@@ -94651,6 +94683,225 @@ function gestureHints(pairs) {
 exports.gestureHints = gestureHints;
 
 } },
+"app/ui/guides/bearing.ts": { imports: {"../sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.turnSoundEveryMs = exports.turnFor = exports.degreesOff = exports.ON_TARGET_SOUND = exports.TURN_SOUNDS = exports.SHORTEST_GAP_MS = void 0;
+/**
+ * Says by ear which way to turn: low falling pairs for left, high rising
+ * pairs for right, sooner after one another the further there is to turn,
+ * and nothing at all while the wearer faces the target.
+ *
+ * Pure (no NativeScript imports), so it runs under node tests.
+ */
+const sound_effects_1 = require("../sound-effects");
+/** Facing this close to the target is on it; leaving it takes a little more, so that it does not flicker at the edge. */
+const ON_TARGET_DEGREES = 10;
+const OFF_TARGET_DEGREES = 15;
+/** Time between pairs just off the target, and from FAR_DEGREES on. The glasses take two sounds a second at most. */
+const SLOWEST_MS = 1600;
+exports.SHORTEST_GAP_MS = 600;
+const FAR_DEGREES = 90;
+/** With the target behind, either way round will do: keep to the one said before. */
+const BEHIND_DEGREES = 160;
+const FULL_TURN = 360;
+const BLIP_MS = 60;
+const BLIP_STEPS = 5;
+const PAUSE = { freq: 1, duty: 0, ms: 50 };
+const DUTY = 50;
+function pair(from, to) {
+    const blip = (0, sound_effects_1.sweep)(from, to, BLIP_MS, BLIP_STEPS, DUTY);
+    return [...blip, PAUSE, ...blip];
+}
+exports.TURN_SOUNDS = { left: pair(1250, 900), right: pair(2100, 2900) };
+/** Back on target: two even notes. */
+exports.ON_TARGET_SOUND = [{ freq: 1760, duty: DUTY, ms: 60 }, PAUSE, { freq: 1760, duty: DUTY, ms: 120 }];
+/** How far the wearer faces from the target, the short way round: minus when left of it. From -180 up to 180. */
+function degreesOff(heading, target) {
+    const off = (((heading - target) % FULL_TURN) + FULL_TURN) % FULL_TURN;
+    return off > FULL_TURN / 2 ? off - FULL_TURN : off;
+}
+exports.degreesOff = degreesOff;
+/** Which way to turn, given which way it was a moment ago. Facing left of the target means turning right. */
+function turnFor(off, before) {
+    if (Math.abs(off) <= (before === "none" ? OFF_TARGET_DEGREES : ON_TARGET_DEGREES))
+        return "none";
+    if (Math.abs(off) >= BEHIND_DEGREES && (before === "left" || before === "right"))
+        return before;
+    return off < 0 ? "right" : "left";
+}
+exports.turnFor = turnFor;
+/** How long after a pair the next one starts. */
+function turnSoundEveryMs(off) {
+    const far = Math.min(1, Math.max(0, (Math.abs(off) - ON_TARGET_DEGREES) / (FAR_DEGREES - ON_TARGET_DEGREES)));
+    return Math.round(SLOWEST_MS + far * (exports.SHORTEST_GAP_MS - SLOWEST_MS));
+}
+exports.turnSoundEveryMs = turnSoundEveryMs;
+
+} },
+"app/ui/guides/heading-guide.ts": { imports: {"../../apps/compass/calibration":"app/apps/compass/calibration.ts","../../apps/compass/compass-rose":"app/apps/compass/compass-rose.ts","../../apps/compass/declination":"app/apps/compass/declination.ts","../../apps/compass/heading":"app/apps/compass/heading.ts","../../g2/glasses-presence":"app/g2/glasses-presence.ts","../../graphics/image":"app/graphics/image.ts","../../graphics/bdffont":"app/graphics/bdffont.ts","../../native/compass":"app/native/compass.ts","../../native/location-permissions":"app/native/location-permissions.ts","../shell/shell":"app/ui/shell/shell.ts","../sound-desk":"app/ui/sound-desk.ts","../sound-effects":"app/ui/sound-effects.ts","./bearing":"app/ui/guides/bearing.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.headingGuide = exports.describeHeadingGuide = void 0;
+/**
+ * Keeps the wearer on a heading by ear, with the glasses' compass: "stay
+ * north", or the way they faced when they asked (bearing.ts makes the
+ * sounds). It runs over any app, with an icon in the top row, until it is
+ * stopped, the glasses come off or MAX_MS is over.
+ */
+const calibration_1 = require("../../apps/compass/calibration");
+const compass_rose_1 = require("../../apps/compass/compass-rose");
+const declination_1 = require("../../apps/compass/declination");
+const heading_1 = require("../../apps/compass/heading");
+const glasses_presence_1 = require("../../g2/glasses-presence");
+const image_1 = require("../../graphics/image");
+const bdffont_1 = require("../../graphics/bdffont");
+const compass_1 = require("../../native/compass");
+const location_permissions_1 = require("../../native/location-permissions");
+const shell_1 = require("../shell/shell");
+const sound_desk_1 = require("../sound-desk");
+const sound_effects_1 = require("../sound-effects");
+const bearing_1 = require("./bearing");
+/** Who the compass and the top-row icon belong to. */
+const OWNER = "guide";
+const CHECK_MS = 100;
+/** A heading older than this says nothing about where the wearer faces now. */
+const STALE_MS = 3000;
+/** Beeping that was forgotten about ends by itself. */
+const MAX_MS = 10 * 60 * 1000;
+const ICON = { font: "terminus12", height: 16, top: 2, gray: 220 };
+class HeadingGuide {
+    constructor() {
+        this.state = null;
+        this.headingAt = 0;
+        this.nextSoundAt = 0;
+        this.lastSoundAt = 0;
+        this.endsAt = 0;
+        this.timer = null;
+        this.unsubscribes = [];
+        this.listeners = new Set();
+        this.icon = "";
+    }
+    /** What it is doing, or null while it is off. */
+    current() {
+        return this.state;
+    }
+    onChange(listener) {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+    /** Guide to a heading, in place of any other. */
+    start(target) {
+        const restarted = this.state !== null;
+        this.state = {
+            target, name: target === 0 ? "N" : `${Math.round(target)}°`,
+            heading: restarted ? this.state.heading : null, turn: null, needsCalibrating: false,
+        };
+        this.endsAt = Date.now() + MAX_MS;
+        this.nextSoundAt = 0;
+        if (!restarted) {
+            if ((0, location_permissions_1.hasLocationPermission)())
+                (0, declination_1.refreshDeclination)();
+            this.unsubscribes = [
+                (0, compass_1.addCompassListener)((event) => this.onCompass(event)),
+                (0, glasses_presence_1.onGlassesPresenceChanged)(() => {
+                    if ((0, glasses_presence_1.getGlassesPresence)().worn === false)
+                        this.stop();
+                }),
+            ];
+            (0, compass_1.setCompassEnabled)(true, OWNER);
+            this.timer = setInterval(() => this.check(), CHECK_MS);
+        }
+        this.changed();
+    }
+    stop() {
+        if (!this.state)
+            return;
+        this.state = null;
+        if (this.timer !== null)
+            clearInterval(this.timer);
+        this.timer = null;
+        for (const unsubscribe of this.unsubscribes)
+            unsubscribe();
+        this.unsubscribes = [];
+        (0, compass_1.setCompassEnabled)(false, OWNER);
+        this.changed();
+    }
+    onCompass(event) {
+        if (!this.state || event.command !== compass_1.COMPASS_CHANGED || event.headingDegrees < 0)
+            return;
+        const before = this.state;
+        const heading = (0, heading_1.resolveHeading)(event.headingDegrees).displayDegrees;
+        const needsCalibrating = (0, calibration_1.needsCalibrationTurn)(event.diagnostics ?? null);
+        const turn = needsCalibrating ? null : (0, bearing_1.turnFor)((0, bearing_1.degreesOff)(heading, before.target), before.turn);
+        this.headingAt = Date.now();
+        this.state = { ...before, heading, turn, needsCalibrating };
+        // Not when it starts on target: silence says that already.
+        if (turn === "none" && before.turn !== "none" && before.turn !== null)
+            this.play(bearing_1.ON_TARGET_SOUND);
+        if (turn !== before.turn) {
+            // Turned past it: say so as soon as the glasses take another sound.
+            this.nextSoundAt = Math.min(this.nextSoundAt, this.lastSoundAt + bearing_1.SHORTEST_GAP_MS);
+            this.changed();
+        }
+    }
+    check() {
+        const now = Date.now();
+        if (now >= this.endsAt) {
+            this.stop();
+            return;
+        }
+        const { turn, heading, target } = this.state;
+        if (turn === null || turn === "none" || heading === null || now - this.headingAt > STALE_MS || now < this.nextSoundAt)
+            return;
+        this.nextSoundAt = now + (0, bearing_1.turnSoundEveryMs)((0, bearing_1.degreesOff)(heading, target));
+        this.play(bearing_1.TURN_SOUNDS[turn]);
+    }
+    play(steps) {
+        this.lastSoundAt = Date.now();
+        void Promise.resolve(sound_desk_1.soundDesk.play("guide", (0, sound_effects_1.buildSoundSequencePayload)(steps)))
+            .catch((error) => console.warn(`heading guide sound failed: ${error}`));
+    }
+    changed() {
+        const icon = this.state ? iconText(this.state) : "";
+        if (icon !== this.icon) {
+            this.icon = icon;
+            shell_1.shell.setTrayIcon(OWNER, icon ? renderIcon(icon) : null);
+        }
+        for (const listener of Array.from(this.listeners))
+            listener();
+    }
+}
+/** "< N" to turn left, "N >" to turn right, "N" when facing it, "N ?" while it does not know. */
+function iconText({ name, turn }) {
+    switch (turn) {
+        case "left": return `< ${name}`;
+        case "right": return `${name} >`;
+        case "none": return name;
+        default: return `${name} ?`;
+    }
+}
+function renderIcon(text) {
+    const font = (0, bdffont_1.getFont)(ICON.font);
+    const image = new image_1.GrayImage(font.measureText(text), ICON.height, 0);
+    image.drawText(font, 0, ICON.top, text, ICON.gray);
+    return image;
+}
+/** What it is doing in words, for the Compass app. */
+function describeHeadingGuide({ target, name, turn, needsCalibrating }) {
+    if (needsCalibrating)
+        return "Guide is quiet: turn around once to calibrate";
+    const where = target === 0 ? "north" : `${name} ${(0, compass_rose_1.cardinalDirection)(target)}`;
+    if (turn === null)
+        return `Guide to ${where}: waiting for the compass`;
+    return turn === "none" ? `Guide: facing ${where}` : `Guide: turn ${turn} for ${where}`;
+}
+exports.describeHeadingGuide = describeHeadingGuide;
+exports.headingGuide = new HeadingGuide();
+
+} },
 "app/ui/halo/halo-pill.ts": { imports: {"../../graphics/image":"app/graphics/image.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -105846,8 +106097,11 @@ exports.soundDesk = exports.SoundDesk = void 0;
  */
 const sound_effects_1 = require("./sound-effects");
 const voice_activity_1 = require("./shell/voice-activity");
-/** From least to most important. "voice" is the assistant's moods, "app" what a one-file or Even Hub app plays. */
-const KINDS = ["voice", "app", "alarm"];
+/**
+ * From least to most important. "guide" beeps again by itself, so it gives way to the assistant's moods ("voice"); "app" is
+ * what a one-file or Even Hub app plays.
+ */
+const KINDS = ["guide", "voice", "app", "alarm"];
 /** From sending a sound to the glasses starting it. Measured 2026-12-15: they answer after about 30 ms. */
 const START_DELAY_MS = 40;
 class SoundDesk {
@@ -105863,7 +106117,7 @@ class SoundDesk {
     /** Play a buzzer message (buildSoundSequencePayload), unless something more important is sounding. */
     play(kind, payload) {
         // The microphone hears the buzzer. Apps and alarms are left alone: the wearer asked for those.
-        if (kind === "voice" && voice_activity_1.voiceActivity.isActive())
+        if ((kind === "voice" || kind === "guide") && voice_activity_1.voiceActivity.isActive())
             return;
         const now = this.now();
         if (this.playing && this.playing.endsAt > now && KINDS.indexOf(this.playing.kind) > KINDS.indexOf(kind))

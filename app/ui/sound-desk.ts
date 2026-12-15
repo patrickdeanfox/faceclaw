@@ -12,8 +12,11 @@
 import { payloadDurationMs } from "./sound-effects";
 import { voiceActivity } from "./shell/voice-activity";
 
-/** From least to most important. "voice" is the assistant's moods, "app" what a one-file or Even Hub app plays. */
-const KINDS = ["voice", "app", "alarm"] as const;
+/**
+ * From least to most important. "guide" beeps again by itself, so it gives way to the assistant's moods ("voice"); "app" is
+ * what a one-file or Even Hub app plays.
+ */
+const KINDS = ["guide", "voice", "app", "alarm"] as const;
 export type SoundKind = (typeof KINDS)[number];
 
 /** From sending a sound to the glasses starting it. Measured 2026-12-15: they answer after about 30 ms. */
@@ -35,7 +38,7 @@ export class SoundDesk {
   /** Play a buzzer message (buildSoundSequencePayload), unless something more important is sounding. */
   play(kind: SoundKind, payload: Uint8Array): Promise<void> | void {
     // The microphone hears the buzzer. Apps and alarms are left alone: the wearer asked for those.
-    if (kind === "voice" && voiceActivity.isActive()) return;
+    if ((kind === "voice" || kind === "guide") && voiceActivity.isActive()) return;
     const now = this.now();
     if (this.playing && this.playing.endsAt > now && KINDS.indexOf(this.playing.kind) > KINDS.indexOf(kind)) return;
     this.playing = { kind, endsAt: now + START_DELAY_MS + payloadDurationMs(payload) };

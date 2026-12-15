@@ -10,10 +10,12 @@ import {
   type CompassEvent,
   type CompassDiagnostics,
 } from "../../native/compass";
+import { describeHeadingGuide, headingGuide } from "../../ui/guides/heading-guide";
 import { wrapText } from "../../graphics/textwrap";
 import { glassesHaveCompass } from "../../ui/dashboard-settings";
 import { type InputEvent } from "../../ui/gestures";
 import { type Layer, type LayerContext } from "../../ui/layers";
+import type { MenuItem } from "../../ui/menu";
 import { lineStep } from "../../ui/metrics";
 import { screenCenterInViewportX } from "../../ui/shell/geometry";
 import {
@@ -55,6 +57,7 @@ class CompassLayer implements Layer {
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribeDeclination: (() => void) | null = null;
+  private unsubscribeGuide: (() => void) | null = null;
   private requestingPermission = false;
   private background: { key: string; image: GrayImage } | null = null;
 
@@ -63,6 +66,7 @@ class CompassLayer implements Layer {
   start(): void {
     this.unsubscribe = addCompassListener((event) => this.onCompassEvent(event));
     this.unsubscribeDeclination = onDeclinationChanged(() => this.requestRender());
+    this.unsubscribeGuide = headingGuide.onChange(() => this.requestRender());
     this.timer = setInterval(() => this.reconcile(), RECONCILE_INTERVAL_MS);
     this.reconcile();
     this.ensureDeclination();
@@ -113,6 +117,8 @@ class CompassLayer implements Layer {
     this.unsubscribe = null;
     this.unsubscribeDeclination?.();
     this.unsubscribeDeclination = null;
+    this.unsubscribeGuide?.();
+    this.unsubscribeGuide = null;
     if (this.enabled) setCompassEnabled(false);
     this.enabled = false;
   }
@@ -124,6 +130,11 @@ class CompassLayer implements Layer {
   openCalibration(ctx: LayerContext): void {
     if (ctx.stack.topMatches((layer) => layer instanceof CompassCalibrationLayer)) return;
     ctx.stack.push(new CompassCalibrationLayer(() => this.rawHeading));
+  }
+
+  /** The heading on show, or null before the first. */
+  heading(): number | null {
+    return this.rawHeading === null ? null : resolveHeading(this.rawHeading).displayDegrees;
   }
 
   private reconcile(): void {
@@ -159,6 +170,8 @@ class CompassLayer implements Layer {
     if (!this.enabled) return "Compass paused";
     if (this.rawHeading === null) return "Waiting for compass data…";
     if (needsCalibrationTurn(this.diagnostics)) return "Turn around once to calibrate";
+    const guide = headingGuide.current();
+    if (guide) return describeHeadingGuide(guide);
     if (!isCompassCalibrated()) return "Uncalibrated - Tap to calibrate";
     return frameStatusText();
   }
@@ -167,7 +180,7 @@ class CompassLayer implements Layer {
     const { width, height, padding } = ctx.stack.getBaseSize();
     const small = getDefaultSmallFont();
     const large = getDefaultLargeFont();
-    const heading = this.rawHeading === null ? null : resolveHeading(this.rawHeading).displayDegrees;
+    const heading = this.heading();
     const headingText = heading === null ? "--°" : `${Math.round(heading)}° ${cardinalDirection(heading)}`;
     // Text and the rose keep inside the padding suggested for the window's edges.
     const textWidth = Math.max(0, width - padding.left - padding.right);
@@ -245,6 +258,7 @@ export function createCompassAppWindow(options: InProcessAppOptions): InProcessW
     closeable: true,
     actions: options.actions,
     menuItems: () => !glassesHaveCompass() ? [] : [
+      ...guideMenuItems(() => layer.heading()),
       {
         label: "Calibrate",
         onSelect: (ctx) => {
@@ -282,6 +296,25 @@ export function createCompassAppWindow(options: InProcessAppOptions): InProcessW
   requestRender = app.requestRender;
   layer.start();
   return app;
+}
+
+/** Start or stop being kept on a heading by ear. It goes on when the Compass app is closed. */
+function guideMenuItems(heading: () => number | null): MenuItem[] {
+  const item = (label: string, description: string, run: () => void): MenuItem => ({
+    label,
+    description,
+    onSelect: (ctx) => {
+      ctx.stack.pop();
+      run();
+    },
+  });
+  if (headingGuide.current()) return [item("Stop the guide", "Ends the beeps that say which way to turn.", () => headingGuide.stop())];
+  const now = heading();
+  const how = "Low beeps mean turn left, high beeps turn right, and silence means you face it.";
+  return [
+    item("Stay north by ear", how, () => headingGuide.start(0)),
+    ...(now === null ? [] : [item(`Keep ${Math.round(now)}° by ear`, how, () => headingGuide.start(now))]),
+  ];
 }
 
 export function northReferenceName(reference: NorthReference): string {
