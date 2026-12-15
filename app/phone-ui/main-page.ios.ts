@@ -1,5 +1,5 @@
 import { KeyboardInputViewModel } from './keyboard-input-view-model'
-import { Application, Builder, Button, Color, Dialogs, Frame, GridLayout, Image, Label, Page, TextView, type PropertyChangeData, type TouchGestureEventData, type View } from '@nativescript/core'
+import { Application, Builder, Button, Color, Dialogs, Frame, GridLayout, Image, Label, Page, StackLayout, TextView, type PropertyChangeData, type TouchGestureEventData, type View } from '@nativescript/core'
 import { isPreviewOnlyMode } from './onboarding-state'
 import { isAutoReconnectSuppressed, resumeAutoReconnect, suppressAutoReconnect } from '../g2/reconnect-policy'
 import { RemoteControlsViewModel } from './remote-controls-view-model'
@@ -11,6 +11,10 @@ import { onAnySettingChanged, mirrorTouchSetting, showBleBandwidthSetting } from
 import { loadDeviceAddresses } from '../g2/device-addresses'
 import { deviceAddressError } from '../g2/ios-peripheral-identity'
 
+// Space between the mirror card and the screen edges in portrait (DIPs).
+const MIRROR_INSET = 16
+const ATTENTION_LABEL = 'Needs attention'
+
 export function createMainPage(): Page {
   const page = new Page()
   page.actionBarHidden = true
@@ -20,30 +24,37 @@ export function createMainPage(): Page {
   root.rows = 'auto,*'
   page.content = root
   const header = new GridLayout()
-  header.columns = '*,auto,auto,auto'; header.className = 'main-header'
+  header.rows = 'auto,auto'; header.columns = '*,auto'; header.className = 'main-header'
   const title = new Label()
   title.text = 'Faceclaw'; title.className = 'action-bar-title'
   header.addChild(title)
+  // Second line: a status dot, the connection state, and the attention pill.
+  const statusRow = new StackLayout()
+  statusRow.orientation = 'horizontal'; statusRow.className = 'status-row'
+  GridLayout.setRow(statusRow, 1); GridLayout.setColumnSpan(statusRow, 2); header.addChild(statusRow)
+  const dot = new Label()
+  dot.text = '●'; dot.className = 'status-dot'; dot.verticalAlignment = 'middle'
+  statusRow.addChild(dot)
   const state = new Label()
   state.text = 'Preview'; state.className = 'action-bar-status'
   state.verticalAlignment = 'middle'
   state.on('tap', () => { void openDevices() })
-  GridLayout.setColumn(state, 1); header.addChild(state)
-  // Android's warning triangle: shown while the glasses report firmware Faceclaw can't run.
+  statusRow.addChild(state)
+  // Shown while the glasses report firmware Faceclaw can't run.
   const warning = new Label()
-  warning.text = '\u26A0\uFE0F'; warning.className = 'action-bar-warning'
+  warning.text = ATTENTION_LABEL; warning.className = 'attention-pill'
   warning.accessibilityLabel = 'Attention needed'; warning.verticalAlignment = 'middle'
   warning.visibility = 'collapse'
   warning.on('tap', () => { void showFirmwareWarning() })
-  GridLayout.setColumn(warning, 2); header.addChild(warning)
+  statusRow.addChild(warning)
   const overflow = new Button()
-  overflow.text = '⋮'; overflow.accessibilityLabel = 'More options'; overflow.className = 'overflow-button'
+  overflow.text = '•••'; overflow.accessibilityLabel = 'More options'; overflow.className = 'overflow-button'
   overflow.on('tap', () => openMenu())
-  GridLayout.setColumn(overflow, 3); header.addChild(overflow); root.addChild(header)
+  GridLayout.setColumn(overflow, 1); header.addChild(overflow); root.addChild(header)
   const body = new GridLayout()
   GridLayout.setRow(body, 1); root.addChild(body)
   const mirror = new Image()
-  mirror.stretch = 'fill'; mirror.backgroundColor = new Color('black')
+  mirror.stretch = 'fill'; mirror.backgroundColor = new Color('black'); mirror.className = 'mirror-card'
   mirror.accessibilityIdentifier = 'glasses-preview'
   mirror.accessibilityLabel = 'Interactive glasses screen preview'
   mirror.horizontalAlignment = 'left'; mirror.verticalAlignment = 'middle'; body.addChild(mirror)
@@ -67,6 +78,7 @@ export function createMainPage(): Page {
   }, connection => {
     state.text = ({ connected: 'Connected', disconnected: 'Preview', connecting: 'Connecting',
       retrying: 'Reconnecting', disconnecting: 'Disconnecting', error: 'Failed' })[connection.phase]
+    dot.className = connection.phase === 'connected' ? 'status-dot status-dot-on' : 'status-dot'
     warning.visibility = connection.firmwareWarning ? 'visible' : 'collapse'
   }, session => {
     keyboardModel.setSession(session)
@@ -221,7 +233,8 @@ export function createMainPage(): Page {
     body.rows = landscape ? '*' : 'auto,*'; body.columns = landscape ? '*,345' : '*'
     controls.padding = landscape ? 0 : 20
     GridLayout.setRow(controls, landscape ? 0 : 1); GridLayout.setColumn(controls, landscape ? 1 : 0)
-    const width = landscape ? Math.max(0, Math.min(size.width - 345, size.height * 4 / 3)) : size.width
+    const width = landscape ? Math.max(0, Math.min(size.width - 345, size.height * 4 / 3)) : Math.max(0, size.width - 2 * MIRROR_INSET)
+    mirror.marginLeft = landscape ? 0 : MIRROR_INSET
     mirror.width = width; mirror.height = width * 3 / 4
   }
   // iOS emits layoutChanged inside its layout pass. Defer mutations so
