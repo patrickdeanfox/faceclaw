@@ -65,8 +65,10 @@ private val UUID_STRING = Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[
  * blocks the calling (worker) thread until the delegate reports completion or the timeout
  * elapses. CoreBluetooth runs on a private serial queue; the calling thread hands it work
  * with dispatch_sync and waits on a condition the delegate signals. Addresses are peripheral
- * identifier UUID strings (case-insensitive). Inbound notifications and connection-state
- * changes go to the registered listeners on the BLE queue; scan events go to the main queue.
+ * identifier UUID strings (case-insensitive). Inbound notifications go to the registered
+ * listeners on [notifyQueue] and connection-state changes on the BLE queue; scan events go to
+ * the main queue. A listener on the BLE queue must not call back into this class: that is a
+ * dispatch_sync onto the queue it is already running on, and libdispatch kills the app.
  *
  * Locking: [cond] (non-reentrant) guards all peer state. It is never held across a
  * dispatch_sync or a listener callback.
@@ -107,6 +109,8 @@ class IosBleCentral(private val platform: ProtocolPlatform = IosProtocolPlatform
     private class Advertisement(var name: String, var manufacturerDataHex: String)
 
     private val queue = dispatch_queue_create("com.faceclaw.ble", null)
+    /** Serial, so notifications keep their order; apart from [queue] so a listener may write back. */
+    private val notifyQueue = dispatch_queue_create("com.faceclaw.ble.notify", null)
     private val cond: ProtocolCondition = platform.createCondition()
     private val peers = HashMap<String, Peer>()
     private val advertisements = LinkedHashMap<String, Advertisement>()
@@ -738,8 +742,10 @@ class IosBleCentral(private val platform: ProtocolPlatform = IosProtocolPlatform
         val identifier = peripheral.identifier.UUIDString.uppercase()
         val uuid = characteristic.UUID.UUIDString.lowercase()
         IosBleTraffic.recordRead(data.size)
-        sessionListener?.onNotification(identifier, uuid, data)
-        stockListener?.onNotification(identifier, uuid, data)
+        dispatch_async(notifyQueue) {
+            sessionListener?.onNotification(identifier, uuid, data)
+            stockListener?.onNotification(identifier, uuid, data)
+        }
     }
 
     private fun onWrote(peripheral: CBPeripheral, error: NSError?) {
