@@ -83,7 +83,7 @@ function assistant(setting) {
     './dashboard-settings': { assistantSoundsSetting: { get: () => setting } },
     './sound-desk': { soundDesk: { play: (kind, mood) => { assert.equal(kind, 'voice'); said.push(mood); } } },
     './sound-effects': { buildSoundSequencePayload: (mood) => mood },
-    './voice-moods': { moodSteps: (mood) => mood },
+    './voice-moods': { moodSteps: (mood) => mood, asksBack: loader()('app/ui/voice-moods.ts').asksBack },
   });
   load('app/ui/assistant-voice.ts').startAssistantVoice({ onAssistantActivity: (cb) => { listener = cb; } });
   return { said, timers, tell: (phase, text = '') => listener({ phase, text }), wait: (ms) => { now += ms; },

@@ -5713,7 +5713,7 @@ exports.SOUND_EFFECTS = [
 "app/ui/voice-moods.ts": { imports: {"./sound-effects":"app/ui/sound-effects.ts"}, run: function (exports, require, global) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.moodSteps = exports.MOODS = void 0;
+exports.moodSteps = exports.asksBack = exports.MOODS = void 0;
 /**
  * The glasses' robot voice: a short sound for each mood, played on the
  * buzzer. Each is a run of pitch slides, because a slide is what makes a
@@ -5726,6 +5726,11 @@ const sound_effects_1 = require("./sound-effects");
 exports.MOODS = [
     "listening", "thinking", "working", "done", "unsure", "error", "happy", "sad", "sleepy", "surprised",
 ];
+/** Whether a reply ends by asking the wearer something: "unsure" rather than "done". */
+function asksBack(reply) {
+    return reply.trim().endsWith("?");
+}
+exports.asksBack = asksBack;
 const PAUSE = 0;
 /** One step of a slide: short enough to hear as a glide. */
 const SLIDE_STEP_MS = 12;
@@ -91310,7 +91315,7 @@ function onActivity(event) {
             return;
         case "done":
             stopThinking();
-            sayIfWanted(event.text.trim().endsWith("?") ? "unsure" : "done");
+            sayIfWanted((0, voice_moods_1.asksBack)(event.text) ? "unsure" : "done");
             return;
         case "error":
             stopThinking();
@@ -91357,12 +91362,308 @@ function formatClockDate(now) {
 exports.formatClockDate = formatClockDate;
 
 } },
+"app/ui/companion/blob.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.drawCompanion = void 0;
+/** Gray levels: the outline and face, the body inside it, and what floats beside it. */
+const BRIGHT = 255;
+const BODY = 40;
+const EXTRA = 170;
+/** Black that covers what is behind it: 0 would let that show through on the shell's surface. */
+const INK = 1;
+/** Samples along each side of a pixel, for smooth edges. */
+const SAMPLES = 3;
+/** The body without its antenna and jumps, as parts of the picture's size. */
+const BODY_WIDTH = 0.66;
+const BODY_HEIGHT = 0.52;
+const GROUND = 0.94;
+const OUTLINE = 0.035;
+const ANTENNA = 0.13;
+/** Where the body is widest, as a part of its height from the ground, and how much narrower it is on the ground. */
+const BELLY = 0.36;
+const FOOT = 0.14;
+/** How far up its rounded feet go, and how much they take off its width. */
+const HEEL = 0.13;
+const HEEL_ROUND = 0.16;
+const EYE_HEIGHT = 0.5;
+const EYE_APART = 0.145;
+const MOUTH_HEIGHT = 0.26;
+const FULL_STRETCH = 0.5;
+function painter(image, originX, originY, size) {
+    return {
+        size,
+        fill(left, top, right, bottom, value, inside) {
+            for (let y = Math.max(0, Math.floor(top)); y < Math.min(size, Math.ceil(bottom)); y++) {
+                for (let x = Math.max(0, Math.floor(left)); x < Math.min(size, Math.ceil(right)); x++) {
+                    let hits = 0;
+                    for (let row = 0; row < SAMPLES; row++) {
+                        for (let column = 0; column < SAMPLES; column++)
+                            if (inside(x + (column + 0.5) / SAMPLES, y + (row + 0.5) / SAMPLES))
+                                hits++;
+                    }
+                    if (hits === 0)
+                        continue;
+                    const part = hits / (SAMPLES * SAMPLES);
+                    const under = image.getPixel(originX + x, originY + y);
+                    image.setPixel(originX + x, originY + y, Math.max(INK, Math.round(under + (value - under) * part)));
+                }
+            }
+        },
+    };
+}
+function ellipse(on, x, y, rx, ry, value) {
+    on.fill(x - rx, y - ry, x + rx, y + ry, value, (px, py) => ((px - x) / rx) ** 2 + ((py - y) / ry) ** 2 <= 1);
+}
+/** A round-ended line through points. */
+function stroke(on, points, thick, value) {
+    const half = thick / 2;
+    const xs = points.map((point) => point[0]), ys = points.map((point) => point[1]);
+    on.fill(Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half, value, (px, py) => {
+        for (let i = 1; i < points.length; i++) {
+            const [ax, ay] = points[i - 1], [bx, by] = points[i];
+            const dx = bx - ax, dy = by - ay;
+            const along = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+            if ((px - ax - along * dx) ** 2 + (py - ay - along * dy) ** 2 <= half * half)
+                return true;
+        }
+        return false;
+    });
+}
+function arc(x, y, halfWidth, bend) {
+    return [-1, -0.66, -0.33, 0, 0.33, 0.66, 1].map((at) => [x + at * halfWidth, y + bend * (1 - at * at)]);
+}
+/** Half the body's width at a height (0 on the ground, 1 at the top), as a part of its widest. */
+function widthAt(height) {
+    if (height < BELLY) {
+        const heel = height < HEEL ? HEEL_ROUND * (1 - Math.sqrt(1 - ((HEEL - height) / HEEL) ** 2)) : 0;
+        return 1 - FOOT * ((BELLY - height) / BELLY) ** 2 - heel;
+    }
+    return Math.sqrt(Math.max(0, 1 - ((height - BELLY) / (1 - BELLY)) ** 2));
+}
+/** Draw it into the `size` by `size` square at (x, y). */
+function drawCompanion(image, x, y, size, pose) {
+    const on = painter(image, x, y, size);
+    const line = Math.max(1.5, size * OUTLINE);
+    const height = size * BODY_HEIGHT * pose.tall;
+    const half = (size * BODY_WIDTH * pose.wide) / 2;
+    const ground = size * GROUND - pose.jump * size * BODY_HEIGHT;
+    /** The middle of the body at a height: it leans from the ground up. */
+    const middle = (at) => size / 2 + pose.lean * half * 2 * at * at;
+    const top = ground - height;
+    const inBody = (inset) => (px, py) => {
+        const at = (ground - inset - py) / (height - 2 * inset);
+        return at >= 0 && at <= 1 && Math.abs(px - middle((ground - py) / height)) <= widthAt(at) * (half - inset);
+    };
+    // The antenna goes behind the body, its light in front of everything.
+    const tipX = middle(1) + pose.lean * size * 0.2, tipY = top - size * ANTENNA;
+    stroke(on, [[middle(0.95), top + line], [tipX, tipY]], line * 0.8, BRIGHT);
+    const reach = half * 2 + size * 0.1;
+    on.fill(size / 2 - reach, top, size / 2 + reach, ground, BRIGHT, inBody(0));
+    on.fill(size / 2 - reach, top, size / 2 + reach, ground, BODY, inBody(line));
+    const lamp = size * 0.045;
+    ellipse(on, tipX, tipY, lamp + line * 0.4, lamp + line * 0.4, BRIGHT);
+    if (pose.light < 1)
+        ellipse(on, tipX, tipY, lamp * 0.8, lamp * 0.8, Math.round(INK + pose.light * BRIGHT * FULL_STRETCH));
+    drawFace(on, pose, middle, ground, height, line);
+    drawExtra(on, pose, size / 2 + half, top);
+}
+exports.drawCompanion = drawCompanion;
+function drawFace(on, pose, middle, ground, height, line) {
+    const { size } = on;
+    const eyeY = ground - height * EYE_HEIGHT, apart = size * EYE_APART * Math.sqrt(pose.wide);
+    const shiftX = pose.look[0] * size * 0.035, shiftY = pose.look[1] * size * 0.03;
+    for (const side of [-1, 1]) {
+        const x = middle(EYE_HEIGHT) + side * apart + shiftX, y = eyeY + shiftY;
+        const rx = size * 0.045, ry = size * 0.075;
+        switch (pose.eyes) {
+            case "open":
+            case "sad":
+                ellipse(on, x, y, rx, Math.max(line / 2, ry * (1 - pose.blink)), BRIGHT);
+                if (pose.eyes === "sad")
+                    stroke(on, [[x + side * rx * 1.5, y - ry * 1.15], [x - side * rx, y - ry * 1.75]], line * 0.8, BRIGHT);
+                break;
+            case "wide":
+                ellipse(on, x, y, rx * 1.3, ry * 1.2, BRIGHT);
+                break;
+            case "closed":
+                stroke(on, arc(x, y, rx * 1.5, ry * 0.6), line, BRIGHT);
+                break;
+            case "happy":
+                stroke(on, arc(x, y + ry * 0.4, rx * 1.5, -ry * 1.1), line, BRIGHT);
+                break;
+            case "squeeze":
+                stroke(on, [[x + side * rx, y - ry * 0.7], [x - side * rx, y], [x + side * rx, y + ry * 0.7]], line, BRIGHT);
+                break;
+        }
+    }
+    const x = middle(MOUTH_HEIGHT) + shiftX, y = ground - height * MOUTH_HEIGHT;
+    const wide = size * 0.06;
+    switch (pose.mouth) {
+        case "none":
+            break;
+        case "smile":
+            stroke(on, arc(x, y - size * 0.01, wide, size * 0.03), line * 0.8, BRIGHT);
+            break;
+        case "flat":
+            stroke(on, [[x - wide * 0.8, y], [x + wide * 0.8, y]], line * 0.8, BRIGHT);
+            break;
+        case "open":
+            ellipse(on, x, y, wide * 0.7, size * 0.045, BRIGHT);
+            break;
+        case "wavy":
+            stroke(on, [-1, -0.5, 0, 0.5, 1].map((at, index) => [x + at * wide, y + (index % 2 ? -1 : 1) * size * 0.012]), line * 0.8, BRIGHT);
+            break;
+    }
+}
+/** What floats at its top right: dots while it thinks, a question mark, or sleep. */
+function drawExtra(on, pose, right, top) {
+    const { size } = on;
+    const x = Math.min(right, size * 0.8), y = top;
+    if (pose.extra === "dots") {
+        const dots = [[0, 0.02, 0.016], [0.05, -0.05, 0.024], [0.12, -0.13, 0.034]];
+        for (const [dx, dy, radius] of dots.slice(0, pose.extraCount))
+            ellipse(on, x + dx * size, y + dy * size, radius * size, radius * size, EXTRA);
+    }
+    else if (pose.extra === "question") {
+        const line = size * 0.032, cx = x + size * 0.06, cy = y - size * 0.08, r = size * 0.05;
+        stroke(on, [[cx - r, cy - r * 0.4], [cx - r * 0.5, cy - r], [cx + r * 0.5, cy - r], [cx + r, cy - r * 0.3], [cx, cy + r * 0.5], [cx, cy + r * 0.9]], line, EXTRA);
+        ellipse(on, cx, cy + r * 1.9, line * 0.6, line * 0.6, EXTRA);
+    }
+    else if (pose.extra === "sleep") {
+        const letters = [[-0.06, -0.01, 0.022], [0.01, -0.11, 0.03], [0.11, -0.23, 0.038]];
+        for (const [dx, dy, half] of letters.slice(0, pose.extraCount)) {
+            const cx = x + dx * size, cy = y + dy * size, h = half * size;
+            stroke(on, [[cx - h, cy - h], [cx + h, cy - h], [cx - h, cy + h], [cx + h, cy + h]], size * 0.022, EXTRA);
+        }
+    }
+}
+
+} },
+"app/ui/companion/companion.ts": { imports: {"../halo/halo":"app/ui/halo/halo.ts","../shell/geometry":"app/ui/shell/geometry.ts","./blob":"app/ui/companion/blob.ts","./poses":"app/ui/companion/poses.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.Companion = void 0;
+const halo_1 = require("../halo/halo");
+const geometry_1 = require("../shell/geometry");
+const blob_1 = require("./blob");
+const poses_1 = require("./poses");
+const SIZE = 88;
+/** Every picture goes to the glasses over Bluetooth, so it moves in few steps, and only while there is something to show. */
+const STEP_MS = 200;
+const MS_PER_S = 1000;
+/** Moods that last go on moving; the others end in a still pose after this long. */
+const MOVES_ON = ["thinking", "working"];
+const SETTLED_MS = 2000;
+class Companion {
+    constructor(requestRender) {
+        this.requestRender = requestRender;
+        this.mood = null;
+        this.since = 0;
+        this.timer = null;
+    }
+    feel(mood) {
+        if (mood === this.mood)
+            return;
+        this.mood = mood;
+        this.since = Date.now();
+        this.hold();
+        this.timer = setInterval(() => {
+            this.requestRender();
+            if (!MOVES_ON.includes(mood) && Date.now() - this.since >= SETTLED_MS)
+                this.hold();
+        }, STEP_MS);
+    }
+    /** It leaves the screen. */
+    stop() {
+        this.hold();
+        this.mood = null;
+    }
+    hold() {
+        if (this.timer !== null)
+            clearInterval(this.timer);
+        this.timer = null;
+    }
+    paint(image) {
+        if (!this.mood)
+            return;
+        const passed = Date.now() - this.since;
+        const at = MOVES_ON.includes(this.mood) ? passed : Math.min(passed, SETTLED_MS);
+        const band = (0, geometry_1.appViewportRect)("min");
+        (0, blob_1.drawCompanion)(image, band.x + band.width - halo_1.HALO_MARGIN - SIZE, (0, geometry_1.minWindowTop)() + (0, geometry_1.minWindowHeight)() - SIZE, SIZE, (0, poses_1.poseAt)(this.mood, at / MS_PER_S));
+    }
+}
+exports.Companion = Companion;
+
+} },
+"app/ui/companion/poses.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.poseAt = void 0;
+const REST = { jump: 0, wide: 1, tall: 1, lean: 0, eyes: "open", look: [0, 0], blink: 0, mouth: "smile", extra: "none", extraCount: 0, light: 0.5 };
+const BREATHS_PER_S = 0.35;
+const BLINK_EVERY_S = 4;
+const BLINK_S = 0.3;
+const TURN = Math.PI * 2;
+function breathe(t, perSecond = BREATHS_PER_S) {
+    const breath = Math.sin(t * perSecond * TURN);
+    return { tall: 1 + 0.04 * breath, wide: 1 - 0.03 * breath };
+}
+function blinkAt(t) {
+    const into = t % BLINK_EVERY_S;
+    return into < BLINK_S ? Math.sin((into / BLINK_S) * Math.PI) : 0;
+}
+/** One hop of `seconds`, over and over: crouch, fly, land. */
+function hop(t, seconds, height) {
+    const part = (t % seconds) / seconds;
+    if (part < 0.2) {
+        const crouch = Math.sin((part / 0.2) * Math.PI);
+        return { jump: 0, wide: 1 + 0.16 * crouch, tall: 1 - 0.18 * crouch };
+    }
+    if (part < 0.8) {
+        const flight = (part - 0.2) / 0.6;
+        return { jump: height * 4 * flight * (1 - flight), wide: 0.93, tall: 1.09 };
+    }
+    const landing = Math.sin(((part - 0.8) / 0.2) * Math.PI);
+    return { jump: 0, wide: 1 + 0.18 * landing, tall: 1 - 0.2 * landing };
+}
+/** How it holds itself `t` seconds into a mood. */
+function poseAt(mood, t) {
+    switch (mood) {
+        case "resting":
+            return { ...REST, ...breathe(t), blink: blinkAt(t) };
+        case "listening":
+            return { ...REST, ...breathe(t), tall: 1.06, wide: 0.97, eyes: "wide", mouth: "none", lean: 0.1, light: 1 };
+        case "thinking":
+            return { ...REST, ...breathe(t), lean: 0.06 * Math.sin(t * 1.5), look: [0.8, -1], blink: blinkAt(t), mouth: "none", extra: "dots", extraCount: Math.floor((t % 2) / 0.5),
+                light: 0.5 + 0.5 * Math.sin(t * 3) };
+        case "working":
+            return { ...REST, ...hop(t, 0.6, 0.05), look: [0, 0.8], mouth: "flat", light: 1 };
+        case "done":
+            return { ...REST, ...(t < 0.7 ? hop(t, 0.7, 0.2) : breathe(t)), eyes: "happy", light: 1 };
+        case "happy":
+            return { ...REST, ...(t < 1.8 ? hop(t, 0.6, 0.25) : breathe(t)), eyes: "happy", mouth: "open", light: 1 };
+        case "unsure":
+            return { ...REST, ...breathe(t), lean: 0.16, look: [0.4, -0.4], blink: blinkAt(t), mouth: "flat", extra: "question" };
+        case "error":
+            return { ...REST, tall: 1 - 0.12 * Math.exp(-3 * t), wide: 1 + 0.1 * Math.exp(-3 * t), lean: t < 0.5 ? 0.12 * Math.sin(t * 40) : 0, eyes: t < 0.7 ? "squeeze" : "sad", mouth: "wavy", light: 0 };
+        case "sad":
+            return { ...REST, ...breathe(t, 0.2), tall: 0.9, wide: 1.06, eyes: "sad", look: [0, 0.6], mouth: "wavy", light: 0.2 };
+        case "sleepy":
+            return { ...REST, tall: 0.82 + 0.03 * Math.sin(t * 1.4), wide: 1.12 - 0.03 * Math.sin(t * 1.4), eyes: "closed", mouth: "none", extra: "sleep", extraCount: Math.floor((t % 2.4) / 0.6), light: 0.1 };
+        case "surprised":
+            return { ...REST, ...(t < 0.5 ? hop(t, 0.5, 0.25) : breathe(t)), tall: 1.1, eyes: "wide", mouth: "open", light: 1 };
+    }
+}
+exports.poseAt = poseAt;
+
+} },
 "app/ui/dashboard-settings.ts": { imports: {"../apps/nightscout/nightscout-alerts":"app/apps/nightscout/nightscout-alerts.ts","../native/navidrome-model":"app/native/navidrome-model.ts","./gestures":"app/ui/gestures.ts","../g2/brightness-curve":"app/g2/brightness-curve.ts","~/native/settings-store":"app/native/settings-store.ts","~/graphics/screen-size":"app/graphics/screen-size.ts","~/graphics/ui-fonts":"app/graphics/ui-fonts.ts","~/graphics/textwrap":"app/graphics/textwrap.ts","~/assistant/models":"app/assistant/models.ts","../native/local-llm":"app/native/local-llm.ts","../native/notification-sources":"app/native/notification-sources.ts","../native/whisper-server-stt":"app/native/whisper-server-stt.ts","../native/openai-chat":"app/native/openai-chat.ts","../native/spotify-auth":"app/native/spotify-auth.ts","./menu":"app/ui/menu.ts","./halo/halo":"app/ui/halo/halo.ts","./animation-speed":"app/ui/animation-speed.ts","./menu-animation-pref":"app/ui/menu-animation-pref.ts","./metrics":"app/ui/metrics.ts","~/graphics/image":"app/graphics/image.ts","../analytics/privacy-disclosure":"app/analytics/privacy-disclosure.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.previewScalingSetting = exports.previewColorSetting = exports.phoneRotationSetting = exports.lockScreenEnabledSetting = exports.shouldPopUpNewNotification = exports.notificationSoundsSetting = exports.newNotificationDisplaySetting = exports.screenTimeoutSetting = exports.getBrightnessPreferences = exports.screenFadeSetting = exports.menuAnimationSetting = exports.autoBrightnessCurveSetting = exports.autoBrightnessMaxSetting = exports.autoBrightnessMinSetting = exports.brightnessSetting = exports.windowBorderSetting = exports.statusBarVisibilitySetting = exports.statusBarPositionSetting = exports.uiDepthSetting = exports.displayLayoutSetting = exports.bandModesAvailable = exports.BAND_WINDOW_HEIGHT = exports.fullScreenAvailable = exports.displayLayoutLabel = exports.DISPLAY_LAYOUT_VALUES = exports.appSwitcherPositionSetting = exports.glassesModelName = exports.glassesHaveCompass = exports.glassesTypeSetting = exports.distanceUnitSetting = exports.DISTANCE_UNIT_SETTING_KEY = exports.temperatureUnitSetting = exports.timeFormatSetting = exports.TIME_FORMAT_SETTING_KEY = exports.batteryIndicatorSettingsKey = exports.batteryIndicatorVisible = exports.watchBatteryVisibilitySetting = exports.ringBatteryVisibilitySetting = exports.glassesBatteryVisibilitySetting = exports.phoneBatteryVisibilitySetting = exports.BATTERY_LOW_VISIBILITY_THRESHOLD = exports.batteryDisplayModeSetting = exports.ConfigSettingString = exports.getStringSettingById = exports.ConfigSettingEnum = exports.ConfigSettingBoolean = exports.ConfigSetting = exports.fixedChoiceSettingValues = exports.onAnySettingChanged = exports.BRIGHTNESS_VALUES = void 0;
-exports.terminalSshPasswordSetting = exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantSoundsSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = exports.mirrorTouchSetting = void 0;
-exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = exports.t3codePairingLinkSetting = void 0;
+exports.terminalNewConnectionSetting = exports.spotifyClientIdSetting = exports.mapboxApiKeySetting = exports.assistantModelSetting = exports.anthropicApiKeySetting = exports.whisperServerApiKeySetting = exports.whisperServerLanguageSetting = exports.whisperServerModelSetting = exports.whisperServerUrlSetting = exports.sonioxApiKeySetting = exports.openAiApiKeySetting = exports.elevenLabsApiKeySetting = exports.veniceWebSearchSetting = exports.assistantOpenAiCompatibleModelSetting = exports.assistantOpenAiCompatibleKeySetting = exports.assistantOpenAiCompatibleUrlSetting = exports.assistantAllowProactiveSetting = exports.assistantBridgeTokenSetting = exports.assistantBridgePortSetting = exports.assistantBridgeHostSetting = exports.assistantHermesKeySetting = exports.assistantHermesUrlSetting = exports.assistantBackendSetting = exports.assistantCompanionSetting = exports.assistantSoundsSetting = exports.assistantSkipConfirmationSetting = exports.saveRecordingSetting = exports.wakeWordActionSetting = exports.isVoiceProviderSetUp = exports.voiceProviderSetting = exports.effectiveRingConnectionMode = exports.ringConnectionModeSetting = exports.showBleBandwidthSetting = exports.useMicControlSetting = exports.suspendEvenHubWhenScreenOffSetting = exports.firmwareDebugFlagsSetting = exports.voiceControlEnabledSetting = exports.dataCollectionSetting = exports.dataCollectionSummary = exports.DATA_COLLECTION_KEY = exports.terminalDisplayLayoutSetting = exports.navigateDisplayLayoutSetting = exports.watchMirrorAssistantSetting = exports.watchSoundEffectsSetting = exports.watchVibrateOnInputSetting = exports.watchCrownClockwiseNextSetting = exports.watchCanUnlockSetting = exports.watchRemoteEnabledSetting = exports.phoneInputStyleSetting = exports.mirrorTouchSetting = void 0;
+exports.EditTextSettingLayer = exports.textSettingMenuItem = exports.toggleSettingMenuItem = exports.enumSettingMenuItem = exports.isNightscoutSettingsConfigured = exports.loadNightscoutSettings = exports.timeFormatLabel = exports.batteryIndicatorVisibilityLabel = exports.batteryDisplayModeLabel = exports.screenTimeoutLabel = exports.brightnessSettingToLevel = exports.brightnessLabel = exports.newNotificationDisplayLabel = exports.newNotificationDisplayTimeoutMs = exports.screenTimeoutSettingToMs = exports.navigateDestinationAddressDraftSetting = exports.navigateDestinationNameDraftSetting = exports.navigateRecentDestinationsSetting = exports.navigateSavedDestinationsSetting = exports.navigateRememberRecentSetting = exports.navigateWorkAddressSetting = exports.navigateHomeAddressSetting = exports.loadNightscoutThresholds = exports.nightscoutMissedBolusCooldownSetting = exports.nightscoutMissedBolusAlertsSetting = exports.nightscoutAlwaysShowInTopBarSetting = exports.nightscoutMaxLoopAgeSetting = exports.nightscoutBatteryLowSetting = exports.nightscoutCartridgeLowSetting = exports.nightscoutMaxCannulaAgeSetting = exports.navidromePasswordSetting = exports.navidromeUserSetting = exports.navidromeUrlSetting = exports.nightscoutApiTokenSetting = exports.nightscoutSiteUrlSetting = exports.roamApiTokenSetting = exports.roamGraphNameSetting = exports.terminalWakeOnBellSetting = exports.terminalAutoReconnectSetting = exports.terminalLaunchPresetsSetting = exports.developerFakeLocationSetting = exports.developerAppUrlSetting = exports.t3codeWakeOnAttentionSetting = exports.t3codePairingLinkSetting = exports.terminalSshPasswordSetting = void 0;
 const nightscout_alerts_1 = require("../apps/nightscout/nightscout-alerts");
 const navidrome_model_1 = require("../native/navidrome-model");
 const gestures_1 = require("./gestures");
@@ -92243,6 +92544,13 @@ exports.assistantSoundsSetting = new ConfigSettingEnum({
     values: ["off", "few", "all"],
     formatValue: (value) => assistantSoundsLabels[value] ?? value,
     description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while it thinks and works.",
+});
+exports.assistantCompanionSetting = new ConfigSettingBoolean({
+    id: "assistant-companion",
+    label: "Companion",
+    storageKey: "assistant.companion",
+    defaultValue: true,
+    description: "A little creature beside the assistant's replies that thinks, works and is pleased along with it. Shown in Halo's style only.",
 });
 const assistantBackendLabels = {
     direct: "On-phone",
@@ -93251,6 +93559,7 @@ function settingsSections() {
                     global.isIOS ? systemModelMenuItem() : localModelMenuItem(),
                     (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.assistantSkipConfirmationSetting),
                     (0, dashboard_settings_1.enumSettingMenuItem)(dashboard_settings_1.assistantSoundsSetting),
+                    (0, dashboard_settings_1.toggleSettingMenuItem)(dashboard_settings_1.assistantCompanionSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgeHostSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgePortSetting),
                     (0, dashboard_settings_1.textSettingMenuItem)(dashboard_settings_1.assistantBridgeTokenSetting),
@@ -100461,11 +100770,15 @@ function notify() {
 }
 
 } },
-"app/ui/shell/assistant.ts": { imports: {"../gestures":"app/ui/gestures.ts","./input-dialog":"app/ui/shell/input-dialog.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/ui/shell/assistant.ts": { imports: {"../gestures":"app/ui/gestures.ts","../dashboard-settings":"app/ui/dashboard-settings.ts","../companion/companion":"app/ui/companion/companion.ts","../halo/halo":"app/ui/halo/halo.ts","../voice-moods":"app/ui/voice-moods.ts","./input-dialog":"app/ui/shell/input-dialog.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AssistantLayer = void 0;
 const gestures_1 = require("../gestures");
+const dashboard_settings_1 = require("../dashboard-settings");
+const companion_1 = require("../companion/companion");
+const halo_1 = require("../halo/halo");
+const voice_moods_1 = require("../voice-moods");
 const input_dialog_1 = require("./input-dialog");
 const FOLLOW_UP_ROW = 1;
 const MENU_ROWS = [
@@ -100486,35 +100799,50 @@ class AssistantLayer {
         this.replyText = "";
         this.status = "Thinking...";
         this.menu = (0, input_dialog_1.createInputDialogMenu)(MENU_ROWS);
+        this.companion = new companion_1.Companion(() => this.actions.requestRender());
+    }
+    /** Have the companion show a mood, if the wearer keeps one. Halo's dialog has room for it; the boxed one does not. */
+    feel(mood) {
+        if (dashboard_settings_1.assistantCompanionSetting.get() && (0, halo_1.haloStyle)())
+            this.companion.feel(mood);
+        else
+            this.companion.stop();
     }
     /** Shell: a new turn (initial utterance or follow-up) is starting. */
     startTurn() {
         this.phase = "thinking";
         this.replyText = "";
         this.status = "Thinking...";
+        this.feel("thinking");
         this.menu.select(0);
         this.actions.requestRender();
     }
     onTextDelta(_delta, textSoFar) {
         this.replyText = textSoFar;
-        if (this.phase === "thinking")
+        if (this.phase === "thinking") {
             this.status = "Thinking...";
+            this.feel("thinking");
+        }
         this.actions.requestRender();
     }
     onToolActivity(label) {
-        if (this.phase === "thinking")
+        if (this.phase === "thinking") {
             this.status = `→ ${label}`;
+            this.feel("working");
+        }
         this.actions.requestRender();
     }
     onTurnDone() {
         this.phase = "done";
         this.status = this.replyText.trim() ? "" : "(no reply)";
+        this.feel((0, voice_moods_1.asksBack)(this.replyText) ? "unsure" : "done");
         this.menu.select(0);
         this.actions.requestRender();
     }
     onError(message) {
         this.phase = "error";
         this.status = message;
+        this.feel("error");
         this.menu.select(0);
         this.actions.requestRender();
     }
@@ -100529,6 +100857,7 @@ class AssistantLayer {
             menu: inMenu ? this.menu : null,
             hint: inMenu ? undefined : (0, gestures_1.gestureHints)([[gestures_1.GESTURE_DOUBLE_CLICK, "cancel"]]),
         });
+        this.companion.paint(image);
         return image;
     }
     handleInput(event, _ctx) {
@@ -100537,6 +100866,7 @@ class AssistantLayer {
                 this.callbacks.onCancel();
                 this.phase = "done";
                 this.status = "Cancelled";
+                this.feel("resting");
                 this.menu.select(0);
                 this.actions.requestRender();
             }
@@ -100565,6 +100895,7 @@ class AssistantLayer {
         }
     }
     onRemoved() {
+        this.companion.stop();
         this.callbacks.onRemoved?.();
     }
 }
@@ -107369,7 +107700,7 @@ exports.paddedRect = paddedRect;
 "app/ui/voice-moods.ts": { imports: {"./sound-effects":"app/ui/sound-effects.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.moodSteps = exports.MOODS = void 0;
+exports.moodSteps = exports.asksBack = exports.MOODS = void 0;
 /**
  * The glasses' robot voice: a short sound for each mood, played on the
  * buzzer. Each is a run of pitch slides, because a slide is what makes a
@@ -107382,6 +107713,11 @@ const sound_effects_1 = require("./sound-effects");
 exports.MOODS = [
     "listening", "thinking", "working", "done", "unsure", "error", "happy", "sad", "sleepy", "surprised",
 ];
+/** Whether a reply ends by asking the wearer something: "unsure" rather than "done". */
+function asksBack(reply) {
+    return reply.trim().endsWith("?");
+}
+exports.asksBack = asksBack;
 const PAUSE = 0;
 /** One step of a slide: short enough to hear as a glide. */
 const SLIDE_STEP_MS = 12;

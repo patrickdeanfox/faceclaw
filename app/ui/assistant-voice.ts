@@ -7,7 +7,7 @@ import { assistantSoundsSetting } from "./dashboard-settings";
 import type { AssistantActivityEvent } from "./shell/shell";
 import { soundDesk } from "./sound-desk";
 import { buildSoundSequencePayload } from "./sound-effects";
-import { moodSteps, type Mood } from "./voice-moods";
+import { asksBack, moodSteps, type Mood } from "./voice-moods";
 
 /** The first "thinking" comes after one of these, so a quick answer has none. */
 const THINKING_EVERY_MS = 2000;
@@ -62,7 +62,7 @@ function onActivity(event: AssistantActivityEvent): void {
       return;
     case "done":
       stopThinking();
-      sayIfWanted(event.text.trim().endsWith("?") ? "unsure" : "done");
+      sayIfWanted(asksBack(event.text) ? "unsure" : "done");
       return;
     case "error":
       stopThinking();

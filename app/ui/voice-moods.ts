@@ -13,6 +13,11 @@ export const MOODS = [
 ] as const;
 export type Mood = (typeof MOODS)[number];
 
+/** Whether a reply ends by asking the wearer something: "unsure" rather than "done". */
+export function asksBack(reply: string): boolean {
+  return reply.trim().endsWith("?");
+}
+
 /** A slide from one pitch to another, both in Hz, over this many milliseconds; a pitch of 0 is a pause. */
 type Slide = readonly [from: number, to: number, ms: number];
 

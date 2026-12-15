@@ -1155,6 +1155,14 @@ export const assistantSoundsSetting = new ConfigSettingEnum<AssistantSounds>({
   description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while it thinks and works.",
 });
 
+export const assistantCompanionSetting = new ConfigSettingBoolean({
+  id: "assistant-companion",
+  label: "Companion",
+  storageKey: "assistant.companion",
+  defaultValue: true,
+  description: "A little creature beside the assistant's replies that thinks, works and is pleased along with it. Shown in Halo's style only.",
+});
+
 export type AssistantBackendKind = "direct" | "external";
 
 const assistantBackendLabels: Record<AssistantBackendKind, string> = {
