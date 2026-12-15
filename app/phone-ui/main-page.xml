@@ -5,8 +5,11 @@
              menu. -->
         <GridLayout columns="auto,*,auto,auto" width="100%" verticalAlignment="center">
             <Label col="0" text="Faceclaw" class="action-bar-title" />
-            <Label col="2" text="{{ connectionStatusLabel }}" tap="{{ onConnectionStatusTap }}" class="action-bar-status" />
-            <Label col="3" text="&#x26A0;&#xFE0F;" tap="{{ onWarningIconTap }}" visibility="{{ warningIconVisibility }}" class="action-bar-warning" />
+            <StackLayout col="2" orientation="horizontal" verticalAlignment="center" tap="{{ onConnectionStatusTap }}">
+                <Label text="&#x25CF;" class="{{ connectionDotClass }}" />
+                <Label text="{{ connectionStatusLabel }}" class="action-bar-status" />
+            </StackLayout>
+            <Label col="3" text="Attention" tap="{{ onWarningIconTap }}" visibility="{{ warningIconVisibility }}" class="attention-pill" />
         </GridLayout>
         <ActionItem text="{{ buttonLabel }}" tap="{{ onTap }}" isEnabled="{{ connectItemEnabled }}" visibility="{{ glassesMenuItemsVisibility }}" android.position="popup" />
         <ActionItem text="Pair glasses" tap="{{ onPairGlassesTap }}" isEnabled="{{ canRun }}" android.position="popup" />
@@ -20,13 +23,13 @@
 
     <GridLayout>
         <GridLayout rows="auto,*" visibility="{{ portraitLayoutVisibility }}">
-            <StackLayout row="0" visibility="{{ displayPreviewVisibility }}">
-                <Image src="{{ displayPreview }}" stretch="fill" height="{{ displayPreviewHeight }}"
+            <StackLayout row="0" visibility="{{ displayPreviewVisibility }}" class="mirror-inset">
+                <Image src="{{ displayPreview }}" stretch="fill" class="mirror-card" height="{{ displayPreviewHeight }}"
                     tap="{{ onMirrorTap }}" doubleTap="{{ onMirrorDoubleTap }}" longPress="{{ onMirrorLongPress }}" swipe="{{ onMirrorSwipe }}" />
             </StackLayout>
             <GridLayout
                 row="0"
-                class="display-preview-message"
+                class="display-preview-message mirror-inset"
                 height="{{ displayPreviewHeight }}"
                 visibility="{{ displayPreviewMessageVisibility }}">
                 <Label text="{{ displayPreviewMessage }}" textWrap="true" horizontalAlignment="center" verticalAlignment="center" />
