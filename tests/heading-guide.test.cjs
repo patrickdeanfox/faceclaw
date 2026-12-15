@@ -39,10 +39,14 @@ test('sounds come sooner the further there is to turn, at most two a second, eac
 });
 
 function guide() {
-  let now = 100000, run = null, compass = null, presence = { worn: true }, presenceChanged = null;
+  let now = 100000, compass = null, presence = { worn: true }, presenceChanged = null;
+  let id = 0;
+  const timers = new Map();
   const played = [], icons = [], compassOn = [];
   const load = loader({
-    setInterval: (tick) => { run = tick; return 1; }, clearInterval: () => { run = null; }, Date: { now: () => now },
+    setInterval: (tick) => { timers.set(++id, { run: tick, every: 100, at: now + 100 }); return id; }, clearInterval: (key) => timers.delete(key),
+    setTimeout: (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; }, clearTimeout: (key) => timers.delete(key),
+    Date: { now: () => now },
   }, {
     '../../apps/compass/calibration': { needsCalibrationTurn: (diagnostics) => diagnostics?.magneticAccuracy === 0 },
     '../../apps/compass/compass-rose': { cardinalDirection: () => 'E' },
@@ -64,7 +68,15 @@ function guide() {
   return {
     it: headingGuide, icons, compassOn, played, names: () => played.map(name),
     face: (degrees, diagnostics) => compass({ command: COMPASS_CHANGED, headingDegrees: degrees, diagnostics }),
-    pass: (ms) => { for (const end = now + ms; now < end;) { now += 100; run?.(); } },
+    pass: (ms) => { for (const end = now + ms; now < end;) {
+      now += 100;
+      for (const [key, timer] of [...timers]) {
+        if (timer.at > now) continue;
+        if (timer.every) timer.at += timer.every; else timers.delete(key);
+        timer.run();
+      }
+    } },
+    timers: () => timers.size,
     takeOff: () => { presence = { worn: false }; presenceChanged(); },
   };
 }
@@ -117,5 +129,46 @@ test('it ends when stopped, taken off or forgotten, and lets go of the compass',
     assert.equal(env.it.current(), null);
     assert.deepEqual(env.compassOn, [true, false]);
     assert.equal(env.icons.at(-1), null);
+    assert.equal(env.timers(), 0);
   }
+});
+
+test('without a target it keeps the way the wearer faces when the compass first says', () => {
+  const env = guide();
+  env.it.start(null);
+  assert.equal(env.it.current().name, 'Here');
+  env.face(200); env.pass(1000);
+  assert.equal(env.it.current().target, 200);
+  assert.deepEqual(env.names(), []);
+  env.face(150); env.pass(200);
+  assert.deepEqual(env.names(), ['right']);
+});
+
+test('nearness: sooner and higher the nearer, then a trill', () => {
+  const { nearnessSound, nearnessSoundEveryMs } = loader()('app/ui/guides/nearness.ts');
+  assert.ok(nearnessSound(0.8)[0].freq > nearnessSound(0.2)[0].freq);
+  assert.ok(nearnessSoundEveryMs(0.8) < nearnessSoundEveryMs(0.2));
+  assert.deepEqual(nearnessSound(0.96), nearnessSound(1));
+  assert.ok(nearnessSound(1).length > nearnessSound(0.9).length);
+  assert.deepEqual([nearnessSoundEveryMs(-3), nearnessSoundEveryMs(7)], [nearnessSoundEveryMs(0), nearnessSoundEveryMs(1)]);
+});
+
+test("the assistant's tools start and stop the guide", async () => {
+  const tools = new Map(), started = [];
+  let on = null, hasCompass = true;
+  loader({}, {
+    '../ui/dashboard-settings': { glassesHaveCompass: () => hasCompass },
+    '../ui/guides/heading-guide': { describeHeadingGuide: () => 'facing north',
+      headingGuide: { start: (target) => { started.push(target); on = {}; }, stop: () => { on = null; }, current: () => on } },
+    './tool-registry': { toolRegistry: {} },
+  })('app/assistant/guide-tools.ts').registerGuideTools({ registerSystemTool: (spec, handler) => tools.set(spec.name, handler) });
+  const start = tools.get('guide.start'), stop = tools.get('guide.stop');
+  assert.equal(start({ heading: 90 }).ok, true);
+  assert.equal(start({}).ok, true);
+  assert.deepEqual(started, [90, null]);
+  for (const heading of [360, -1, 'north']) assert.equal(start({ heading }).ok, false);
+  assert.match(stop().content, /facing north/);
+  assert.equal(stop().content, 'No guide was on.');
+  hasCompass = false;
+  assert.equal(start({}).ok, false);
 });

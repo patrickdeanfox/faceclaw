@@ -671,6 +671,7 @@ var EXAMPLES = /*__FACECLAW_SIM_EXAMPLES__*/;
 
 // ---- the phone's own code ----
 var hostModule = SIM_REQUIRE("app/apps/evenhub/sdk/host.ts");
+var soundModule = SIM_REQUIRE("app/ui/sound-effects.ts");
 var captionsModule = SIM_REQUIRE("app/apps/evenhub/captions.ts");
 var canvasModule = SIM_REQUIRE("app/apps/evenhub/sdk/canvas.ts");
 var logStore = SIM_REQUIRE("app/apps/evenhub/sdk/log-store.ts");
@@ -1181,6 +1182,11 @@ function makeHost() {
       return Promise.resolve(el("modelReply").value);
     },
     confirmModelUse: function () { return Promise.resolve(el("allowModel").checked); },
+    playSound: function (kind, payload) {
+      if (!appVisible()) return;
+      note("sound: " + (kind === "voice" ? "the robot voice" : "the guide"));
+      playTones(soundModule.payloadSteps(payload));
+    },
     phoneData: shortcutPhoneData(),
     phoneActions: {
       translate: phoneTranslate,
@@ -1743,12 +1749,15 @@ function answerStock(request) {
 }
 function playBuzz(steps) {
   note("buzz: " + steps.map(function (step) { return step.freq + " Hz " + step.ms + " ms"; }).join(", "));
+  playTones(steps);
+}
+function playTones(steps) {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
     var at = audio.currentTime;
     steps.forEach(function (step) {
       var length = (Number(step.ms) || 0) / MS_PER_SECOND;
-      if (Number(step.freq) > 0) {
+      if (Number(step.freq) > 0 && step.duty !== 0) {
         var tone = audio.createOscillator();
         var gain = audio.createGain();
         tone.type = "square";

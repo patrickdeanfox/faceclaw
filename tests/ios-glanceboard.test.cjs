@@ -150,6 +150,7 @@ function fixture() {
     '../remote/service': { startRemoteInput(host) { remoteHost = host; } },
     '../assistant/system-tools': { registerSystemTools() {} },
     '../assistant/home-tools': { registerHomeTools() {} },
+    '../assistant/guide-tools': { registerGuideTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
     '../assistant/sdk-tools': { registerSdkTools() {} },
     '../apps/evenhub/sdk/install-prompt': { confirmSdkAppPermissions: async () => false },

@@ -203,6 +203,7 @@ test('iOS bandwidth footer toggles live, polls only in foreground and resets its
     "../ui/input-monitor": load("app/ui/input-monitor.ts", {}),
     '../assistant/system-tools': { registerSystemTools() {} },
     '../assistant/home-tools': { registerHomeTools() {} },
+    '../assistant/guide-tools': { registerGuideTools() {} },
     '../assistant/window-tools': { registerWindowTools() {} },
     '../assistant/sdk-tools': { registerSdkTools() {} },
     '../apps/evenhub/sdk/install-prompt': { confirmSdkAppPermissions: async () => false },

@@ -16,6 +16,9 @@ import {
 } from "./canvas";
 import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
 import type { CaptionLine } from "../captions";
+import { GUIDE_KINDS, GuideVoice, type GuideKind } from "../../../ui/guides/guide-voice";
+import { buildSoundSequencePayload } from "../../../ui/sound-effects";
+import { MOODS, moodSteps, type Mood } from "../../../ui/voice-moods";
 
 /** Bridge handler name. Keep in sync with CHANNEL in sdk/shim.ts. */
 export const SDK_BRIDGE_HANDLER = "faceclawSdk";
@@ -48,6 +51,10 @@ export const SDK_METHOD = {
   scan: "scan",
   fileSave: "fileSave",
   filePickRequest: "filePickRequest",
+  soundSay: "soundSay",
+  guideStart: "guideStart",
+  guideSet: "guideSet",
+  guideStop: "guideStop",
 } as const;
 
 /** The manifest permission a photo from the phone needs (apps/evenhub/permissions.ts). */
@@ -247,6 +254,8 @@ export type SdkHostDeps = {
   askModel: (request: SdkModelRequest) => Promise<string>;
   /** Ask the wearer, once, whether this app may use their model. */
   confirmModelUse: () => Promise<boolean>;
+  /** Play a buzzer message (ui/sound-effects.ts) as the robot voice or a guide, if the glasses are free for it. */
+  playSound: (kind: "voice" | "guide", payload: Uint8Array) => void;
   phoneData: SdkPhoneData;
   phoneActions: SdkPhoneActions;
   /** Whether the manifest's network permission lets the app reach this host. */
@@ -276,8 +285,20 @@ export class SdkHost {
   private directional = false;
   /** The app listens for hardware-keyboard keys. */
   private keys = false;
+  /** The guide that is beeping, with the number the page knows it by. One at a time: the glasses have one buzzer. */
+  private guide: { id: unknown; voice: GuideVoice } | null = null;
 
   constructor(private readonly deps: SdkHostDeps) {}
+
+  /** The app is gone: end what would go on by itself. */
+  dispose(): void {
+    this.stopGuide();
+  }
+
+  private stopGuide(): void {
+    this.guide?.voice.stop();
+    this.guide = null;
+  }
 
   /** Whether the app has taken over the window with the SDK canvas. */
   get active(): boolean {
@@ -318,6 +339,27 @@ export class SdkHost {
         this.deps.showNotice(`${this.deps.appName}: ${text}`);
         return true;
       }
+      case SDK_METHOD.soundSay: {
+        const mood = params[0];
+        if (!MOODS.includes(mood as Mood)) throw new Error(`sound.say: no mood "${String(mood)}"; there are ${MOODS.join(", ")}`);
+        this.deps.playSound("voice", buildSoundSequencePayload(moodSteps(mood as Mood)));
+        return null;
+      }
+      case SDK_METHOD.guideStart: {
+        const [id, kind] = params;
+        if (!GUIDE_KINDS.includes(kind as GuideKind)) throw new Error(`sound.guide: no guide "${String(kind)}"; there are ${GUIDE_KINDS.join(", ")}`);
+        this.stopGuide();
+        this.guide = { id, voice: new GuideVoice(kind as GuideKind, (steps) => this.deps.playSound("guide", buildSoundSequencePayload(steps))) };
+        return null;
+      }
+      case SDK_METHOD.guideSet: {
+        const [id, reading] = params;
+        if (this.guide?.id === id) this.guide?.voice.set(typeof reading === "number" && Number.isFinite(reading) ? reading : null);
+        return null;
+      }
+      case SDK_METHOD.guideStop:
+        if (this.guide?.id === params[0]) this.stopGuide();
+        return null;
       case SDK_METHOD.openApp: {
         const title = typeof params[0] === "string" ? params[0].trim() : "";
         if (!title) throw new Error("openApp needs an app title");

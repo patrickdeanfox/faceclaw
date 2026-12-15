@@ -13,7 +13,7 @@ export type Turn = "left" | "right" | "none";
 const ON_TARGET_DEGREES = 10;
 const OFF_TARGET_DEGREES = 15;
 /** Time between pairs just off the target, and from FAR_DEGREES on. The glasses take two sounds a second at most. */
-const SLOWEST_MS = 1600;
+export const SLOWEST_GAP_MS = 1600;
 export const SHORTEST_GAP_MS = 600;
 const FAR_DEGREES = 90;
 
@@ -51,5 +51,5 @@ export function turnFor(off: number, before: Turn | null): Turn {
 /** How long after a pair the next one starts. */
 export function turnSoundEveryMs(off: number): number {
   const far = Math.min(1, Math.max(0, (Math.abs(off) - ON_TARGET_DEGREES) / (FAR_DEGREES - ON_TARGET_DEGREES)));
-  return Math.round(SLOWEST_MS + far * (SHORTEST_GAP_MS - SLOWEST_MS));
+  return Math.round(SLOWEST_GAP_MS + far * (SHORTEST_GAP_MS - SLOWEST_GAP_MS));
 }

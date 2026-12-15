@@ -547,6 +547,27 @@ export const FACECLAW_SDK_SCRIPT = `
   sdk.tools = function (list) { extensions().setAssistantTools(list || []); };
   sdk.compass = function (cb) { return extensions().addCompassListener(cb); };
   sdk.buzz = function (steps) { return extensions().playBuzzer(steps || []); };
+  // ---- sound ----
+  // Keep in sync with MOODS in app/ui/voice-moods.ts and GUIDE_KINDS in app/ui/guides/guide-voice.ts.
+  var MOODS = ["listening", "thinking", "working", "done", "unsure", "error", "happy", "sad", "sleepy", "surprised"];
+  var GUIDE_KINDS = ["bearing", "nearness"];
+  var guides = 0;
+  sdk.sound = {
+    MOODS: MOODS.slice(),
+    // A short robot sound.
+    say: function (mood) { return call("soundSay", [mood]); },
+    // Beeps that follow a reading until stopped; a new guide ends the one before. "bearing" takes degrees off the target, minus
+    // when facing left of it; "nearness" takes 0 (far) to 1 (here). set(null) is no reading. Old readings fall silent by themselves.
+    guide: function (kind) {
+      if (GUIDE_KINDS.indexOf(kind) < 0) throw new Error("faceclawSdk: sound.guide is " + GUIDE_KINDS.join(" or "));
+      var id = ++guides;
+      call("guideStart", [id, kind]);
+      return {
+        set: function (reading) { call("guideSet", [id, reading]); },
+        stop: function () { call("guideStop", [id]); }
+      };
+    }
+  };
   sdk.keepScreenOn = function (keepOn) { extensions().setKeepScreenOn(!!keepOn); };
   sdk.quit = function () { extensions().quit(); };
 
@@ -848,7 +869,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight", "sound"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

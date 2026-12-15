@@ -54,7 +54,7 @@ function loadTypeScript() {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
     }).outputText;
     vm.runInNewContext(source, {
-      exports: output, console, Uint8Array, Math, Number, Array, Infinity, DataView, RegExp, JSON, String, URL, Map, Object,
+      exports: output, console, Uint8Array, Math, Number, Array, Infinity, DataView, RegExp, JSON, String, URL, Map, Object, Date, setInterval, clearInterval,
       require(name) {
         // Packages these modules depend on (the zstd decoder, the PNG decoder) load as themselves.
         if (!name.startsWith(".")) return require(name);
@@ -194,6 +194,7 @@ async function dryRun(scripts, modules, appName, permissions) {
     closeApp() {}, appName, fonts: font,
     showNotice: (text) => result.log.push(`info: notice shown: ${text}`), openApp: () => false,
     askModel: async () => "(validator) a stand-in answer from the model, long enough to need wrapping across lines.",
+    playSound: (kind) => result.log.push(`info: played ${kind === "voice" ? "a robot sound" : "a guide's beep"}`),
     confirmModelUse: async () => true, now: Date.now, phoneData: VALIDATOR_PHONE_DATA,
     phoneActions: {
       translate: async () => "(validator) a stand-in translation, long enough to need wrapping across lines.",
@@ -245,6 +246,7 @@ async function dryRun(scripts, modules, appName, permissions) {
     host.injectInput(number);
     await settle();
   }
+  host.dispose();   // A guide left running would keep this program alive.
   const state = host.state();
   result.frames = state.frames;
   const painted = modules.canvas.paintSdkFrame(host.frameForValidation(), CANVAS, font);

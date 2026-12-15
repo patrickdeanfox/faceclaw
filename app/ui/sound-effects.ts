@@ -49,13 +49,18 @@ export function buildSoundSequencePayload(steps: Step[]): Uint8Array {
   return out;
 }
 
+/** The steps in a message from buildSoundSequencePayload. */
+export function payloadSteps(payload: Uint8Array): Step[] {
+  const steps: Step[] = [];
+  for (let at = PAYLOAD_HEAD_BYTES; at + PAYLOAD_STEP_BYTES <= payload.length; at += PAYLOAD_STEP_BYTES) {
+    steps.push({ freq: payload[at]! | (payload[at + 1]! << 8), duty: payload[at + 2]!, ms: payload[at + 3]! | (payload[at + 4]! << 8) });
+  }
+  return steps;
+}
+
 /** How long a message from buildSoundSequencePayload plays. */
 export function payloadDurationMs(payload: Uint8Array): number {
-  let total = 0;
-  for (let end = PAYLOAD_HEAD_BYTES + PAYLOAD_STEP_BYTES; end <= payload.length; end += PAYLOAD_STEP_BYTES) {
-    total += payload[end - 2]! | (payload[end - 1]! << 8);
-  }
-  return total;
+  return phraseDurationMs(payloadSteps(payload));
 }
 
 export function phraseDurationMs(steps: Step[]): number {

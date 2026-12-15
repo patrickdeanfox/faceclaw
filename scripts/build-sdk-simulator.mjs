@@ -45,6 +45,7 @@ export const ENTRY_MODULES = [
   "app/apps/evenhub/fake-location.ts",
   "app/apps/evenhub/permissions.ts",
   "app/apps/evenhub/captions.ts",
+  "app/ui/sound-effects.ts",
 ];
 /** Modules replaced by SIM_PLATFORM in sdk/simulator/platform.js: packages by name, files by repo path. */
 export const PLATFORM_MODULES = [

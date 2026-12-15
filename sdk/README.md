@@ -105,6 +105,7 @@ The page is built from `sdk/simulator/template.html`, `platform.js` and `sdk/sim
 
 - `sdk/examples/hello.html`: drawing, input and a clock.
 - `sdk/examples/where.html`: the phone's position, speed and heading, from `sdk.location`.
+- `sdk/examples/bearing.html`: keeps the wearer on a heading by ear, from `sdk.compass` and `sdk.sound`.
 - `sdk/examples/photo.html`: a picture chosen on the phone, shown on the glasses, from `sdk.photo`.
 - `sdk/examples/listen.html`: a loudness bar from the glasses' microphone, from `sdk.mic`.
 - `sdk/examples/captions.html`: live captions with a guess at who spoke, from `sdk.captions`.
@@ -272,6 +273,8 @@ All return promises unless noted.
 | `sdk.motion.onGesture(fn)` | Not a promise. `"nod"` when the head dips and comes back. The thresholds are first guesses, untuned on the glasses. No "shake": the glasses report tilt only, and a level head turn does not change tilt |
 | `sdk.compass(fn)` | Not a promise. Heading updates; returns a function that stops them |
 | `sdk.buzz(steps)` | A tone sequence on the glasses: `[{ freq, ms }]` |
+| `sdk.sound.say(mood)` | A short robot sound, the ones Faceclaw's assistant makes: `sdk.sound.MOODS` lists them. Silent while the app is hidden or the microphone listens |
+| `sdk.sound.guide(kind)` | Not a promise. Beeps that follow a live reading; returns `{ set(reading), stop() }`. `"bearing"` takes the degrees the wearer faces off a target, minus when left of it: low beeps mean turn left, high ones turn right, silence means facing it. `"nearness"` takes 0 (far) to 1 (here): faster and higher the nearer. It falls silent 3 seconds after the last reading. One guide at a time |
 | `sdk.keepScreenOn(on)`, `sdk.quit()` | Not promises |
 | `sdk.notify(text)` | A short notice over whatever is on the glasses, with the app's name. Up to 200 characters, one every 10 seconds |
 | `sdk.attention(on)` | Not a promise. A dot on the app's icon in the switcher |

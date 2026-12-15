@@ -36,6 +36,7 @@ import {
   CFW_SEQ_MAX,
   type Step,
 } from "../../ui/sound-effects";
+import { soundDesk } from "../../ui/sound-desk";
 import { EvenHubApiKeyDialogLayer } from "./api-key-dialog";
 import {
   asRecord,
@@ -1325,6 +1326,11 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
         fonts: (index) => containerFace({ size: SDK_FONT_SIZES[index] }),
         askModel: askAssistantModel,
         confirmModelUse: () => this.confirmModelUse(),
+        // An app that is out of sight keeps quiet.
+        playSound: (kind, payload) => {
+          if (!this.foreground || !this.screenOn) return;
+          void Promise.resolve(soundDesk.play(kind, payload)).catch((error) => this.log(`evenhub: sound not played: ${error}`));
+        },
         phoneData: sdkPhoneData,
         phoneActions: sdkPhoneActions,
         mayReach: (host) => networkPermissionAllows(this.manifest.permissions, host),
@@ -1694,7 +1700,10 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    if (this.sdk) unregisterRunningSdkApp(this.manifest.packageId, this.sdk);
+    if (this.sdk) {
+      this.sdk.dispose();
+      unregisterRunningSdkApp(this.manifest.packageId, this.sdk);
+    }
     if (this.micRequested) {
       this.micRequested = false;
       evenHubMicRouter.releaseMic(this);

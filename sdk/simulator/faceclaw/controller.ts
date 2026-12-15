@@ -12,6 +12,7 @@ import { GrayImage, G2_LENS_WIDTH, G2_LENS_HEIGHT } from "../../../app/graphics/
 import { appViewportRect } from "../../../app/ui/shell/geometry";
 import { makeInputEvent, type InputEventPayload, type InputSource } from "../../../app/ui/gestures";
 import { acceptInput } from "../../../app/ui/input-monitor";
+import { registerGuideTools } from "../../../app/assistant/guide-tools";
 import { startAssistantVoice } from "../../../app/ui/assistant-voice";
 import { noopLayerActions, type LayerActions } from "../../../app/ui/layers";
 import { soundDesk } from "../../../app/ui/sound-desk";
@@ -189,6 +190,7 @@ export class SimController {
     // Read at each sound: the page may put its own player in place of the action.
     soundDesk.setOutput((payload) => this.actions.playBuzzerSequence(payload));
     startAssistantVoice(shell);
+    registerGuideTools();
     // A notification just posted on the Phone data tab pops up over whatever is showing, as on the phones.
     simWorld.popUpNotification = (key) => {
       const notification = readActiveNotifications(ALL_NOTIFICATIONS).find((candidate) => candidate.key === key);

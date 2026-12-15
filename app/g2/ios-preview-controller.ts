@@ -12,6 +12,7 @@ import { isInstalledPackagePresent } from '../apps/evenhub/updates'
 import { launchEvenHubCard, openEvenHubStoreForPackage } from '../apps/evenhub'
 import { launchInstalledPackage, closeRunningPackage, onPhoneShownChanged, phoneUiButton, showOnPhone, type PhoneUiButton } from '../apps/evenhub/manager'
 import { registerSystemTools } from '../assistant/system-tools'
+import { registerGuideTools } from '../assistant/guide-tools'
 import { registerHomeTools } from '../assistant/home-tools'
 import { registerWindowTools } from '../assistant/window-tools'
 import { registerSdkTools } from '../assistant/sdk-tools'
@@ -328,6 +329,7 @@ export class IosPreviewController {
     onPhoneShownChanged(() => this.syncEvenHubPhoneUi())
     registerSystemTools()
     registerHomeTools()
+    registerGuideTools()
     registerWindowTools({ apps: () => ALL_APPS.filter(app => app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       launchApp: id => this.launchApp(id), requestShellRender: () => this.requestShellRender() })
     registerNavigateTools(id => this.launchApp(id))

@@ -206,6 +206,8 @@ interface FaceclawDeviceStatus {
   charging: boolean;
 }
 
+type FaceclawMood = "listening" | "thinking" | "working" | "done" | "unsure" | "error" | "happy" | "sad" | "sleepy" | "surprised";
+
 interface FaceclawSdk {
   readonly apiVersion: number;
   readonly EVENT: { readonly TAP: 0; readonly PREVIOUS: 1; readonly NEXT: 2; readonly DOUBLE_TAP: 3; readonly LONG_PRESS: 9; readonly HOLD_END: 12; readonly LEFT: 13; readonly RIGHT: 14 };
@@ -371,6 +373,22 @@ interface FaceclawSdk {
   compass(listener: (reading: { headingDegrees: number; magneticHeadingDegrees: number; wearerCalibrated: boolean }) => void): () => void;
   /** A tone sequence on the glasses. */
   buzz(steps: { freq: number; ms: number }[]): Promise<void>;
+  /** The glasses' robot voice, and beeps that follow a reading. Silent while the app is hidden or the microphone listens. */
+  sound: {
+    readonly MOODS: FaceclawMood[];
+    /** A short robot sound. */
+    say(mood: FaceclawMood): Promise<void>;
+    /**
+     * Beeps that follow a reading until stopped; a new guide ends the one before.
+     * "bearing": degrees the wearer faces off the target, minus when left of it. Low beeps mean turn left, high ones turn right, silence means facing it.
+     * "nearness": 0 (far) to 1 (here). Faster and higher the nearer.
+     */
+    guide(kind: "bearing" | "nearness"): {
+      /** The newest reading, or null for none. Falls silent after 3 seconds without a new one. */
+      set(reading: number | null): void;
+      stop(): void;
+    };
+  };
   keepScreenOn(keepOn: boolean): void;
   quit(): void;
   /** A short notice over whatever is on the glasses. Up to 200 characters, at most one every 10 seconds. */

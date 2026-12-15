@@ -77,6 +77,7 @@ import { rawInputEventToInputEvent, shell, type ShellInputOutcome } from "../ui/
 import { NotificationPopupDelay, notificationPopupDelayMs } from "../ui/shell/notification-popup-delay";
 import { type InputEvent } from "../ui/gestures";
 import { registerSystemTools } from "../assistant/system-tools";
+import { registerGuideTools } from "../assistant/guide-tools";
 import { registerHomeTools } from "../assistant/home-tools";
 import { updateGlassesPresence } from "./glasses-presence";
 import { timerEngine } from "../apps/timer/timer-engine";
@@ -451,6 +452,7 @@ class DashboardController {
     registerSystemTools();
     // home.* tools talk to Home Assistant, so they need no window either.
     registerHomeTools();
+    registerGuideTools();
     // nav.* tools launch the Navigate app on demand, so they need launchApp.
     registerNavigateTools((appId) => this.launchApp(appId));
     // roam.* tools launch the Roam app on demand likewise.
