@@ -10,8 +10,9 @@ import { createLauncherWindow, LAUNCHER_SURFACE_ID } from "../../../app/apps/lau
 import { flattenPlanes, type Plane } from "../../../app/graphics/plane";
 import { GrayImage, G2_LENS_WIDTH, G2_LENS_HEIGHT } from "../../../app/graphics/image";
 import { appViewportRect } from "../../../app/ui/shell/geometry";
-import { makeInputEvent, type InputEventPayload, type InputSource } from "../../../app/ui/gestures";
+import { makeInputEvent, type InputEvent, type InputEventPayload, type InputSource } from "../../../app/ui/gestures";
 import { acceptInput } from "../../../app/ui/input-monitor";
+import { GLANCE_SURFACE_ID, GlanceHost, type GlanceDisplay } from "../../../app/g2/glance-host";
 import { registerFindTools } from "../../../app/assistant/find-tools";
 import { registerGuideTools } from "../../../app/assistant/guide-tools";
 import { startAssistantVoice } from "../../../app/ui/assistant-voice";
@@ -31,6 +32,7 @@ import { voiceControlBridge } from "../../../app/native/voice-control";
 
 import { readActiveNotifications, ALL_NOTIFICATIONS } from "../../../app/native/notification-icons";
 import { shouldPopUpNewNotification } from "../../../app/ui/dashboard-settings";
+import { wakeGestureDestination } from "../../../app/ui/wake-gesture-settings";
 import { createNotificationsAppWindow, NOTIFICATIONS_SURFACE_ID, NOTIFICATIONS_WINDOW_ID } from "../../../app/apps/notifications/notifications-app";
 import { simWorld } from "./world";
 import { WorkerAppHost } from "../../../app/ui/shell/worker-window";
@@ -147,6 +149,24 @@ export class SimController {
   /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
   private readonly continuousClients = new Set<string>();
   private launcherWindowId = "";
+  /** The Glanceboard draws on a surface of its own, which shows only while the shell sleeps (composite). */
+  private readonly glanceDisplay: GlanceDisplay = {
+    configureSurface: async (id, { x, y, width, height }) => { this.surfaces.set(id, { image: null, visible: false, rect: { x, y, width, height } }); },
+    setSurfaceVisible: async (id, visible) => this.setSurfaceVisible(id, visible),
+    setSurfaceDepth: async () => {},
+    setScreenBlanked: async () => {},
+    submitSurfaceFrame: async (id, buffer, { width, height }) => this.setSurfacePixels(id, new Uint8Array(buffer), width, height),
+  };
+  private readonly glance = new GlanceHost({
+    getDisplay: () => this.glanceDisplay,
+    getProvider: () => this.options.apps.find((app) => app.glanceboard)?.glanceboard ?? null,
+    showsOnWakeGesture: (gesture) => wakeGestureDestination(gesture) === "glanceboard",
+    canShow: () => true,
+    ensureSessionActive: async () => true,
+    onHiddenWhileAsleep: () => this.scheduleFrame(),
+    onVisibilityChanged: () => this.scheduleFrame(),
+    appendLog: (message) => this.options.note(message),
+  });
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     playBuzzerSequence: (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`),
@@ -165,14 +185,7 @@ export class SimController {
   };
 
   constructor(private readonly options: SimControllerOptions) {
-    simWorld.submitSurfaceFrame = (surfaceId, pixels, width, height) => {
-      const surface = this.surfaces.get(surfaceId);
-      if (!surface) return;
-      const image = new GrayImage(width, height, 0);
-      image.pixels.set(pixels);
-      surface.image = image;
-      this.scheduleFrame();
-    };
+    simWorld.submitSurfaceFrame = (surfaceId, pixels, width, height) => this.setSurfacePixels(surfaceId, pixels, width, height);
     shell.configure({
       actions: this.actions,
       voiceInputEnabled: true,
@@ -184,7 +197,11 @@ export class SimController {
         shell.foregroundWindow()?.requestRender();
         this.requestShellRender();
       },
-      onScreenStateChanged: () => this.requestShellRender(),
+      onScreenStateChanged: (on) => {
+        // Any wake of the regular UI replaces a showing Glanceboard.
+        if (on) this.glance.dismiss();
+        this.requestShellRender();
+      },
       openNotificationsWindow: () =>
         this.openInProcessApp(NOTIFICATIONS_WINDOW_ID, NOTIFICATIONS_SURFACE_ID,
           (windowOptions) => createNotificationsAppWindow(windowOptions, () => { void this.launchApp("settings"); }), false),
@@ -228,10 +245,38 @@ export class SimController {
     this.inputQueue = this.inputQueue.then(async () => {
       const event = makeInputEvent({ type, source } as InputEventPayload);
       if (!acceptInput(event)) return;
-      await shell.receiveInput(event);
-      this.requestShellRender();
+      await this.receiveInput(event);
       this.options.note(`${type}: ${shell.describeInputTarget()}`);
     }).catch((error) => this.fail(error));
+  }
+
+  /**
+   * An accepted input for whatever shows. As on the phones, the Glanceboard
+   * sees the ones made while the display sleeps first; `headTilt` says that a
+   * display-wake came from looking up.
+   */
+  async receiveInput(event: InputEvent, headTilt = false): Promise<void> {
+    if (!shell.isScreenOn()) {
+      const doubleTapWake = event.type === "display-wake" && event.doubleTap;
+      const glanceEvent = this.glance.eventForGesture(headTilt ? "head-tilt" : doubleTapWake ? "double-click" : event.type);
+      if (glanceEvent?.type === "dismiss") this.glance.dismiss();
+      else if (glanceEvent) {
+        await this.glance.handleEvent(glanceEvent, 0);
+        return;
+      }
+    }
+    await shell.receiveInput(event);
+    this.requestShellRender();
+  }
+
+  /** The head came back down: ends a Glanceboard that looking up had shown. */
+  async headDown(): Promise<void> {
+    const glanceEvent = this.glance.eventForGesture("head-down");
+    if (glanceEvent) await this.glance.handleEvent(glanceEvent, 0);
+  }
+
+  glanceboardShowing(): boolean {
+    return this.glance.isVisible();
   }
 
   /** Whether the window in front takes typed text. */
@@ -304,6 +349,15 @@ export class SimController {
   private setSurfaceVisible(id: string, visible: boolean): void {
     const surface = this.surfaces.get(id);
     if (surface) surface.visible = visible;
+    this.scheduleFrame();
+  }
+
+  private setSurfacePixels(id: string, pixels: Uint8Array, width: number, height: number): void {
+    const surface = this.surfaces.get(id);
+    if (!surface) return;
+    const image = new GrayImage(width, height, 0);
+    image.pixels.set(pixels);
+    surface.image = image;
     this.scheduleFrame();
   }
 
@@ -460,12 +514,19 @@ export class SimController {
     }, FRAME_INTERVAL_MS);
   }
 
-  /** Windows first, each in its place, then the shell's chrome over them (0 in the chrome is see-through). */
+  /**
+   * Windows first, each in its place, then the shell's chrome over them (0 in the chrome is see-through).
+   * While the shell sleeps, the Glanceboard or nothing.
+   */
   private composite(): GrayImage {
     const screen = new GrayImage(G2_LENS_WIDTH, G2_LENS_HEIGHT, 0);
-    if (!shell.isScreenOn()) return screen;
+    const board = this.surfaces.get(GLANCE_SURFACE_ID);
+    if (!shell.isScreenOn()) {
+      if (board?.visible && board.image) screen.bitBlt(board.image, board.rect.x, board.rect.y);
+      return screen;
+    }
     for (const surface of this.surfaces.values()) {
-      if (surface.visible && surface.image) screen.bitBlt(surface.image, surface.rect.x, surface.rect.y);
+      if (surface !== board && surface.visible && surface.image) screen.bitBlt(surface.image, surface.rect.x, surface.rect.y);
     }
     screen.bitBlt(flattenPlanes(this.shellPlanes, { width: G2_LENS_WIDTH, height: G2_LENS_HEIGHT }), 0, 0, { transparentZero: true });
     return screen;

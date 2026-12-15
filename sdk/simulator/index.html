@@ -35731,17 +35731,18 @@ function createGlanceboardAppWindow(options, openSettings) {
 exports.createGlanceboardAppWindow = createGlanceboardAppWindow;
 
 } },
-"app/apps/glanceboard/glanceboard-settings.ts": { imports: {"../../graphics/screen-size":"app/graphics/screen-size.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../evenhub/widget/cards":"app/apps/evenhub/widget/cards.ts","./configuration":"app/apps/glanceboard/configuration.ts","./layout":"app/apps/glanceboard/layout.ts","./widgets":"app/apps/glanceboard/widgets/index.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/glanceboard/glanceboard-settings.ts": { imports: {"../../graphics/screen-size":"app/graphics/screen-size.ts","../../ui/companion/companion":"app/ui/companion/companion.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../evenhub/widget/cards":"app/apps/evenhub/widget/cards.ts","./configuration":"app/apps/glanceboard/configuration.ts","./layout":"app/apps/glanceboard/layout.ts","./widgets":"app/apps/glanceboard/widgets/index.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.clearConflictingSlots = exports.glanceSlotSettings = exports.glanceShowLinesSetting = exports.glanceDepth = exports.glanceDepthAdjustable = exports.glanceDepthSetting = exports.glanceAngleTriggerDegrees = exports.glanceAngleSetting = exports.glanceTiltTimeoutMs = exports.glanceTiltTimeoutSetting = exports.glanceShowOnHeadTiltSetting = exports.glanceTapTimeoutMs = exports.glanceShowOnTap = exports.glanceTapDurationSetting = exports.glanceboardEnabledSetting = exports.glanceLayoutSelectable = exports.glanceLayout = exports.glanceLayoutSetting = exports.glanceSlotChoiceLabel = void 0;
 const screen_size_1 = require("../../graphics/screen-size");
+const companion_1 = require("../../ui/companion/companion");
 const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const cards_1 = require("../evenhub/widget/cards");
 const configuration_1 = require("./configuration");
 const layout_1 = require("./layout");
 const widgets_1 = require("./widgets");
-const SLOT_CHOICES = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health", "home-assistant"];
+const SLOT_CHOICES = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health", "home-assistant", "companion"];
 const SLOT_CHOICE_LABELS = {
     none: "Empty",
     "system-card": "System card",
@@ -35753,6 +35754,7 @@ const SLOT_CHOICE_LABELS = {
     music: "Music",
     health: "Health",
     "home-assistant": "Home",
+    companion: "Companion",
 };
 /** A choice's name: a widget's, or the app's whose card it is. */
 function glanceSlotChoiceLabel(choice) {
@@ -35761,8 +35763,10 @@ function glanceSlotChoiceLabel(choice) {
         ?? choice;
 }
 exports.glanceSlotChoiceLabel = glanceSlotChoiceLabel;
-/** Whether the paired glasses can drive this widget; if not, it is left out of the slot picker. */
+/** Whether the paired glasses can drive this widget, and the wearer keeps a companion for its own; if not, it is left out of the slot picker. */
 function slotChoiceAvailable(choice) {
+    if (choice === "companion")
+        return (0, companion_1.companionKept)();
     return choice !== "compass" || (0, dashboard_settings_1.glassesHaveCompass)();
 }
 /**
@@ -36440,6 +36444,84 @@ function dayDeltaFromToday(timestampMs) {
 }
 
 } },
+"app/apps/glanceboard/widgets/companion-widget.ts": { imports: {"../../../graphics/textwrap":"app/graphics/textwrap.ts","../../../native/notification-icons":"app/native/notification-icons.ts","../../../ui/companion/companion":"app/ui/companion/companion.ts","../../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../timer/timer-engine":"app/apps/timer/timer-engine.ts","../../timer/timer-model":"app/apps/timer/timer-model.ts","../glance-font":"app/apps/glanceboard/glance-font.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.CompanionWidget = void 0;
+const textwrap_1 = require("../../../graphics/textwrap");
+const notification_icons_1 = require("../../../native/notification-icons");
+const companion_1 = require("../../../ui/companion/companion");
+const dashboard_settings_1 = require("../../../ui/dashboard-settings");
+const timer_engine_1 = require("../../timer/timer-engine");
+const timer_model_1 = require("../../timer/timer-model");
+const glance_font_1 = require("../glance-font");
+/** In a double-height slot it would otherwise fill the board, and take long to draw. */
+const MAX_SIZE = 200;
+const LABEL_VALUE = 200;
+/** When the wearer last had it in view, on any board: what came after that is new to them. */
+let seenAtMs = Date.now();
+/**
+ * The companion, asleep until something happened that the wearer has not
+ * seen here: it is up while a timer or an alarm has rung and is not yet
+ * dismissed, and glad about notifications that came since it was last in
+ * view. A line under it says what woke it.
+ */
+class CompanionWidget {
+    constructor() {
+        this.companion = null;
+        this.unsubscribe = [];
+    }
+    start(requestRender) {
+        this.stop();
+        this.companion = new companion_1.Companion(requestRender);
+        this.unsubscribe = [timer_engine_1.timerEngine.onChange(requestRender), (0, notification_icons_1.onAndroidNotificationsChanged)(requestRender)];
+    }
+    stop() {
+        if (!this.companion)
+            return;
+        this.companion.stop();
+        this.companion = null;
+        for (const unsubscribe of this.unsubscribe)
+            unsubscribe();
+        this.unsubscribe = [];
+        seenAtMs = Date.now();
+    }
+    /** The name of what rings, or "" when nothing does. */
+    ringing() {
+        const item = timer_engine_1.timerEngine.ringingItems()[0];
+        if (!item)
+            return "";
+        return item.kind === "timer" ? (0, timer_model_1.timerDisplayName)(item.timer) : item.alarm.label || "Alarm";
+    }
+    /** Whom the notifications since the last look are from, or how many they are; "" for none. */
+    news() {
+        const fresh = (0, notification_icons_1.readActiveNotifications)(notification_icons_1.ALL_NOTIFICATIONS).filter((one) => one.postTime > seenAtMs && !one.foregroundService && (0, dashboard_settings_1.shouldPopUpNewNotification)(one.packageName));
+        if (fresh.length > 1)
+            return `${fresh.length} new`;
+        return fresh.length ? fresh[0].title || fresh[0].appName : "";
+    }
+    paint(image, card) {
+        if (!this.companion)
+            return;
+        const ringing = this.ringing();
+        const label = ringing || this.news();
+        this.companion.feel(ringing ? "surprised" : label ? "happy" : "sleepy");
+        const font = glance_font_1.glanceFont.small();
+        const { width, height } = image;
+        const room = height - 2 * card.padding;
+        // The line keeps its place while it sleeps, so that it does not move as it wakes.
+        const size = Math.min(MAX_SIZE, room - font.lineHeight, width - 2 * card.padding);
+        const top = card.padding + ((room - font.lineHeight - size) >> 1);
+        this.companion.paint(image, (width - size) >> 1, top, size);
+        if (!label)
+            return;
+        const text = (0, textwrap_1.truncateText)(font, label, width - 2 * card.padding);
+        image.drawText(font, Math.round((width - font.measureText(text)) / 2), top + size, text, LABEL_VALUE);
+    }
+}
+exports.CompanionWidget = CompanionWidget;
+
+} },
 "app/apps/glanceboard/widgets/compass-widget.ts": { imports: {"../../../native/location-permissions":"app/native/location-permissions.ts","../../../native/compass":"app/native/compass.ts","../../compass/calibration":"app/apps/compass/calibration.ts","../../compass/compass-rose":"app/apps/compass/compass-rose.ts","../../compass/declination":"app/apps/compass/declination.ts","../../compass/heading":"app/apps/compass/heading.ts","../glance-font":"app/apps/glanceboard/glance-font.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -36741,11 +36823,12 @@ class HomeAssistantWidget {
 exports.HomeAssistantWidget = HomeAssistantWidget;
 
 } },
-"app/apps/glanceboard/widgets/index.ts": { imports: {"./calendar-widget":"app/apps/glanceboard/widgets/calendar-widget.ts","./compass-widget":"app/apps/glanceboard/widgets/compass-widget.ts","./even-card-widget":"app/apps/glanceboard/widgets/even-card-widget.ts","./music-widget":"app/apps/glanceboard/widgets/music-widget.ts","./nightscout-widget":"app/apps/glanceboard/widgets/nightscout-widget.ts","./system-card":"app/apps/glanceboard/widgets/system-card.ts","./t3code-widget":"app/apps/glanceboard/widgets/t3code-widget.ts","./terminal-widget":"app/apps/glanceboard/widgets/terminal-widget.ts","./health-widget":"app/apps/glanceboard/widgets/health-widget.ts","./home-assistant-widget":"app/apps/glanceboard/widgets/home-assistant-widget.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/glanceboard/widgets/index.ts": { imports: {"./calendar-widget":"app/apps/glanceboard/widgets/calendar-widget.ts","./companion-widget":"app/apps/glanceboard/widgets/companion-widget.ts","./compass-widget":"app/apps/glanceboard/widgets/compass-widget.ts","./even-card-widget":"app/apps/glanceboard/widgets/even-card-widget.ts","./music-widget":"app/apps/glanceboard/widgets/music-widget.ts","./nightscout-widget":"app/apps/glanceboard/widgets/nightscout-widget.ts","./system-card":"app/apps/glanceboard/widgets/system-card.ts","./t3code-widget":"app/apps/glanceboard/widgets/t3code-widget.ts","./terminal-widget":"app/apps/glanceboard/widgets/terminal-widget.ts","./health-widget":"app/apps/glanceboard/widgets/health-widget.ts","./home-assistant-widget":"app/apps/glanceboard/widgets/home-assistant-widget.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.glanceWidgetSpans = exports.findGlanceWidget = exports.GLANCE_WIDGETS = void 0;
 const calendar_widget_1 = require("./calendar-widget");
+const companion_widget_1 = require("./companion-widget");
 const compass_widget_1 = require("./compass-widget");
 const even_card_widget_1 = require("./even-card-widget");
 const music_widget_1 = require("./music-widget");
@@ -36766,6 +36849,7 @@ exports.GLANCE_WIDGETS = [
     { id: "music", label: "Music", settingsMenuItems: music_widget_1.musicSettingsMenuItems, create: () => new music_widget_1.MusicWidget() },
     { id: "health", label: "Health", create: () => new health_widget_1.HealthWidget() },
     { id: "home-assistant", label: "Home", create: () => new home_assistant_widget_1.HomeAssistantWidget() },
+    { id: "companion", label: "Companion", tall: true, create: () => new companion_widget_1.CompanionWidget() },
 ];
 function findGlanceWidget(id) {
     return exports.GLANCE_WIDGETS.find((widget) => widget.id === id) ?? (0, even_card_widget_1.evenCardWidgetDefinition)(id);
@@ -71038,6 +71122,418 @@ function base64Encode(bytes) {
 }
 
 } },
+"app/g2/glance-host.ts": { imports: {"../graphics/image":"app/graphics/image.ts","../graphics/glyph-wire":"app/graphics/glyph-wire.ts","../graphics/plane":"app/graphics/plane.ts","../native/frame-timings":"app/native/frame-timings.ts","../ui/shell/geometry":"app/ui/shell/geometry.ts","../util/render-freshness":"app/util/render-freshness.ts","./glance-state":"app/g2/glance-state.ts","./wake-gestures":"app/g2/wake-gestures.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.GlanceHost = exports.GLANCE_SURFACE_Z_ORDER = exports.GLANCE_SURFACE_ID = void 0;
+/**
+ * Shows the Glanceboard while the shell sleeps. The board is not a window:
+ * it lives on its own full-screen opaque compositor surface above the shell
+ * (below only the lock screen), so it never composites with the sidebar,
+ * top bar, or the sleeping app's retained frame. The host owns that surface,
+ * the visibility state machine (glance-state.ts), its auto-hide timer, and
+ * the board's render loop; the controller feeds it sleep-time input and the
+ * wake barrier, and takes the compositor back to blank when the board hides.
+ */
+const image_1 = require("../graphics/image");
+const glyph_wire_1 = require("../graphics/glyph-wire");
+const plane_1 = require("../graphics/plane");
+const frameTimings = require("../native/frame-timings");
+const geometry_1 = require("../ui/shell/geometry");
+const render_freshness_1 = require("../util/render-freshness");
+const glance_state_1 = require("./glance-state");
+const wake_gestures_1 = require("./wake-gestures");
+/** Keep in sync with GLANCE_SURFACE_ID in GlassesSessionBrightness.kt. */
+exports.GLANCE_SURFACE_ID = "glance";
+/** Above the shell (1) and every window (0); below the lock screen (1000). */
+exports.GLANCE_SURFACE_Z_ORDER = 900;
+class GlanceHost {
+    constructor(options) {
+        this.options = options;
+        this.state = glance_state_1.GLANCE_HIDDEN;
+        this.board = null;
+        /** Whether the surface is currently visible on the compositor. */
+        this.shown = false;
+        this.hideTimer = null;
+        this.configuredFor = null;
+        /** The screen the surface was sized to; another pair of glasses' may differ. */
+        this.configuredSize = null;
+        /** Last depth given to the surface; null forces the next render to set it. */
+        this.configuredDepth = null;
+        /** Serializes show/hide against each other and against in-flight renders. */
+        this.queue = Promise.resolve();
+        this.rendering = false;
+        this.renderPending = false;
+        this.nextRenderWantsFreshData = false;
+        /** Where the last render put the board on screen. */
+        this.boardRect = null;
+    }
+    isVisible() {
+        return this.state.visible;
+    }
+    /** The board's area of the screen while it shows (for the phone mirror's Scaled preview), else null. */
+    screenRect() {
+        return this.state.visible ? this.boardRect : null;
+    }
+    /** Whether sleep-time gestures should reach the board at all. */
+    isEnabled() {
+        return this.options.getProvider()?.isEnabled() ?? false;
+    }
+    /**
+     * The glance event a sleep-time gesture means under the board's settings,
+     * or null when the shell should see the input as usual: nothing while the
+     * board is disabled, no press from a tap when "Show on tap" is disabled,
+     * no tilt from a head-tilt when "Show on head tilt" is off (it then wakes
+     * the regular UI), and from a wake gesture (double-tap, hold,
+     * short-then-long) only what its setting gives the board: showing it when
+     * set to it, dismissing it on the way elsewhere when not. A release always
+     * passes so a hold in progress can end.
+     */
+    eventForGesture(gesture) {
+        const provider = this.options.getProvider();
+        if (!provider?.isEnabled())
+            return null;
+        if (gesture === "click" && !provider.showOnTap())
+            return null;
+        if (gesture === "head-tilt" && !provider.showOnHeadTilt())
+            return null;
+        const wakeGesture = (0, wake_gestures_1.wakeGestureForInput)(gesture);
+        const showsBoard = wakeGesture !== null && this.options.showsOnWakeGesture(wakeGesture);
+        const event = (0, glance_state_1.glanceEventForGesture)(gesture, this.isVisible(), showsBoard);
+        return event?.type === "tilt" ? { type: "tilt", maxMs: provider.tiltTimeoutMs() } : event;
+    }
+    /**
+     * Apply a glance event from sleep-time input. The frame is owned from here:
+     * a show submits it with the board's first frame, anything else finishes it.
+     */
+    async handleEvent(event, frameId) {
+        const before = this.state;
+        const timeoutMs = this.options.getProvider()?.tapTimeoutMs();
+        this.state = (0, glance_state_1.reduceGlance)(before, event, Date.now(), timeoutMs);
+        this.armHideTimer();
+        if (this.state.visible === before.visible) {
+            frameTimings.finishFrame(frameId, this.state.visible ? "glanceboard stays up" : "glance event while hidden");
+            return;
+        }
+        if (this.state.visible) {
+            await this.enqueue(() => this.show(frameId));
+        }
+        else {
+            frameTimings.finishFrame(frameId, "glanceboard hidden");
+            await this.enqueue(() => this.hide(true));
+        }
+    }
+    /**
+     * Hide because the regular UI is waking (a wake gesture, a notification, ...):
+     * the shell's own wake path handles the compositor from here, so no re-blank.
+     */
+    dismiss() {
+        if (!this.state.visible && !this.shown && !this.board)
+            return;
+        this.state = glance_state_1.GLANCE_HIDDEN;
+        this.armHideTimer();
+        void this.enqueue(() => this.hide(false));
+    }
+    /** The display target went away (disconnect, preview teardown): forget everything. */
+    reset() {
+        this.state = glance_state_1.GLANCE_HIDDEN;
+        this.armHideTimer();
+        this.board?.stop();
+        this.board = null;
+        this.shown = false;
+        this.configuredFor = null;
+        this.renderPending = false;
+    }
+    enqueue(operation) {
+        const run = this.queue.then(operation, operation).catch((error) => {
+            this.options.appendLog(`glanceboard operation failed: ${String(error)}`);
+        });
+        this.queue = run;
+        return run;
+    }
+    armHideTimer() {
+        if (this.hideTimer !== null)
+            clearTimeout(this.hideTimer);
+        this.hideTimer = null;
+        const hideAtMs = this.state.hideAtMs;
+        if (!this.state.visible || hideAtMs === null)
+            return;
+        this.hideTimer = setTimeout(() => {
+            this.hideTimer = null;
+            void this.handleEvent({ type: "timeout" }, frameTimings.startFrame("glanceboard timeout"));
+        }, Math.max(0, hideAtMs - Date.now()));
+    }
+    async configureSurface(display) {
+        const size = { width: (0, geometry_1.screenWidth)(), height: (0, geometry_1.screenHeight)() };
+        await display.configureSurface(exports.GLANCE_SURFACE_ID, {
+            x: 0,
+            y: 0,
+            ...size,
+            zOrder: exports.GLANCE_SURFACE_Z_ORDER,
+            transparency: "opaque",
+        });
+        await display.setSurfaceVisible(exports.GLANCE_SURFACE_ID, false);
+        this.configuredDepth = null;
+        this.configuredFor = display;
+        this.configuredSize = size;
+    }
+    /** Whether the surface is set up on `display` at the current screen's size. */
+    surfaceConfigured(display) {
+        return this.configuredFor === display
+            && this.configuredSize?.width === (0, geometry_1.screenWidth)() && this.configuredSize.height === (0, geometry_1.screenHeight)();
+    }
+    async show(frameId) {
+        if (!this.state.visible) {
+            // Hidden again before this ran (a quick release); nothing to do.
+            frameTimings.finishFrame(frameId, "glanceboard show superseded");
+            return;
+        }
+        const display = this.options.getDisplay();
+        const provider = this.options.getProvider();
+        if (!display || !provider || !this.options.canShow()) {
+            this.state = glance_state_1.GLANCE_HIDDEN;
+            this.armHideTimer();
+            frameTimings.finishFrame(frameId, "glanceboard unavailable");
+            return;
+        }
+        if (!this.surfaceConfigured(display))
+            await this.configureSurface(display);
+        if (!this.board) {
+            this.board = provider.createBoard(() => this.requestRender());
+            this.board.start();
+        }
+        // Submit the first frame and reveal the surface while the compositor is
+        // still blanked, so the unblank below composites the board on top of the
+        // sleeping UI in one step rather than flashing the app first.
+        await this.render(frameId);
+        await display.setSurfaceVisible(exports.GLANCE_SURFACE_ID, true);
+        this.shown = true;
+        const ready = await this.options.ensureSessionActive(frameId);
+        if (!ready)
+            this.options.appendLog("glanceboard: wake barrier did not complete");
+        this.options.onVisibilityChanged();
+    }
+    async hide(stillAsleep) {
+        const wasShown = this.shown;
+        this.shown = false;
+        const display = this.options.getDisplay();
+        if (wasShown && display && this.configuredFor === display) {
+            // Blank before revealing what is under the board: hiding the surface
+            // first recomposites the sleeping UI's retained frames and transmits
+            // them, a visible flash of the main UI before the screen goes dark.
+            // Blanked, the surface change composites to the same black frame. (The
+            // controller's screen-off path below blanks again, harmlessly.)
+            if (stillAsleep) {
+                await display.setScreenBlanked(true);
+            }
+            await display.setSurfaceVisible(exports.GLANCE_SURFACE_ID, false);
+        }
+        this.board?.stop();
+        this.board = null;
+        this.renderPending = false;
+        if (wasShown && stillAsleep)
+            this.options.onHiddenWhileAsleep();
+        if (wasShown)
+            this.options.onVisibilityChanged();
+    }
+    requestRender() {
+        if (!this.board)
+            return;
+        if (this.rendering) {
+            this.renderPending = true;
+            return;
+        }
+        void this.enqueue(() => this.render(frameTimings.startFrame("render:glanceboard")));
+    }
+    /** Paint the board into a full-screen frame and submit it to the surface. */
+    async render(frameId) {
+        const board = this.board;
+        const display = this.options.getDisplay();
+        if (!board || !display || this.configuredFor !== display) {
+            frameTimings.finishFrame(frameId, "discarded: glanceboard not showing");
+            return;
+        }
+        this.rendering = true;
+        try {
+            frameTimings.annotateFrame(frameId, "glanceboard");
+            const wantFreshData = this.nextRenderWantsFreshData;
+            this.nextRenderWantsFreshData = false;
+            (0, render_freshness_1.beginRenderPass)(!wantFreshData);
+            const paintStartedAtMs = Date.now();
+            const frame = frameTimings.span(frameId, "paint", () => frameTimings.runWithFrame(frameId, () => {
+                const boardImage = board.paint();
+                const full = new image_1.GrayImage((0, geometry_1.screenWidth)(), (0, geometry_1.screenHeight)(), 0);
+                // Centred horizontally in the panel, in the standard window band
+                // vertically (Display > Vertical position), as far as the board
+                // fits under it.
+                const x = Math.max(0, ((full.width - boardImage.width) / 2) | 0);
+                const y = Math.max(0, Math.min(full.height - boardImage.height, (0, geometry_1.minWindowTop)()));
+                boardImage.composeInto(full, x, y);
+                this.boardRect = { x, y, width: boardImage.width, height: boardImage.height };
+                return full;
+            }));
+            const paintUsedStaleData = (0, render_freshness_1.endRenderPass)();
+            const paintMs = Date.now() - paintStartedAtMs;
+            const planes = [{ image: frame, x: 0, y: 0 }];
+            const fingerprint = frameTimings.span(frameId, "fingerprint", () => (0, plane_1.planesFingerprint)(planes));
+            const { image, draws } = frameTimings.span(frameId, "flatten", () => (0, plane_1.flattenPlanesWithDraws)(planes));
+            const buffer = frameTimings.span(frameId, "to8bpp", () => image.to8bppBuffer());
+            const preparedDraws = frameTimings.span(frameId, "prepareFrameDraws", () => (0, glyph_wire_1.prepareFrameDraws)(draws));
+            // The glasses copy the screen shifted per lens while the board covers it.
+            const depth = this.options.getProvider()?.depth() ?? 0;
+            if (depth !== this.configuredDepth) {
+                await display.setSurfaceDepth(exports.GLANCE_SURFACE_ID, depth);
+                this.configuredDepth = depth;
+            }
+            await frameTimings.spanAsync(frameId, "submit", () => display.submitSurfaceFrame(exports.GLANCE_SURFACE_ID, buffer, { x: 0, y: 0, width: image.width, height: image.height }, fingerprint, paintMs, frameId, preparedDraws));
+            if (paintUsedStaleData) {
+                // Same contract as the windows: a paint that used cached data (the
+                // notification icons) gets one follow-up with fresh data.
+                this.nextRenderWantsFreshData = true;
+                this.renderPending = true;
+            }
+        }
+        finally {
+            this.rendering = false;
+            if (this.renderPending && this.board) {
+                this.renderPending = false;
+                this.requestRender();
+            }
+        }
+    }
+}
+exports.GlanceHost = GlanceHost;
+
+} },
+"app/g2/glance-state.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+/**
+ * The Glanceboard's visibility rules, as a pure reducer so they can be tested
+ * without the display plumbing. The board is an alternate sleep-time display:
+ * while the shell is asleep a press (single tap) shows it for a short while,
+ * and a head-tilt wake shows it until the head comes back down. A wake
+ * gesture set to it (Settings > Gestures) shows it too: a hold (a
+ * long-press or short-then-long-press) until release, a double-tap for as
+ * long as a tap does, or until the next double-tap. A wake gesture set to
+ * anything else dismisses it on the way there. GlanceHost feeds these events
+ * in and applies the resulting visibility to the compositor.
+ *
+ * No NativeScript imports: this module is compiled and run under plain node
+ * by tests/glance-state.test.cjs.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.glanceEventForGesture = exports.reduceGlance = exports.GLANCE_HIDDEN = exports.glanceTiltMaxMs = exports.GLANCE_LOW_TILT_TRIGGER_DEGREES = exports.GLANCE_TILT_MAX_MS = exports.GLANCE_TIMEOUT_MS = void 0;
+/** Fallback press timeout when the host supplies none; each further press restarts it. */
+exports.GLANCE_TIMEOUT_MS = 3000;
+/**
+ * Default cap for a head-tilt showing: the board normally stays up until the
+ * head comes back down (as the stock dashboard does), but a lost head-down
+ * event should not leave it on indefinitely. The user's Head tilt timeout
+ * setting replaces it (and may remove it).
+ */
+exports.GLANCE_TILT_MAX_MS = 60000;
+/**
+ * The firmware reports head-down once the pitch falls 20° below the head-up
+ * trigger (a fixed hysteresis in DRV_IMUCheckHeadUpEvent). Under this trigger,
+ * looking level again does not get below that, so the head-down may never come.
+ */
+exports.GLANCE_LOW_TILT_TRIGGER_DEGREES = 25;
+/**
+ * How long a head-tilt showing may last without a head-down: capMs (the Head
+ * tilt timeout; null = no limit), except when the head-down is unlikely to
+ * arrive, where the tap duration is used if shorter: a tilt that woke a
+ * suspended EvenHub session (the head-down is only forwarded once the page is
+ * back, so a quick glance can end before that), or a trigger too low for a
+ * level gaze to count as looking down. triggerDegrees is the glasses'
+ * trigger, or null when not known.
+ */
+function glanceTiltMaxMs(options) {
+    const lowTrigger = options.triggerDegrees !== null && options.triggerDegrees > 0 && options.triggerDegrees < exports.GLANCE_LOW_TILT_TRIGGER_DEGREES;
+    if (!options.resumedSession && !lowTrigger)
+        return options.capMs;
+    return options.capMs === null ? options.tapTimeoutMs : Math.min(options.capMs, options.tapTimeoutMs);
+}
+exports.glanceTiltMaxMs = glanceTiltMaxMs;
+exports.GLANCE_HIDDEN = Object.freeze({ visible: false, holding: false, tilted: false, tiltMaxMs: 0, hideAtMs: null });
+function reduceGlance(state, event, nowMs, timeoutMs = exports.GLANCE_TIMEOUT_MS) {
+    switch (event.type) {
+        case "press":
+            // A tap during a hold or a head-tilt changes nothing: those decide when it ends.
+            if (state.holding || state.tilted)
+                return state;
+            return { visible: true, holding: false, tilted: false, tiltMaxMs: 0, hideAtMs: nowMs + timeoutMs };
+        case "tilt": {
+            const maxMs = event.maxMs === undefined ? exports.GLANCE_TILT_MAX_MS : event.maxMs;
+            return { visible: true, holding: state.holding, tilted: true, tiltMaxMs: maxMs, hideAtMs: state.holding ? null : tiltHideAt(nowMs, maxMs) };
+        }
+        case "head-down":
+            // Only a head-tilt showing ends with the head; a tap's timer or a hold keeps running.
+            if (!state.tilted)
+                return state;
+            return state.holding ? { ...state, tilted: false, tiltMaxMs: 0 } : exports.GLANCE_HIDDEN;
+        case "hold":
+            return { visible: true, holding: true, tilted: state.tilted, tiltMaxMs: state.tiltMaxMs, hideAtMs: null };
+        case "release":
+            // Releases delivered late or after a disabled hold gesture mean nothing here.
+            if (!state.holding)
+                return state;
+            // Head still up: the board stays, as if the tilt had just shown it.
+            return state.tilted
+                ? { visible: true, holding: false, tilted: true, tiltMaxMs: state.tiltMaxMs, hideAtMs: tiltHideAt(nowMs, state.tiltMaxMs) }
+                : exports.GLANCE_HIDDEN;
+        case "timeout":
+            if (!state.visible || state.holding || state.hideAtMs === null || nowMs < state.hideAtMs)
+                return state;
+            return exports.GLANCE_HIDDEN;
+        case "toggle":
+            // A hold decides when it ends; otherwise the second double-tap puts the board away.
+            if (state.holding)
+                return state;
+            if (state.visible)
+                return exports.GLANCE_HIDDEN;
+            return { visible: true, holding: false, tilted: false, tiltMaxMs: 0, hideAtMs: nowMs + timeoutMs };
+        case "dismiss":
+            return exports.GLANCE_HIDDEN;
+    }
+}
+exports.reduceGlance = reduceGlance;
+function tiltHideAt(nowMs, maxMs) {
+    return maxMs === null ? null : nowMs + maxMs;
+}
+/**
+ * Which glance event, if any, a shell input gesture means while the screen is
+ * off. `showsBoard` says whether a wake gesture (double-click, long-press,
+ * short-then-long-press) is set to the board; it means nothing for the other
+ * gestures. A wake gesture set to something else only concerns the board
+ * while it is showing (it then dismisses it on its way there); everything
+ * else the shell already handles or ignores while asleep.
+ */
+function glanceEventForGesture(gesture, boardVisible, showsBoard = false) {
+    switch (gesture) {
+        case "click":
+            return { type: "press" };
+        case "head-tilt":
+            return { type: "tilt" };
+        case "head-down":
+            return boardVisible ? { type: "head-down" } : null;
+        case "long-press":
+        case "short-then-long-press":
+            if (showsBoard)
+                return { type: "hold" };
+            return boardVisible ? { type: "dismiss" } : null;
+        case "long-press-release":
+            return { type: "release" };
+        case "double-click":
+            if (showsBoard)
+                return { type: "toggle" };
+            return boardVisible ? { type: "dismiss" } : null;
+        default:
+            return null;
+    }
+}
+exports.glanceEventForGesture = glanceEventForGesture;
+
+} },
 "app/g2/glasses-presence.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 /**
@@ -91946,7 +92442,7 @@ function drawExtra(on, pose, right, top) {
 "app/ui/companion/companion.ts": { imports: {"../dashboard-settings":"app/ui/dashboard-settings.ts","../halo/halo":"app/ui/halo/halo.ts","./blob":"app/ui/companion/blob.ts","./poses":"app/ui/companion/poses.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Companion = void 0;
+exports.Companion = exports.companionKept = void 0;
 const dashboard_settings_1 = require("../dashboard-settings");
 const halo_1 = require("../halo/halo");
 const blob_1 = require("./blob");
@@ -91954,6 +92450,11 @@ const poses_1 = require("./poses");
 /** Every picture goes to the glasses over Bluetooth, so it moves in few steps, and only while there is something to show. */
 const STEP_MS = 200;
 const MS_PER_S = 1000;
+/** Whether the wearer keeps one. It is part of Halo's look: the boxed one has no room. */
+function companionKept() {
+    return dashboard_settings_1.assistantCompanionSetting.get() && (0, halo_1.haloStyle)();
+}
+exports.companionKept = companionKept;
 class Companion {
     constructor(requestRender) {
         this.requestRender = requestRender;
@@ -91963,10 +92464,10 @@ class Companion {
     }
     /**
      * Show a mood from now on, if the wearer keeps a companion; the mood it is
-     * already in goes on. It is part of Halo's look: the boxed one has no room.
+     * already in goes on.
      */
     feel(mood) {
-        if (!dashboard_settings_1.assistantCompanionSetting.get() || !(0, halo_1.haloStyle)()) {
+        if (!companionKept()) {
             this.stop();
             return;
         }
@@ -92971,7 +93472,7 @@ exports.assistantCompanionSetting = new ConfigSettingBoolean({
     label: "Companion",
     storageKey: "assistant.companion",
     defaultValue: true,
-    description: "A little creature that listens, thinks and is pleased along with the assistant. It also shows in AI Chat, Transcribe, Translate and Timers. Halo's style only.",
+    description: "A little creature that listens, thinks and is pleased along with the assistant. It also shows in AI Chat, Transcribe, Translate and Timers, and can live on the Glanceboard. Halo's style only.",
 });
 const assistantBackendLabels = {
     direct: "On-phone",
@@ -144662,7 +145163,7 @@ UPNG.encode.alphaMul = function(img, roundA) {
 
 
 } },
-"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/assistant/find-tools":"app/assistant/find-tools.ts","../../../app/assistant/guide-tools":"app/assistant/guide-tools.ts","../../../app/ui/assistant-voice":"app/ui/assistant-voice.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/ui/notification-sounds":"app/ui/notification-sounds.ts","../../../app/ui/sound-desk":"app/ui/sound-desk.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"sdk/simulator/faceclaw/controller.ts": { imports: {"../../../app/ui/shell/shell":"app/ui/shell/shell.ts","../../../app/apps/launcher/launcher-app":"app/apps/launcher/launcher-app.ts","../../../app/graphics/plane":"app/graphics/plane.ts","../../../app/graphics/image":"app/graphics/image.ts","../../../app/ui/shell/geometry":"app/ui/shell/geometry.ts","../../../app/ui/gestures":"app/ui/gestures.ts","../../../app/ui/input-monitor":"app/ui/input-monitor.ts","../../../app/g2/glance-host":"app/g2/glance-host.ts","../../../app/assistant/find-tools":"app/assistant/find-tools.ts","../../../app/assistant/guide-tools":"app/assistant/guide-tools.ts","../../../app/ui/assistant-voice":"app/ui/assistant-voice.ts","../../../app/ui/layers":"app/ui/layers.ts","../../../app/ui/notification-sounds":"app/ui/notification-sounds.ts","../../../app/ui/sound-desk":"app/ui/sound-desk.ts","../../../app/apps/all-apps":"app/apps/all-apps.ts","../../../app/apps/evenhub/session":"app/apps/evenhub/session.ts","../../../app/apps/evenhub/evenhub-window":"app/apps/evenhub/evenhub-window.ts","../../../app/apps/evenhub/ehpk":"app/apps/evenhub/ehpk.ts","../../../app/apps/evenhub/sdk/single-file":"app/apps/evenhub/sdk/single-file.ts","../../../app/apps/evenhub/sdk/shim":"app/apps/evenhub/sdk/shim.ts","../../../app/native/voice-control":"app/native/voice-control.ts","../../../app/native/notification-icons":"app/native/notification-icons.ts","../../../app/ui/dashboard-settings":"app/ui/dashboard-settings.ts","../../../app/ui/wake-gesture-settings":"app/ui/wake-gesture-settings.ts","../../../app/apps/notifications/notifications-app":"app/apps/notifications/notifications-app.ts","./world":"sdk/simulator/faceclaw/world.ts","../../../app/ui/shell/worker-window":"app/ui/shell/worker-window.ts","../../../app/apps/evenhub/sdk/running":"app/apps/evenhub/sdk/running.ts","../../../app/apps/evenhub/sdk/log-store":"app/apps/evenhub/sdk/log-store.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.simApps = exports.SimController = exports.appPageScript = exports.SIM_MESSAGE_KEY = exports.simPhoneDataChanged = exports.simVoice = exports.simWorld = void 0;
@@ -144680,6 +145181,7 @@ const image_1 = require("../../../app/graphics/image");
 const geometry_1 = require("../../../app/ui/shell/geometry");
 const gestures_1 = require("../../../app/ui/gestures");
 const input_monitor_1 = require("../../../app/ui/input-monitor");
+const glance_host_1 = require("../../../app/g2/glance-host");
 const find_tools_1 = require("../../../app/assistant/find-tools");
 const guide_tools_1 = require("../../../app/assistant/guide-tools");
 const assistant_voice_1 = require("../../../app/ui/assistant-voice");
@@ -144695,6 +145197,7 @@ const shim_1 = require("../../../app/apps/evenhub/sdk/shim");
 const voice_control_1 = require("../../../app/native/voice-control");
 const notification_icons_1 = require("../../../app/native/notification-icons");
 const dashboard_settings_1 = require("../../../app/ui/dashboard-settings");
+const wake_gesture_settings_1 = require("../../../app/ui/wake-gesture-settings");
 const notifications_app_1 = require("../../../app/apps/notifications/notifications-app");
 const world_1 = require("./world");
 const worker_window_1 = require("../../../app/ui/shell/worker-window");
@@ -144767,6 +145270,24 @@ class SimController {
         /** Windows that want continuous speech-to-text (Transcribe, a one-file app's captions); it runs while any does. */
         this.continuousClients = new Set();
         this.launcherWindowId = "";
+        /** The Glanceboard draws on a surface of its own, which shows only while the shell sleeps (composite). */
+        this.glanceDisplay = {
+            configureSurface: async (id, { x, y, width, height }) => { this.surfaces.set(id, { image: null, visible: false, rect: { x, y, width, height } }); },
+            setSurfaceVisible: async (id, visible) => this.setSurfaceVisible(id, visible),
+            setSurfaceDepth: async () => { },
+            setScreenBlanked: async () => { },
+            submitSurfaceFrame: async (id, buffer, { width, height }) => this.setSurfacePixels(id, new Uint8Array(buffer), width, height),
+        };
+        this.glance = new glance_host_1.GlanceHost({
+            getDisplay: () => this.glanceDisplay,
+            getProvider: () => this.options.apps.find((app) => app.glanceboard)?.glanceboard ?? null,
+            showsOnWakeGesture: (gesture) => (0, wake_gesture_settings_1.wakeGestureDestination)(gesture) === "glanceboard",
+            canShow: () => true,
+            ensureSessionActive: async () => true,
+            onHiddenWhileAsleep: () => this.scheduleFrame(),
+            onVisibilityChanged: () => this.scheduleFrame(),
+            appendLog: (message) => this.options.note(message),
+        });
         this.actions = {
             ...layers_1.noopLayerActions,
             playBuzzerSequence: (payload) => this.options.note(`buzzer: ${payload.length} bytes of tones`),
@@ -144784,15 +145305,7 @@ class SimController {
                     voice_control_1.voiceControlBridge.stopContinuousCapture();
             },
         };
-        world_1.simWorld.submitSurfaceFrame = (surfaceId, pixels, width, height) => {
-            const surface = this.surfaces.get(surfaceId);
-            if (!surface)
-                return;
-            const image = new image_1.GrayImage(width, height, 0);
-            image.pixels.set(pixels);
-            surface.image = image;
-            this.scheduleFrame();
-        };
+        world_1.simWorld.submitSurfaceFrame = (surfaceId, pixels, width, height) => this.setSurfacePixels(surfaceId, pixels, width, height);
         shell_1.shell.configure({
             actions: this.actions,
             voiceInputEnabled: true,
@@ -144804,7 +145317,12 @@ class SimController {
                 shell_1.shell.foregroundWindow()?.requestRender();
                 this.requestShellRender();
             },
-            onScreenStateChanged: () => this.requestShellRender(),
+            onScreenStateChanged: (on) => {
+                // Any wake of the regular UI replaces a showing Glanceboard.
+                if (on)
+                    this.glance.dismiss();
+                this.requestShellRender();
+            },
             openNotificationsWindow: () => this.openInProcessApp(notifications_app_1.NOTIFICATIONS_WINDOW_ID, notifications_app_1.NOTIFICATIONS_SURFACE_ID, (windowOptions) => (0, notifications_app_1.createNotificationsAppWindow)(windowOptions, () => { void this.launchApp("settings"); }), false),
         });
         // Read at each sound: the page may put its own player in place of the action.
@@ -144847,10 +145365,37 @@ class SimController {
             const event = (0, gestures_1.makeInputEvent)({ type, source });
             if (!(0, input_monitor_1.acceptInput)(event))
                 return;
-            await shell_1.shell.receiveInput(event);
-            this.requestShellRender();
+            await this.receiveInput(event);
             this.options.note(`${type}: ${shell_1.shell.describeInputTarget()}`);
         }).catch((error) => this.fail(error));
+    }
+    /**
+     * An accepted input for whatever shows. As on the phones, the Glanceboard
+     * sees the ones made while the display sleeps first; `headTilt` says that a
+     * display-wake came from looking up.
+     */
+    async receiveInput(event, headTilt = false) {
+        if (!shell_1.shell.isScreenOn()) {
+            const doubleTapWake = event.type === "display-wake" && event.doubleTap;
+            const glanceEvent = this.glance.eventForGesture(headTilt ? "head-tilt" : doubleTapWake ? "double-click" : event.type);
+            if (glanceEvent?.type === "dismiss")
+                this.glance.dismiss();
+            else if (glanceEvent) {
+                await this.glance.handleEvent(glanceEvent, 0);
+                return;
+            }
+        }
+        await shell_1.shell.receiveInput(event);
+        this.requestShellRender();
+    }
+    /** The head came back down: ends a Glanceboard that looking up had shown. */
+    async headDown() {
+        const glanceEvent = this.glance.eventForGesture("head-down");
+        if (glanceEvent)
+            await this.glance.handleEvent(glanceEvent, 0);
+    }
+    glanceboardShowing() {
+        return this.glance.isVisible();
     }
     /** Whether the window in front takes typed text. */
     acceptsText() {
@@ -144919,6 +145464,15 @@ class SimController {
         const surface = this.surfaces.get(id);
         if (surface)
             surface.visible = visible;
+        this.scheduleFrame();
+    }
+    setSurfacePixels(id, pixels, width, height) {
+        const surface = this.surfaces.get(id);
+        if (!surface)
+            return;
+        const image = new image_1.GrayImage(width, height, 0);
+        image.pixels.set(pixels);
+        surface.image = image;
         this.scheduleFrame();
     }
     async submit(id, planes) {
@@ -145084,13 +145638,20 @@ class SimController {
             }
         }, FRAME_INTERVAL_MS);
     }
-    /** Windows first, each in its place, then the shell's chrome over them (0 in the chrome is see-through). */
+    /**
+     * Windows first, each in its place, then the shell's chrome over them (0 in the chrome is see-through).
+     * While the shell sleeps, the Glanceboard or nothing.
+     */
     composite() {
         const screen = new image_1.GrayImage(image_1.G2_LENS_WIDTH, image_1.G2_LENS_HEIGHT, 0);
-        if (!shell_1.shell.isScreenOn())
+        const board = this.surfaces.get(glance_host_1.GLANCE_SURFACE_ID);
+        if (!shell_1.shell.isScreenOn()) {
+            if (board?.visible && board.image)
+                screen.bitBlt(board.image, board.rect.x, board.rect.y);
             return screen;
+        }
         for (const surface of this.surfaces.values()) {
-            if (surface.visible && surface.image)
+            if (surface !== board && surface.visible && surface.image)
                 screen.bitBlt(surface.image, surface.rect.x, surface.rect.y);
         }
         screen.bitBlt((0, plane_1.flattenPlanes)(this.shellPlanes, { width: image_1.G2_LENS_WIDTH, height: image_1.G2_LENS_HEIGHT }), 0, 0, { transparentZero: true });

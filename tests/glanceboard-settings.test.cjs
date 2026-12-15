@@ -21,7 +21,7 @@ function harness() {
   const values = new Map();
   const listeners = new Set();
   const live = new Set();
-  const glasses = { haveCompass: true, rayNeoIo: false };
+  const glasses = { haveCompass: true, rayNeoIo: false, companion: true };
   // Installed EvenHub apps with a dashboard card, as the card slot's picker lists them.
   const cards = [];
   // What each painted widget was told about its card, by widget id.
@@ -49,6 +49,7 @@ function harness() {
   const settings = load('app/apps/glanceboard/glanceboard-settings.ts', {
     '../../graphics/screen-size': { isRayNeoIoConfigured: () => glasses.rayNeoIo },
     '../../ui/dashboard-settings': config, './layout': layout, './widgets': widgets,
+    '../../ui/companion/companion': { companionKept: () => glasses.companion },
     '../evenhub/widget/cards': { installedEvenCards: () => cards },
     './configuration': { GLANCEBOARD_ENABLED_KEY: 'glanceboard.enabled' },
   });
@@ -275,4 +276,14 @@ test('on the Even card layout the board paints two 223-wide widgets and the card
   assert.deepEqual(h.painted.get('calendar'), { width: 223, height: 288, padding: 8 });
   board.stop();
   assert.equal(h.live.size, 0);
+});
+
+test('the companion is offered to a wearer who keeps one, and its slot reads as empty to one who does not', () => {
+  const h = harness();
+  h.values.set('glanceboard.quadrants.slot.2', 'companion');
+  assert.equal(h.settings.glanceSlotSettings()[2].get(), 'companion');
+  h.glasses.companion = false;
+  const slot = h.settings.glanceSlotSettings()[2];
+  assert.ok(!slot.values.includes('companion'));
+  assert.equal(slot.get(), 'none');
 });

@@ -1,5 +1,6 @@
 import { type GlanceWidgetDefinition, type GlanceWidgetId } from "../widget";
 import { CalendarWidget } from "./calendar-widget";
+import { CompanionWidget } from "./companion-widget";
 import { CompassWidget } from "./compass-widget";
 import { evenCardWidgetDefinition } from "./even-card-widget";
 import { MusicWidget, musicSettingsMenuItems } from "./music-widget";
@@ -21,6 +22,7 @@ export const GLANCE_WIDGETS: readonly GlanceWidgetDefinition[] = [
   { id: "music", label: "Music", settingsMenuItems: musicSettingsMenuItems, create: () => new MusicWidget() },
   { id: "health", label: "Health", create: () => new HealthWidget() },
   { id: "home-assistant", label: "Home", create: () => new HomeAssistantWidget() },
+  { id: "companion", label: "Companion", tall: true, create: () => new CompanionWidget() },
 ];
 
 export function findGlanceWidget(id: GlanceWidgetId | (string & {})): GlanceWidgetDefinition | null {

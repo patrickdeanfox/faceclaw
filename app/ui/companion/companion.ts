@@ -14,6 +14,11 @@ import { movesForMs, poseAt, type CompanionMood } from "./poses";
 const STEP_MS = 200;
 const MS_PER_S = 1000;
 
+/** Whether the wearer keeps one. It is part of Halo's look: the boxed one has no room. */
+export function companionKept(): boolean {
+  return assistantCompanionSetting.get() && haloStyle();
+}
+
 export class Companion {
   private mood: CompanionMood | null = null;
   private since = 0;
@@ -23,10 +28,10 @@ export class Companion {
 
   /**
    * Show a mood from now on, if the wearer keeps a companion; the mood it is
-   * already in goes on. It is part of Halo's look: the boxed one has no room.
+   * already in goes on.
    */
   feel(mood: CompanionMood): void {
-    if (!assistantCompanionSetting.get() || !haloStyle()) {
+    if (!companionKept()) {
       this.stop();
       return;
     }
