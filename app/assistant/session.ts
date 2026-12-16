@@ -121,8 +121,8 @@ export class AssistantSession {
     return this.turnHandle !== null;
   }
 
-  /** Begin a turn from a spoken utterance. Only one turn runs at a time. */
-  sendUtterance(text: string, ctx: AssistantContext, callbacks: AssistantTurnCallbacks): void {
+  /** Begin a turn from a spoken utterance, or one `picked` from the last turn's choices. Only one turn runs at a time. */
+  sendUtterance(text: string, ctx: AssistantContext, callbacks: AssistantTurnCallbacks, picked = false): void {
     if (this.turnHandle) {
       callbacks.onError("The assistant is still working on the previous request");
       return;
@@ -173,7 +173,7 @@ export class AssistantSession {
     if (this.config.kind === "external") {
       // History and the agent loop live on the agent's machine; the phone just
       // streams this turn. The overlay keeps its own display state.
-      const handle = assistantBridge.sendUtterance(text, ctx, wrappedCallbacks);
+      const handle = assistantBridge.sendUtterance(text, ctx, wrappedCallbacks, picked);
       if (generation === this.turnGeneration && this.turnHandle) this.turnHandle = handle;
       return;
     }
@@ -235,6 +235,11 @@ export class AssistantSession {
     }
     this.status = "Cancelled";
     this.changed();
+  }
+
+  /** The wearer closed the conversation's overlay. */
+  closed(): void {
+    if (this.config.kind === "external") assistantBridge.conversationClosed();
   }
 
   private buildToolDefinitions(): LlmToolDefinition[] {

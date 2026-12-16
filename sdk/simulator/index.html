@@ -69774,7 +69774,10 @@ const tool_registry_1 = require("./tool-registry");
  * frame, three multiplexed channels:
  *
  *   ctl:  hello/hello-ack auth handshake, ping/pong, error
- *   chat: utterance in, streamed reply out (per-turn)
+ *   chat: utterance in, streamed reply out (per-turn). turn-done may carry
+ *         choices (answers to pick) and a title (who answers). An utterance
+ *         that was picked from them says so, and "closed" says that the wearer
+ *         closed the conversation
  *   mcp:  raw MCP JSON-RPC; the phone is the MCP *server* (ToolRegistry)
  *
  * Unlike G2MirrorClient (per-terminal-window, no reconnect), this connection
@@ -69878,7 +69881,7 @@ class AssistantBridgeClient {
      * A turn already in flight is superseded (the session serializes turns, so
      * this is just a safety net).
      */
-    sendUtterance(text, ctx, callbacks) {
+    sendUtterance(text, ctx, callbacks, picked = false) {
         if (this.phase !== "connected") {
             callbacks.onError(`Agent bridge is not connected (${this.status})`);
             return { cancel: () => { } };
@@ -69895,7 +69898,7 @@ class AssistantBridgeClient {
                 this.failActiveTurn("The agent took too long to reply");
             }, TURN_TIMEOUT_MS),
         };
-        this.send({ chan: "chat", type: "utterance", turnId, text, ctx });
+        this.send({ chan: "chat", type: "utterance", turnId, text, picked, ctx });
         return {
             cancel: () => {
                 if (this.activeTurn?.turnId !== turnId)
@@ -69904,6 +69907,11 @@ class AssistantBridgeClient {
                 this.clearActiveTurn();
             },
         };
+    }
+    /** The wearer closed the conversation: what they say next starts a new one. */
+    conversationClosed() {
+        if (this.phase === "connected")
+            this.send({ chan: "chat", type: "closed" });
     }
     connect() {
         if (this.stopped || this.ws || !this.options)
@@ -69925,7 +69933,7 @@ class AssistantBridgeClient {
                         version: PROTOCOL_VERSION,
                         token: this.options.token,
                         deviceName: this.options.deviceName,
-                        capabilities: ["chat", "mcp"],
+                        capabilities: ["chat", "mcp", "choices"],
                     });
                     this.startKeepalive();
                 },
@@ -70011,6 +70019,8 @@ class AssistantBridgeClient {
                 this.clearActiveTurn();
                 turn.callbacks.onTurnDone({
                     stopReason: typeof frame.stopReason === "string" ? frame.stopReason : null,
+                    choices: Array.isArray(frame.choices) ? frame.choices.filter((one) => typeof one === "string" && one !== "") : [],
+                    title: typeof frame.title === "string" ? frame.title : "",
                 });
                 return;
             }
@@ -71045,8 +71055,8 @@ class AssistantSession {
     isTurnActive() {
         return this.turnHandle !== null;
     }
-    /** Begin a turn from a spoken utterance. Only one turn runs at a time. */
-    sendUtterance(text, ctx, callbacks) {
+    /** Begin a turn from a spoken utterance, or one `picked` from the last turn's choices. Only one turn runs at a time. */
+    sendUtterance(text, ctx, callbacks, picked = false) {
         if (this.turnHandle) {
             callbacks.onError("The assistant is still working on the previous request");
             return;
@@ -71100,7 +71110,7 @@ class AssistantSession {
         if (this.config.kind === "external") {
             // History and the agent loop live on the agent's machine; the phone just
             // streams this turn. The overlay keeps its own display state.
-            const handle = bridge_client_1.assistantBridge.sendUtterance(text, ctx, wrappedCallbacks);
+            const handle = bridge_client_1.assistantBridge.sendUtterance(text, ctx, wrappedCallbacks, picked);
             if (generation === this.turnGeneration && this.turnHandle)
                 this.turnHandle = handle;
             return;
@@ -71166,6 +71176,11 @@ class AssistantSession {
         }
         this.status = "Cancelled";
         this.changed();
+    }
+    /** The wearer closed the conversation's overlay. */
+    closed() {
+        if (this.config.kind === "external")
+            bridge_client_1.assistantBridge.conversationClosed();
     }
     buildToolDefinitions() {
         this.toolNameMap.clear();
@@ -93864,7 +93879,7 @@ function onActivity(event) {
             return;
         case "done":
             stopThinking();
-            if ((0, voice_moods_1.asksBack)(event.text))
+            if (event.asks || (0, voice_moods_1.asksBack)(event.text))
                 ifWanted("needs-input", signals_1.playSignal);
             else
                 ifWanted("done", say);
@@ -103360,14 +103375,22 @@ const gestures_1 = require("../gestures");
 const companion_1 = require("../companion/companion");
 const voice_moods_1 = require("../voice-moods");
 const input_dialog_1 = require("./input-dialog");
-const FOLLOW_UP_ROW = 1;
-const MENU_ROWS = [
-    { label: "Done", dim: false },
-    { label: "Follow-up", dim: false },
-];
+const DONE_ROW = { label: "Done", dim: false, does: "close" };
+const FOLLOW_UP_ROW = { label: "Follow-up", dim: false, does: "follow-up" };
+/** In a dialogue the wearer is expected to go on, so that comes first. */
+const SPEAK_ROW = { label: "Say something", dim: false, does: "follow-up" };
+/** The answers take no click sooner: one already under way must not send the first. */
+const PICK_ARMED_MS = 700;
+/** What can be done with an answer: Done and Follow-up, or in a dialogue the answers to pick and speaking first. */
+function rowsFor({ choices = [], title = "" }) {
+    if (!choices.length && !title)
+        return [DONE_ROW, FOLLOW_UP_ROW];
+    return [...choices.map((label) => ({ label, dim: false, does: "pick" })), SPEAK_ROW, DONE_ROW];
+}
 /**
  * The assistant overlay: streamed reply text with a status line for tool
- * activity, and a Done / Follow-up menu once the turn ends. Double-click
+ * activity, and a menu once the turn ends: Done / Follow-up, or the answers a
+ * dialogue offers. Double-click
  * cancels an in-flight turn. The shell owns the AssistantSession and drives
  * this layer's state through the on* methods as the turn streams.
  */
@@ -103378,7 +103401,9 @@ class AssistantLayer {
         this.phase = "thinking";
         this.replyText = "";
         this.status = "Thinking...";
-        this.menu = (0, input_dialog_1.createInputDialogMenu)(MENU_ROWS);
+        this.menu = (0, input_dialog_1.createInputDialogMenu)(rowsFor({}));
+        this.title = "";
+        this.armedAt = 0;
         this.companion = new companion_1.Companion(() => this.actions.requestRender());
     }
     /** Shell: a new turn (initial utterance or follow-up) is starting. */
@@ -103405,17 +103430,25 @@ class AssistantLayer {
         }
         this.actions.requestRender();
     }
-    onTurnDone() {
+    /** Whether the wearer is in a dialogue, so the overlay should not close by itself. */
+    get inDialogue() {
+        return this.menu.items.some((row) => row.does === "pick") || this.title !== "";
+    }
+    onTurnDone(result) {
         this.phase = "done";
-        this.status = this.replyText.trim() ? "" : "(no reply)";
-        this.companion.feel((0, voice_moods_1.asksBack)(this.replyText) ? "unsure" : "done");
+        this.title = result.title ?? "";
+        this.status = this.replyText.trim() ? this.title : "(no reply)";
+        this.companion.feel(result.choices?.length || (0, voice_moods_1.asksBack)(this.replyText) ? "unsure" : "done");
+        this.menu.setItems(rowsFor(result));
         this.menu.select(0);
+        this.armedAt = Date.now() + PICK_ARMED_MS;
         this.actions.requestRender();
     }
     onError(message) {
         this.phase = "error";
         this.status = message;
         this.companion.feel("error");
+        this.menu.setItems(rowsFor({ title: this.title }));
         this.menu.select(0);
         this.actions.requestRender();
     }
@@ -103440,26 +103473,29 @@ class AssistantLayer {
                 this.phase = "done";
                 this.status = "Cancelled";
                 this.companion.feel("resting");
+                this.menu.setItems(rowsFor({ title: this.title }));
                 this.menu.select(0);
                 this.actions.requestRender();
             }
             return;
         }
-        // done / error: the Done / Follow-up menu.
+        // done / error: the menu.
         switch (event.type) {
             case "scroll-up":
             case "scroll-down":
                 void this.menu.handleInput(event);
                 this.actions.requestRender();
                 return;
-            case "click":
-                if (this.menu.selectedIndex === FOLLOW_UP_ROW) {
+            case "click": {
+                const row = this.menu.selectedItem;
+                if (row?.does === "follow-up")
                     this.callbacks.onFollowUp();
-                }
-                else {
+                else if (row?.does !== "pick")
                     this.callbacks.onClose();
-                }
+                else if (Date.now() >= this.armedAt)
+                    this.callbacks.onPick(row.label);
                 return;
+            }
             case "double-click":
                 this.callbacks.onClose();
                 return;
@@ -105978,6 +106014,8 @@ const HALO_BAR_WIDTH = 5;
 const HALO_BAR_GAP = 5;
 /** Lines of the message the big type shows at most: what was said last. */
 const HALO_TEXT_LINES = 3;
+/** Rows of the menu in view at once; more scroll, so that the words keep their room. Keep in sync with LINES_WITH_CHOICES in helper/words.mjs of glasses-sessions. */
+const HALO_MENU_ROWS = 5;
 /**
  * The shared look of the shell's text dialogs (voice input, phone keyboard
  * input, and the assistant's reply): a solid box over whatever is on screen with a header
@@ -106033,9 +106071,9 @@ function createInputDialogMenu(items = [], selectedIndex = 0) {
     });
 }
 exports.createInputDialogMenu = createInputDialogMenu;
-function drawMenuRow({ image, item, x, y, selected }) {
+function drawMenuRow({ image, item, x, y, width, selected }) {
     const value = item.dim ? 90 : (0, halo_1.haloStyle)() || selected ? 255 : 200;
-    image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + MENU_LABEL_INSET_X, y + MENU_LABEL_INSET_Y, item.label, value);
+    image.drawText((0, ui_fonts_1.getDefaultSmallFont)(), x + MENU_LABEL_INSET_X, y + MENU_LABEL_INSET_Y, (0, textwrap_1.truncateText)((0, ui_fonts_1.getDefaultSmallFont)(), item.label, width - 2 * MENU_LABEL_INSET_X), value);
 }
 /** Paint the dialog onto `image` (an already-painted canvas of the layers below). */
 function paintInputDialog(image, content) {
@@ -106112,7 +106150,7 @@ function paintHaloInputDialog(image, content) {
     image.drawText(label, left, y, (0, textwrap_1.truncateText)(label, status, width), halo_1.HALO_DIM);
     y += label.lineHeight + HALO_SECTION_GAP;
     const menu = content.menu;
-    const rowCount = menu?.items.length ?? 0;
+    const rowCount = Math.min(menu?.items.length ?? 0, HALO_MENU_ROWS);
     const rowHeight = (0, metrics_1.listRowHeight)((0, ui_fonts_1.getDefaultSmallFont)());
     const companion = content.companion?.shown ? content.companion : null;
     const reserved = rowCount ? rowCount * rowHeight + HALO_SECTION_GAP : (0, halo_1.haloHintHeight)() + (companion ? HALO_COMPANION_SIZE : HALO_BAR_HEIGHTS.reduce((a, b) => Math.max(a, b), 0));
@@ -108275,12 +108313,18 @@ class Shell {
         if (!layer) {
             const created = new assistant_1.AssistantLayer(this.config.actions, {
                 onFollowUp: () => this.startAssistantFollowUp(),
+                onPick: (choice) => {
+                    const current = this.assistantSession;
+                    if (current)
+                        this.runAssistantTurn(current, created, choice, true);
+                },
                 onCancel: () => this.assistantSession?.cancel(),
                 onClose: () => this.closeAssistantLayer(),
                 onRemoved: () => {
                     // Removed by any path (Done, or the screen sleeping mid-conversation):
                     // stop the turn and drop the overlay reference; keep shared history.
                     this.assistantSession?.cancel();
+                    this.assistantSession?.closed();
                     if (this.assistantLayer === created)
                         this.assistantLayer = null;
                     this.emitAssistantActivity({ phase: "closed", text: "" });
@@ -108293,7 +108337,7 @@ class Shell {
         this.runAssistantTurn(session, layer, text);
         this.config.requestShellRender();
     }
-    runAssistantTurn(session, layer, text) {
+    runAssistantTurn(session, layer, text, picked = false) {
         if (session.isTurnActive())
             return;
         layer?.startTurn();
@@ -108309,15 +108353,15 @@ class Shell {
                 layer?.onToolActivity(label);
                 this.emitAssistantActivity({ phase: "working", text: label });
             },
-            onTurnDone: () => {
-                layer?.onTurnDone();
-                this.emitAssistantActivity({ phase: "done", text: replySoFar });
+            onTurnDone: (result) => {
+                layer?.onTurnDone(result);
+                this.emitAssistantActivity({ phase: "done", text: replySoFar, asks: Boolean(result.choices?.length) });
             },
             onError: (message) => {
                 layer?.onError(message);
                 this.emitAssistantActivity({ phase: "error", text: message });
             },
-        });
+        }, picked);
     }
     /**
      * Record another utterance in the current assistant conversation. handsFree

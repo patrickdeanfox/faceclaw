@@ -54,7 +54,7 @@ test('the bridge authenticates on open, and a replaced connection\'s late events
   bridge.configure(options('old-host'));
   const first = sockets[0];
   first.listener.onOpen();
-  assert.deepEqual(plain(first.sent), [{ v: 1, chan: 'ctl', type: 'hello', version: 1, token: 'secret', deviceName: 'faceclaw', capabilities: ['chat', 'mcp'] }]);
+  assert.deepEqual(plain(first.sent), [{ v: 1, chan: 'ctl', type: 'hello', version: 1, token: 'secret', deviceName: 'faceclaw', capabilities: ['chat', 'mcp', 'choices'] }]);
   first.listener.onTextMessage(JSON.stringify({ v: 1, chan: 'ctl', type: 'hello-ack', serverName: 'openclaw' }));
   assert.deepEqual(plain(bridge.state()), { phase: 'connected', status: 'Connected to openclaw' });
 
@@ -83,6 +83,25 @@ test('the bridge authenticates on open, and a replaced connection\'s late events
   sockets[2].listener.onClosed(1000, 'bye');
   assert.equal(bridge.state().phase, 'idle');
   assert.equal(timeouts.size, 0);
+});
+
+test('a turn can end with answers to pick; a pick says that it is one, and closing the conversation is told', () => {
+  const { bridge, sockets, options } = bridgeEnv(), ended = [];
+  const callbacks = { onTextDelta() {}, onToolActivity() {}, onTurnDone: result => ended.push(plain(result)), onError() {} };
+  bridge.configure(options('host'));
+  bridge.conversationClosed();
+  assert.equal(sockets[0].sent.length, 0, 'nobody to tell before it is connected');
+  const hear = message => sockets[0].listener.onTextMessage(JSON.stringify({ v: 1, ...message }));
+  sockets[0].listener.onOpen();
+  hear({ chan: 'ctl', type: 'hello-ack', serverName: 'helper' });
+  bridge.sendUtterance('why', {}, callbacks);
+  hear({ chan: 'chat', turnId: 't1', type: 'turn-done', stopReason: 'end', choices: ['Yes, fix it', 3, ''], title: 'shop' });
+  bridge.sendUtterance('Yes, fix it', {}, callbacks, true);
+  hear({ chan: 'chat', turnId: 't2', type: 'turn-done' });
+  assert.deepEqual(ended, [{ stopReason: 'end', choices: ['Yes, fix it'], title: 'shop' }, { stopReason: null, choices: [], title: '' }]);
+  assert.deepEqual(sockets[0].sent.slice(1).map(one => one.picked), [false, true]);
+  bridge.conversationClosed();
+  assert.deepEqual(plain(sockets[0].sent.at(-1)), { v: 1, chan: 'chat', type: 'closed' });
 });
 
 test('on iOS the bridge pings an open connection, which would otherwise time out idle; Android\'s socket pings by itself', () => {

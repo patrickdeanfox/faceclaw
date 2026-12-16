@@ -63,7 +63,7 @@ function onActivity(event: AssistantActivityEvent): void {
       return;
     case "done":
       stopThinking();
-      if (asksBack(event.text)) ifWanted("needs-input", playSignal);
+      if (event.asks || asksBack(event.text)) ifWanted("needs-input", playSignal);
       else ifWanted("done", say);
       return;
     case "error":

@@ -17,6 +17,8 @@ const HALO_BAR_WIDTH = 5;
 const HALO_BAR_GAP = 5;
 /** Lines of the message the big type shows at most: what was said last. */
 const HALO_TEXT_LINES = 3;
+/** Rows of the menu in view at once; more scroll, so that the words keep their room. Keep in sync with LINES_WITH_CHOICES in helper/words.mjs of glasses-sessions. */
+const HALO_MENU_ROWS = 5;
 
 /**
  * The shared look of the shell's text dialogs (voice input, phone keyboard
@@ -100,9 +102,9 @@ export function createInputDialogMenu<T extends InputDialogRow>(items: readonly 
   });
 }
 
-function drawMenuRow({ image, item, x, y, selected }: MenuDrawArgs<InputDialogRow>): void {
+function drawMenuRow({ image, item, x, y, width, selected }: MenuDrawArgs<InputDialogRow>): void {
   const value = item.dim ? 90 : haloStyle() || selected ? 255 : 200;
-  image.drawText(getDefaultSmallFont(), x + MENU_LABEL_INSET_X, y + MENU_LABEL_INSET_Y, item.label, value);
+  image.drawText(getDefaultSmallFont(), x + MENU_LABEL_INSET_X, y + MENU_LABEL_INSET_Y, truncateText(getDefaultSmallFont(), item.label, width - 2 * MENU_LABEL_INSET_X), value);
 }
 
 /** Paint the dialog onto `image` (an already-painted canvas of the layers below). */
@@ -185,7 +187,7 @@ function paintHaloInputDialog<T extends InputDialogRow>(image: GrayImage, conten
   image.drawText(label, left, y, truncateText(label, status, width), HALO_DIM);
   y += label.lineHeight + HALO_SECTION_GAP;
   const menu = content.menu;
-  const rowCount = menu?.items.length ?? 0;
+  const rowCount = Math.min(menu?.items.length ?? 0, HALO_MENU_ROWS);
   const rowHeight = listRowHeight(getDefaultSmallFont());
   const companion = content.companion?.shown ? content.companion : null;
   const reserved = rowCount ? rowCount * rowHeight + HALO_SECTION_GAP : haloHintHeight() + (companion ? HALO_COMPANION_SIZE : HALO_BAR_HEIGHTS.reduce((a, b) => Math.max(a, b), 0));
