@@ -20,7 +20,7 @@ export function registerHomeTools(registry: ToolRegistry = toolRegistry): void {
     {
       name: "home.command",
       description:
-        "Control or ask about the user's smart home through Home Assistant: lights, switches, fans, blinds, locks and scenes. " +
+        "Control or ask about the user's smart home through Home Assistant: lights, switches, fans, blinds, locks, heating, players, vacuums, scenes and scripts. " +
         "Pass one short plain sentence in the user's words, such as 'turn off the couch lights' or 'is the garage door closed'. " +
         "Returns Home Assistant's own reply. If it did not understand, call home.list to find the exact device names and try again. " +
         "Never unlock a door or open a garage door unless the user clearly asked for exactly that.",
@@ -45,8 +45,9 @@ export function registerHomeTools(registry: ToolRegistry = toolRegistry): void {
     {
       name: "home.list",
       description:
-        "List the user's smart-home devices (lights, switches, fans, covers, locks, scenes) with their room and current state. " +
-        "Use it to answer what is on or open, or to find a device's exact name before home.command.",
+        "List the user's smart-home devices (lights, switches, fans, covers, locks, thermostats, players, vacuums, scenes, scripts) and sensors " +
+        "(temperature, humidity, doors, windows, motion, smoke, leaks) with their room, current state and level. " +
+        "Use it to answer what is on or open or how warm it is, or to find a device's exact name before home.command.",
       inputSchema: {
         type: "object",
         properties: { room: { type: "string", description: "Only this room (optional)." } },

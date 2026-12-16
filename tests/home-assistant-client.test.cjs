@@ -11,6 +11,8 @@ const LAMP = { id: 'light.couch', name: 'Couch lamp', domain: 'light', state: 'o
 
 /** The client and tools over a scripted fetch: each call takes the next reply (a status and body, or an Error). */
 function setup({ url = URL, token = TOKEN, replies = [], legacy = false } = {}) {
+  const sockets = []
+  const timers = []
   const settings = { url, token }
   const store = new Map([['integrations.homeAssistant.url', url], ['integrations.homeAssistant.token', token]])
   const storage = {
@@ -31,7 +33,16 @@ function setup({ url = URL, token = TOKEN, replies = [], legacy = false } = {}) 
     if (reply instanceof Error) throw reply
     return { status: reply.status, text: async () => reply.body }
   }
-  const load = loader({}, {
+  const timer = kind => (fn, ms) => { const one = { kind, fn, ms, on: true }; timers.push(one); return one }
+  const clear = one => { if (one) one.on = false }
+  const load = loader({ setInterval: timer('every'), setTimeout: timer('once'), clearInterval: clear, clearTimeout: clear }, {
+    '../../native/socket': { openSocket: (address, listener) => {
+      const socket = { address, listener, sent: [], closed: false, sendText(text) { this.sent.push(JSON.parse(text)); return true }, close() { this.closed = true } }
+      sockets.push(socket)
+      return socket
+    } },
+    '../../graphics/icons': { renderSvgIcon: () => null },
+    '../../ui/menu-animation-pref': { menuAnimationDurationMs: ms => ms },
     '../../native/settings-store': storage,
     '../../ui/dashboard-settings': { ConfigSettingString: class {
       constructor(options) { Object.assign(this, options) }
@@ -39,7 +50,7 @@ function setup({ url = URL, token = TOKEN, replies = [], legacy = false } = {}) 
     } },
     '../../../graphics/textwrap': { truncateText: (_, text) => text },
     '../../../ui/metrics': { lineStep: () => 16 },
-    '../glance-font': { glanceFont: { small: () => ({}), large: () => ({}) } },
+    '../glance-font': { glanceFont: { small: () => ({ lineHeight: 12 }), large: () => ({}) } },
     '../../util/http': { fetchTextWithUserAgent },
   })
   const { homeAssistant } = load('app/apps/home-assistant/ha-client.ts')
@@ -55,7 +66,7 @@ function setup({ url = URL, token = TOKEN, replies = [], legacy = false } = {}) 
     } } })
     return form
   }
-  return { settings, calls, queue, homeAssistant, registered, edit, load }
+  return { settings, calls, queue, homeAssistant, registered, edit, load, sockets, timers }
 }
 
 const ok = body => ({ status: 200, body })
@@ -126,13 +137,88 @@ test('configKey changes with the URL or the token', () => {
   assert.notEqual(x.homeAssistant.configKey(), before)
 })
 
-test('runService calls the service with the entity id', async () => {
-  const x = setup({ replies: [ok('[]'), { status: 500, body: '' }] })
-  const action = { domain: 'light', service: 'toggle', confirm: false }
-  assert.equal(await x.homeAssistant.runService(action, 'light.couch'), null)
-  assert.equal(x.calls[0].address, 'https://ha.test/api/services/light/toggle')
-  assert.deepEqual(plain(x.calls[0].body), { entity_id: 'light.couch' })
-  assert.equal(await x.homeAssistant.runService(action, 'light.couch'), 'server')
+test('act calls the service for one device or several, with what the action says', async () => {
+  const x = setup({ replies: [ok('[]'), snapshot([LAMP]), { status: 500, body: '' }] })
+  const action = { domain: 'light', service: 'turn_on', confirm: false, data: { brightness_pct: 40 } }
+  assert.equal(await x.homeAssistant.act(action, ['light.couch']), null)
+  assert.equal(x.calls[0].address, 'https://ha.test/api/services/light/turn_on')
+  assert.deepEqual(plain(x.calls[0].body), { entity_id: 'light.couch', brightness_pct: 40 })
+  assert.equal(await x.homeAssistant.act({ domain: 'light', service: 'turn_off', confirm: false }, ['light.a', 'light.b']), 'server')
+  assert.deepEqual(plain(x.calls[2].body), { entity_id: ['light.a', 'light.b'] })
+})
+
+test('a switched device shows at once as it will be, and as it was when that failed', async () => {
+  const x = setup({ replies: [snapshot([LAMP]), new Error('offline')] })
+  await x.homeAssistant.refresh()
+  const state = () => x.homeAssistant.snapshot().devices[0].state
+  const done = x.homeAssistant.act({ domain: 'light', service: 'toggle', confirm: false }, ['light.couch'])
+  assert.equal(state(), 'off')
+  assert.equal(await done, 'unreachable')
+  assert.equal(state(), 'on')
+})
+
+/** Watched, loaded and signed in, with the subscription open. */
+async function live(x) {
+  const stop = x.homeAssistant.watch()
+  await x.homeAssistant.refresh()
+  const socket = x.sockets.at(-1)
+  const hear = message => socket.listener.onTextMessage(JSON.stringify(message))
+  hear({ type: 'auth_required' })
+  hear({ type: 'auth_ok' })
+  const { id } = socket.sent.at(-1)
+  hear({ id, type: 'result', success: true, result: null })
+  return { stop, socket, event: event => hear({ id, type: 'event', event }) }
+}
+
+test('while something watches, changes come over the websocket and end what was only expected', async () => {
+  const x = setup({ replies: [snapshot([LAMP]), snapshot([LAMP]), ok('[]')] })
+  const { stop, socket, event } = await live(x)
+  assert.equal(socket.address, 'wss://ha.test/api/websocket')
+  assert.deepEqual(plain(socket.sent[0]), { type: 'auth', access_token: TOKEN })
+  assert.deepEqual(plain(socket.sent[1].entity_ids), ['light.couch'])
+  let heard = 0
+  x.homeAssistant.onChange(() => heard++)
+  event({ c: { 'light.couch': { '+': { s: 'off', a: { brightness: null, icon: 'mdi:x' } } }, 'light.other': { '+': { s: 'on' } } } })
+  assert.equal(heard, 1)
+  assert.deepEqual(plain(x.homeAssistant.snapshot().devices), [{ ...LAMP, state: 'off', attributes: { brightness: null } }])
+
+  const calls = x.calls.length
+  await x.homeAssistant.act({ domain: 'light', service: 'toggle', confirm: false }, ['light.couch'])
+  assert.equal(x.calls.length, calls + 1) // No list is fetched: the change comes by itself.
+  assert.equal(x.homeAssistant.snapshot().devices[0].state, 'on')
+  event({ c: { 'light.couch': { '+': { s: 'unavailable' } } } })
+  assert.equal(x.homeAssistant.snapshot().devices[0].state, 'unavailable')
+  event({ r: ['light.couch'] })
+  assert.deepEqual(plain(x.homeAssistant.snapshot().devices), [])
+  stop()
+  stop()
+  assert.equal(socket.closed, true)
+  assert.ok(x.timers.filter(timer => timer.kind === 'every').every(timer => !timer.on))
+})
+
+test('two watchers share one connection, which ends with the last', async () => {
+  const x = setup({ replies: [snapshot([LAMP]), snapshot([LAMP])] })
+  const { stop, socket } = await live(x)
+  const other = x.homeAssistant.watch()
+  stop()
+  assert.equal(socket.closed, false)
+  other()
+  assert.equal(socket.closed, true)
+  assert.equal(x.sockets.length, 1)
+})
+
+test('a lost connection is opened again after a pause; a refused token is not tried again', async () => {
+  const x = setup({ replies: [snapshot([LAMP]), snapshot([LAMP])] })
+  const { socket } = await live(x)
+  socket.listener.onClosed(1006, '')
+  socket.listener.onFailure('late')
+  const retries = () => x.timers.filter(timer => timer.kind === 'once' && timer.on)
+  assert.equal(retries().length, 1)
+  retries()[0].fn()
+  assert.equal(x.sockets.length, 2)
+  x.sockets[1].listener.onTextMessage(JSON.stringify({ type: 'auth_invalid' }))
+  assert.equal(x.sockets[1].closed, true)
+  assert.equal(x.sockets.length, 2)
 })
 
 test('home.command returns the spoken reply and reports failures as errors', async () => {
@@ -222,7 +308,7 @@ test('a failed refresh reports an error in both home.list and the card despite c
   assert.deepEqual(plain(await list({})), { ok: false, error: 'Cannot reach Home Assistant' })
   const { HomeAssistantWidget } = x.load('app/apps/glanceboard/widgets/home-assistant-widget.ts')
   const drawn = []
-  new HomeAssistantWidget().paint({ width: 300, drawText: (_font, _x, _y, text) => drawn.push(text) }, { padding: 4 })
+  new HomeAssistantWidget().paint({ width: 300, height: 144, drawImage() {}, drawText: (_font, _x, _y, text) => drawn.push(text) }, { padding: 4 })
   assert.deepEqual(drawn, ['Home', 'Cannot reach Home Assistant'])
 })
 

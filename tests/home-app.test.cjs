@@ -28,11 +28,13 @@ class FakeMenuLayer {
 function fakeHomeAssistant() {
   const state = { devices: [], error: null, loaded: true, version: 1 }
   const ha = {
-    refreshes: 0, services: [], serviceError: null, key: 'one', listeners: new Set(),
+    refreshes: 0, watching: 0, services: [], serviceError: null, key: 'one', listeners: new Set(), said: [],
     snapshot: () => ({ ...state }),
     set(devices, error = null, loaded = true) { Object.assign(state, { devices, error, loaded, version: state.version + 1 }) },
     refresh: async () => { ha.refreshes++ },
-    runService: async (action, id) => { ha.services.push({ action: plain(action), id }); return ha.serviceError },
+    act: async (action, ids) => { ha.services.push({ action: plain(action), ids: plain(ids) }); return ha.serviceError },
+    watch: () => { ha.watching++; return () => ha.watching-- },
+    converse: async text => { ha.said.push(text); return { value: { text: 'Done that', failed: false }, error: null } },
     onChange(listener) { ha.listeners.add(listener); return () => ha.listeners.delete(listener) },
     configKey: () => ha.key,
   }
@@ -50,11 +52,19 @@ function setup() {
   const delayed = []
   const settingListeners = new Set()
   const windows = []
+  const signals = []
+  let voice = 0
+  const stack = {
+    pushed: [], popped: 0, push(layer) { this.pushed.push(layer) }, pop() { this.popped++ },
+    isAtBase() { return this.pushed.length === 0 }, topMatches(test) { return test(this.pushed.at(-1)) }, popIfTop() { return false },
+    getBaseSize: () => ({ width: 560, height: 260, padding: { left: 8, right: 8, top: 8, bottom: 8 } }),
+  }
   const font = { measureText: text => text.length * 6, lineHeight: 12 }
   const load = loader({
     setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length },
     clearInterval: id => cleared.push(id),
     setTimeout: (fn, ms) => delayed.push({ fn, ms }),
+    clearTimeout() {},
   }, {
     '../../graphics/ui-fonts': { getDefaultSmallFont: () => font },
     '../../graphics/textwrap': { truncateText: (_font, text, maxWidth) => text.slice(0, Math.max(0, Math.floor(maxWidth / 6))) },
@@ -62,10 +72,14 @@ function setup() {
       MenuLayer: FakeMenuLayer,
       drawToggleMenuItem: (_i, _f, _x, _y, _w, label, on, selected, key) => drawn.push({ kind: 'toggle', label, on, selected, key }),
       drawRightValueMenuItem: (_i, _f, _x, _y, _w, label, value) => drawn.push({ kind: 'value', label, value }),
+      menuRowTextValue: () => 200,
       drawSubmenuIndicator: () => drawn.push({ kind: 'arrow' }),
       openModalMenu: (ctx, title, items, index) => modals.push({ ctx, title, items, index }),
     },
     '../../ui/metrics': { LIST_ROW_TEXT_INSET: 4 },
+    '../../graphics/icons': { renderSvgIcon: () => null },
+    '../../ui/signals': { playSignal: signal => signals.push(signal) },
+    '../../ui/companion/companion': { Companion: class { feel() {} stop() {} paint() {} }, companionKept: () => false },
     './ha-settings': { openHomeSettings: ctx => settingsOpened.push(ctx) },
     '../../ui/dashboard-settings': {
       onAnySettingChanged: listener => { settingListeners.add(listener); return () => settingListeners.delete(listener) },
@@ -73,16 +87,15 @@ function setup() {
     '../../ui/shell/in-process-window': {
       YieldAtRootLayer: class { constructor(layer) { this.layer = layer } },
       createInProcessWindow: options => {
-        const created = { options, renders: 0, requestRender() { this.renders++ } }
+        const created = { options, stack, renders: 0, requestRender() { created.renders++ } }
         windows.push(created)
         return created
       },
     },
-    '../../ui/shell/shell': { shell: { showAlert: text => alerts.push(text) } },
+    '../../ui/shell/shell': { shell: { showAlert: text => alerts.push(text), startVoiceInput: () => voice++ } },
     './ha-client': { homeAssistant: ha },
   })
   const api = load('app/apps/home-assistant/home-app.ts')
-  const stack = { pushed: [], popped: 0, push(layer) { this.pushed.push(layer) }, pop() { this.popped++ } }
   const ctx = { stack, actions: {} }
   const options = {
     actions: {}, submitFrame() {}, setSurfaceVisible() {}, removeSurface() {}, reconfigureSurface() {},
@@ -101,7 +114,7 @@ function setup() {
     return plain(drawn)
   }
   const labels = layer => layer.menu.items.map(item => item.label)
-  return { ha, api, ctx, stack, options, root, render, labels, drawn, settingsOpened, modals, alerts, timers, cleared, delayed, settingListeners, windows }
+  return { ha, api, ctx, stack, options, root, render, labels, drawn, settingsOpened, modals, alerts, timers, cleared, delayed, settingListeners, windows, signals, voice: () => voice }
 }
 
 const HOME = [
@@ -118,7 +131,7 @@ test('the root page lists rooms, scenes and room-less devices', () => {
   const layer = x.root()
   assert.deepEqual(plain(x.labels(layer)), ['Bedroom', 'Living room', 'Scenes', 'Other'])
   assert.equal(layer.menu.title, 'Home')
-  assert.deepEqual(plain(layer.menu.layout), { page: true })
+  assert.equal(layer.menu.layout.page, true)
 })
 
 test('a room row shows how many devices are on, and a submenu triangle', () => {
@@ -185,30 +198,25 @@ test('a room opens a page of its devices, drawn by kind', () => {
   page.paint(x.ctx, () => null)
   assert.equal(page.menu.title, 'Living room')
   assert.deepEqual(plain(x.labels(page)), ['Blind', 'Couch', 'Door', 'Lamp'])
-  assert.deepEqual(plain(x.render(page.menu.items[1], true)), [{ kind: 'toggle', label: 'Couch', on: true, selected: true, key: 'home:light.couch' }])
+  assert.deepEqual(plain(x.render(page.menu.items[1], true)), [{ kind: 'toggle', label: 'Couch', on: true, selected: true }])
   assert.deepEqual(plain(x.render(page.menu.items[0])), [{ kind: 'value', label: 'Blind', value: 'Opening' }])
   assert.deepEqual(plain(x.render(page.menu.items[2])), [{ kind: 'value', label: 'Door', value: 'Locked' }])
 })
 
-test('a tap switches the device, then refreshes now and again shortly after', async () => {
+test('a tap switches the device', async () => {
   const x = setup()
   x.ha.set(HOME)
   x.root().menu.items[1].onSelect(x.ctx)
   const page = x.stack.pushed[0]
   page.paint(x.ctx, () => null)
-  const before = x.ha.refreshes
   page.menu.items[0].onSelect(x.ctx)
   await flush()
-  assert.deepEqual(x.ha.services, [{ action: { domain: 'light', service: 'toggle', confirm: false }, id: 'light.couch' }])
-  assert.equal(x.ha.refreshes, before + 1)
-  assert.equal(x.delayed.length, 1)
-  assert.equal(x.delayed[0].ms, 1500)
-  x.delayed[0].fn()
-  assert.equal(x.ha.refreshes, before + 2)
+  assert.deepEqual(x.ha.services, [{ action: { domain: 'light', service: 'toggle', confirm: false }, ids: ['light.couch'] }])
   assert.deepEqual(x.alerts, [])
+  assert.deepEqual(x.signals, [])
 })
 
-test('a failed action shows a short alert', async () => {
+test('a failed action shows a short alert and sounds like no', async () => {
   const x = setup()
   x.ha.set(HOME)
   x.ha.serviceError = 'unreachable'
@@ -218,6 +226,7 @@ test('a failed action shows a short alert', async () => {
   page.menu.items[0].onSelect(x.ctx)
   await flush()
   assert.deepEqual(x.alerts, ['Cannot reach Home Assistant'])
+  assert.deepEqual(x.signals, ['no'])
 })
 
 test('a scene runs, and a device that is unavailable does nothing', async () => {
@@ -239,20 +248,23 @@ test('a scene runs, and a device that is unavailable does nothing', async () => 
   assert.deepEqual(plain(x.labels(scenes)), ['Movie'])
   scenes.menu.items[0].onSelect(x.ctx)
   await flush()
-  assert.deepEqual(x.ha.services, [{ action: { domain: 'scene', service: 'turn_on', confirm: false }, id: 'scene.movie' }])
+  assert.deepEqual(x.ha.services, [{ action: { domain: 'scene', service: 'turn_on', confirm: false }, ids: ['scene.movie'] }])
+  assert.deepEqual(x.signals, ['yes'])
+  assert.equal(x.render(scenes.menu.items[0]).at(-1).value, 'Done')
 })
 
 test('unlocking asks first and starts on Cancel; locking does not ask', async () => {
   const x = setup()
   x.ha.set([dev('lock.front', 'Front door', 'locked', 'Hall'), dev('lock.back', 'Back door', 'unlocked', 'Hall')])
-  x.root().menu.items[0].onSelect(x.ctx)
+  // The first row is what stands open.
+  x.root().menu.items[1].onSelect(x.ctx)
   const page = x.stack.pushed[0]
   page.paint(x.ctx, () => null)
   assert.deepEqual(plain(x.labels(page)), ['Back door', 'Front door'])
 
   page.menu.items[0].onSelect(x.ctx)
   await flush()
-  assert.deepEqual(x.ha.services, [{ action: { domain: 'lock', service: 'lock', confirm: false }, id: 'lock.back' }])
+  assert.deepEqual(x.ha.services, [{ action: { domain: 'lock', service: 'lock', confirm: false }, ids: ['lock.back'] }])
   assert.equal(x.modals.length, 0)
 
   page.menu.items[1].onSelect(x.ctx)
@@ -270,33 +282,25 @@ test('unlocking asks first and starts on Cancel; locking does not ask', async ()
   x.modals[0].items[0].onSelect(x.ctx)
   await flush()
   assert.equal(x.stack.popped, 2)
-  assert.deepEqual(x.ha.services.at(-1), { action: { domain: 'lock', service: 'unlock', confirm: true }, id: 'lock.front' })
+  assert.deepEqual(x.ha.services.at(-1), { action: { domain: 'lock', service: 'unlock', confirm: true }, ids: ['lock.front'] })
 })
 
-test('the window refreshes while in front with the display on, and not otherwise', () => {
+test('the window keeps the list up to date while in front with the display on, and not otherwise', () => {
   const x = setup()
-  const { options } = x.windows[0] ?? (x.api.createHomeAppWindow(x.options), x.windows[0])
-  assert.equal(x.ha.refreshes, 1)
-  assert.equal(x.timers.length, 1)
-  assert.equal(x.timers[0].ms, 10000)
-
+  x.api.createHomeAppWindow(x.options)
+  const { options } = x.windows[0]
+  assert.equal(x.ha.watching, 1)
   options.onForegroundChanged(false)
-  assert.equal(x.cleared.length, 1)
+  assert.equal(x.ha.watching, 0)
   options.onForegroundChanged(false)
-  assert.equal(x.cleared.length, 1)
+  assert.equal(x.ha.watching, 0)
   options.onForegroundChanged(true)
-  assert.equal(x.ha.refreshes, 2)
-  assert.equal(x.timers.length, 2)
-
+  assert.equal(x.ha.watching, 1)
   options.setScreenOn(false)
-  assert.equal(x.cleared.length, 2)
   options.onForegroundChanged(true)
-  assert.equal(x.timers.length, 2)
+  assert.equal(x.ha.watching, 0)
   options.setScreenOn(true)
-  assert.equal(x.timers.length, 3)
-
-  x.timers[2].fn()
-  assert.equal(x.ha.refreshes, 4)
+  assert.equal(x.ha.watching, 1)
 })
 
 test('the window repaints on new data and refreshes only when the URL or token changed', () => {
@@ -315,28 +319,101 @@ test('the window repaints on new data and refreshes only when the URL or token c
   assert.equal(x.ha.refreshes, refreshes + 1)
 })
 
-test('closing the window stops polling and listening', () => {
+test('closing the window stops watching and listening', () => {
   const x = setup()
   x.api.createHomeAppWindow(x.options)
   x.windows[0].options.onClosed()
-  assert.equal(x.cleared.length, 1)
+  assert.equal(x.ha.watching, 0)
   assert.equal(x.ha.listeners.size, 0)
   assert.equal(x.settingListeners.size, 0)
   assert.equal(x.options.closed, 1)
 })
 
-test('the context menu has Refresh and Settings', async () => {
+test('the context menu speaks to the house, refreshes and opens the settings', async () => {
   const x = setup()
   x.api.createHomeAppWindow(x.options)
   const items = x.windows[0].options.menuItems()
-  assert.deepEqual(plain(items.map(item => item.label)), ['Refresh', 'Settings'])
+  assert.deepEqual(plain(items.map(item => item.label)), ['Say a command', 'Refresh', 'Settings'])
+  items[0].onSelect(x.ctx)
+  assert.equal(x.voice(), 1)
   const before = x.ha.refreshes
-  await items[0].onSelect(x.ctx)
-  assert.equal(x.stack.popped, 1)
-  assert.equal(x.ha.refreshes, before + 1)
-  items[1].onSelect(x.ctx)
+  await items[1].onSelect(x.ctx)
   assert.equal(x.stack.popped, 2)
+  assert.equal(x.ha.refreshes, before + 1)
+  items[2].onSelect(x.ctx)
+  assert.equal(x.stack.popped, 3)
   assert.deepEqual(x.settingsOpened, [x.ctx])
+})
+
+const DIMMER = { ...dev('light.dim', 'Dimmer', 'on', 'Den'), attributes: { supported_color_modes: ['brightness'], brightness: 128 } }
+
+test('in a room the context menu has the dial of the device under the highlight, and the lights of that room', async () => {
+  const x = setup()
+  x.ha.set([DIMMER, dev('light.plain', 'Plain', 'on', 'Den'), dev('light.far', 'Far', 'on', 'Attic')])
+  x.api.createHomeAppWindow(x.options)
+  const { baseLayer, menuItems } = x.windows[0].options
+  baseLayer.layer.paint(x.ctx, () => null)
+  baseLayer.layer.menu.items[1].onSelect(x.ctx)
+  x.stack.pushed[0].paint(x.ctx, () => null)
+  const items = menuItems()
+  assert.deepEqual(plain(items.map(item => item.label)), ['Adjust', 'Lights off (2)', 'Say a command', 'Refresh', 'Settings'])
+  await items[1].onSelect(x.ctx)
+  assert.deepEqual(x.ha.services, [{ action: { domain: 'light', service: 'turn_off', confirm: false }, ids: ['light.dim', 'light.plain'] }])
+  items[0].onSelect(x.ctx)
+  assert.equal(x.stack.pushed.at(-1).heading, 'Dimmer')
+})
+
+test('the dial sends one command for several turns, and what is left of them when it closes', async () => {
+  const x = setup()
+  x.ha.set([DIMMER])
+  x.root().menu.items[0].onSelect(x.ctx)
+  x.stack.pushed[0].paint(x.ctx, () => null)
+  x.stack.pushed[0].openDial(x.ctx, DIMMER, 'one')
+  const dial = x.stack.pushed.at(-1)
+  dial.handleInput({ type: 'scroll-up' }, x.ctx)
+  dial.handleInput({ type: 'scroll-up' }, x.ctx)
+  dial.handleInput({ type: 'scroll-down' }, x.ctx)
+  assert.equal(x.ha.services.length, 0)
+  x.delayed.at(-1).fn()
+  await flush()
+  assert.deepEqual(x.ha.services, [{ action: { domain: 'light', service: 'turn_on', confirm: false, data: { brightness_pct: 60 } }, ids: ['light.dim'] }])
+  dial.handleInput({ type: 'scroll-up' }, x.ctx)
+  dial.onRemoved()
+  await flush()
+  assert.deepEqual(x.ha.services[1].action.data, { brightness_pct: 70 })
+  dial.onRemoved()
+  assert.equal(x.ha.services.length, 2)
+})
+
+test('a thermostat opens its dial, and what is open is listed first', () => {
+  const x = setup()
+  const heating = { ...dev('climate.den', 'Heating', 'heat', 'Den'), attributes: { temperature: 21, current_temperature: 19.5, hvac_modes: ['off', 'heat'] } }
+  const window = { ...dev('binary_sensor.w', 'Den window', 'on', 'Den'), attributes: { device_class: 'window' } }
+  x.ha.set([heating, window])
+  const root = x.root()
+  assert.deepEqual(plain(x.labels(root)), ['Needs a look', 'Den'])
+  root.menu.items[1].onSelect(x.ctx)
+  const page = x.stack.pushed[0]
+  page.paint(x.ctx, () => null)
+  assert.deepEqual(plain(x.labels(page)), ['Heating', 'Den window'])
+  assert.equal(page.menu.items[1].disabled, true)
+  page.menu.items[0].onSelect(x.ctx)
+  const dial = x.stack.pushed.at(-1)
+  assert.equal(dial.heading, 'Heating')
+  dial.handleInput({ type: 'click' }, x.ctx)
+  assert.deepEqual(plain(x.modals[0].items.map(item => item.label)), ['Off', 'Heat'])
+  assert.equal(x.modals[0].index, 1)
+})
+
+test('words typed or said into the app go to the house', async () => {
+  const x = setup()
+  x.api.createHomeAppWindow(x.options)
+  x.windows[0].options.receiveTextInput(' turn off the lamp ')
+  x.windows[0].options.receiveTextInput('  ')
+  await flush()
+  assert.deepEqual(x.ha.said, ['turn off the lamp'])
+  assert.equal(x.stack.pushed.length, 1)
+  assert.deepEqual(x.signals, ['yes'])
 })
 
 test('the window is named and iconed like the app', () => {
