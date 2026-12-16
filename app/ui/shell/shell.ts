@@ -363,12 +363,13 @@ export type ShellInputOutcome = { shell: boolean; window: boolean };
  * robot voice (ui/assistant-voice.ts). "listening" comes just before the
  * microphone opens for a request; "working" names the tool that started;
  * "streaming" carries the reply so far (replace semantics); "done" the final
- * reply; "error" the message; "closed" fires when the overlay leaves the
- * stack by any path.
+ * reply, and whether it came with answers to pick; "error" the message; "closed"
+ * fires when the overlay leaves the stack by any path.
  */
 export type AssistantActivityEvent = {
   phase: "listening" | "thinking" | "working" | "streaming" | "done" | "error" | "closed";
   text: string;
+  asks?: boolean;
 };
 
 export type FocusKind = "sidebar" | "window";
@@ -2045,12 +2046,17 @@ class Shell {
     if (!layer) {
       const created = new AssistantLayer(this.config.actions, {
         onFollowUp: () => this.startAssistantFollowUp(),
+        onPick: (choice) => {
+          const current = this.assistantSession;
+          if (current) this.runAssistantTurn(current, created, choice, true);
+        },
         onCancel: () => this.assistantSession?.cancel(),
         onClose: () => this.closeAssistantLayer(),
         onRemoved: () => {
           // Removed by any path (Done, or the screen sleeping mid-conversation):
           // stop the turn and drop the overlay reference; keep shared history.
           this.assistantSession?.cancel();
+          this.assistantSession?.closed();
           if (this.assistantLayer === created) this.assistantLayer = null;
           this.emitAssistantActivity({ phase: "closed", text: "" });
         },
@@ -2063,7 +2069,7 @@ class Shell {
     this.config.requestShellRender();
   }
 
-  private runAssistantTurn(session: AssistantSession, layer: AssistantLayer | null, text: string): void {
+  private runAssistantTurn(session: AssistantSession, layer: AssistantLayer | null, text: string, picked = false): void {
     if (session.isTurnActive()) return;
     layer?.startTurn();
     let replySoFar = "";
@@ -2078,15 +2084,15 @@ class Shell {
         layer?.onToolActivity(label);
         this.emitAssistantActivity({ phase: "working", text: label });
       },
-      onTurnDone: () => {
-        layer?.onTurnDone();
-        this.emitAssistantActivity({ phase: "done", text: replySoFar });
+      onTurnDone: (result) => {
+        layer?.onTurnDone(result);
+        this.emitAssistantActivity({ phase: "done", text: replySoFar, asks: Boolean(result.choices?.length) });
       },
       onError: (message) => {
         layer?.onError(message);
         this.emitAssistantActivity({ phase: "error", text: message });
       },
-    });
+    }, picked);
   }
 
   /**

@@ -3,20 +3,31 @@ import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../gestures
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { Companion } from "../companion/companion";
 import { asksBack } from "../voice-moods";
+import type { AssistantTurnResult } from "../../assistant/types";
 import { createInputDialogMenu, paintInputDialog, type InputDialogRow } from "./input-dialog";
 
-const FOLLOW_UP_ROW = 1;
-const MENU_ROWS: readonly InputDialogRow[] = [
-  { label: "Done", dim: false },
-  { label: "Follow-up", dim: false },
-];
+type AssistantRow = InputDialogRow & { does: "close" | "follow-up" | "pick" };
+const DONE_ROW: AssistantRow = { label: "Done", dim: false, does: "close" };
+const FOLLOW_UP_ROW: AssistantRow = { label: "Follow-up", dim: false, does: "follow-up" };
+/** In a dialogue the wearer is expected to go on, so that comes first. */
+const SPEAK_ROW: AssistantRow = { label: "Say something", dim: false, does: "follow-up" };
+/** The answers take no click sooner: one already under way must not send the first. */
+const PICK_ARMED_MS = 700;
 
-/** thinking: turn running; done/error: finished, showing the Done/Follow-up menu. */
+/** What can be done with an answer: Done and Follow-up, or in a dialogue the answers to pick and speaking first. */
+function rowsFor({ choices = [], title = "" }: Partial<AssistantTurnResult>): AssistantRow[] {
+  if (!choices.length && !title) return [DONE_ROW, FOLLOW_UP_ROW];
+  return [...choices.map((label): AssistantRow => ({ label, dim: false, does: "pick" })), SPEAK_ROW, DONE_ROW];
+}
+
+/** thinking: turn running; done/error: finished, showing the menu. */
 type AssistantPhase = "thinking" | "done" | "error";
 
 export type AssistantLayerCallbacks = {
   /** Record another utterance and continue this conversation. */
   onFollowUp: () => void;
+  /** Answer with one of the choices the turn ended with. */
+  onPick: (choice: string) => void;
   /** Abort the in-flight turn (double-click while thinking). */
   onCancel: () => void;
   /** The user closed the overlay (Done). */
@@ -27,7 +38,8 @@ export type AssistantLayerCallbacks = {
 
 /**
  * The assistant overlay: streamed reply text with a status line for tool
- * activity, and a Done / Follow-up menu once the turn ends. Double-click
+ * activity, and a menu once the turn ends: Done / Follow-up, or the answers a
+ * dialogue offers. Double-click
  * cancels an in-flight turn. The shell owns the AssistantSession and drives
  * this layer's state through the on* methods as the turn streams.
  */
@@ -36,7 +48,9 @@ export class AssistantLayer implements Layer {
   private replyText = "";
   private status = "Thinking...";
   private readonly companion: Companion;
-  private readonly menu = createInputDialogMenu(MENU_ROWS);
+  private readonly menu = createInputDialogMenu(rowsFor({}));
+  private title = "";
+  private armedAt = 0;
 
   constructor(
     private readonly actions: LayerActions,
@@ -72,11 +86,19 @@ export class AssistantLayer implements Layer {
     this.actions.requestRender();
   }
 
-  onTurnDone(): void {
+  /** Whether the wearer is in a dialogue, so the overlay should not close by itself. */
+  get inDialogue(): boolean {
+    return this.menu.items.some((row) => row.does === "pick") || this.title !== "";
+  }
+
+  onTurnDone(result: AssistantTurnResult): void {
     this.phase = "done";
-    this.status = this.replyText.trim() ? "" : "(no reply)";
-    this.companion.feel(asksBack(this.replyText) ? "unsure" : "done");
+    this.title = result.title ?? "";
+    this.status = this.replyText.trim() ? this.title : "(no reply)";
+    this.companion.feel(result.choices?.length || asksBack(this.replyText) ? "unsure" : "done");
+    this.menu.setItems(rowsFor(result));
     this.menu.select(0);
+    this.armedAt = Date.now() + PICK_ARMED_MS;
     this.actions.requestRender();
   }
 
@@ -84,6 +106,7 @@ export class AssistantLayer implements Layer {
     this.phase = "error";
     this.status = message;
     this.companion.feel("error");
+    this.menu.setItems(rowsFor({ title: this.title }));
     this.menu.select(0);
     this.actions.requestRender();
   }
@@ -110,25 +133,26 @@ export class AssistantLayer implements Layer {
         this.phase = "done";
         this.status = "Cancelled";
         this.companion.feel("resting");
+        this.menu.setItems(rowsFor({ title: this.title }));
         this.menu.select(0);
         this.actions.requestRender();
       }
       return;
     }
-    // done / error: the Done / Follow-up menu.
+    // done / error: the menu.
     switch (event.type) {
       case "scroll-up":
       case "scroll-down":
         void this.menu.handleInput(event);
         this.actions.requestRender();
         return;
-      case "click":
-        if (this.menu.selectedIndex === FOLLOW_UP_ROW) {
-          this.callbacks.onFollowUp();
-        } else {
-          this.callbacks.onClose();
-        }
+      case "click": {
+        const row = this.menu.selectedItem;
+        if (row?.does === "follow-up") this.callbacks.onFollowUp();
+        else if (row?.does !== "pick") this.callbacks.onClose();
+        else if (Date.now() >= this.armedAt) this.callbacks.onPick(row.label);
         return;
+      }
       case "double-click":
         this.callbacks.onClose();
         return;
