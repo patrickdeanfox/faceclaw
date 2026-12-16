@@ -1140,6 +1140,14 @@ export const assistantSkipConfirmationSetting = new ConfigSettingBoolean({
   description: "After a wakeword utterance, send the transcript straight to the assistant instead of stopping at the Send/Type confirmation menu.",
 });
 
+export const assistantListenForAnswersSetting = new ConfigSettingBoolean({
+  id: "assistant-listen-for-answers",
+  label: "Listen after a question",
+  storageKey: "assistant.listenForAnswers",
+  defaultValue: true,
+  description: "When the assistant asks something, listen for the answer without a tap, for up to half a minute. Needs Send to assistant without confirming.",
+});
+
 /** How much of the assistant's robot voice to play (ui/assistant-voice.ts). */
 export type AssistantSounds = "off" | "few" | "all";
 
