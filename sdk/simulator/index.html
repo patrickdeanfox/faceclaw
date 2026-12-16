@@ -36933,7 +36933,7 @@ class HealthWidget {
 exports.HealthWidget = HealthWidget;
 
 } },
-"app/apps/glanceboard/widgets/home-assistant-widget.ts": { imports: {"../../../graphics/textwrap":"app/graphics/textwrap.ts","../../../ui/metrics":"app/ui/metrics.ts","../../home-assistant/ha-model":"app/apps/home-assistant/ha-model.ts","../../home-assistant/ha-client":"app/apps/home-assistant/ha-client.ts","../glance-font":"app/apps/glanceboard/glance-font.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/glanceboard/widgets/home-assistant-widget.ts": { imports: {"../../../graphics/textwrap":"app/graphics/textwrap.ts","../../../ui/metrics":"app/ui/metrics.ts","../../home-assistant/ha-model":"app/apps/home-assistant/ha-model.ts","../../home-assistant/ha-client":"app/apps/home-assistant/ha-client.ts","../../home-assistant/ha-icons":"app/apps/home-assistant/ha-icons.ts","../../home-assistant/ha-look":"app/apps/home-assistant/ha-look.ts","../glance-font":"app/apps/glanceboard/glance-font.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.HomeAssistantWidget = void 0;
@@ -36941,36 +36941,35 @@ const textwrap_1 = require("../../../graphics/textwrap");
 const metrics_1 = require("../../../ui/metrics");
 const ha_model_1 = require("../../home-assistant/ha-model");
 const ha_client_1 = require("../../home-assistant/ha-client");
+const ha_icons_1 = require("../../home-assistant/ha-icons");
+const ha_look_1 = require("../../home-assistant/ha-look");
 const glance_font_1 = require("../glance-font");
 const TITLE = "Home";
-const REFRESH_INTERVAL_MS = 30000;
-/** Rows between the big count and the room list. */
+/** Rows between the big count and the list under it. */
 const COUNT_GAP = 2;
 /** A row fits while its glyph line clears this margin above the bottom edge. */
 const BOTTOM_MARGIN = 2;
+const ICON_GAP = 6;
+/** Of what stands open, so that the rooms keep a place. */
+const MAX_CONCERNS = 2;
 /**
- * How many lights, switches and fans are on in Home Assistant, with the
- * rooms that have something on under it. Fetches the device list itself,
- * and only while the board is showing. Its URL and token are the Home app's.
+ * The home at a glance: how many lights, switches and fans are on in Home
+ * Assistant and how warm it is, then what stands open, then the rooms with
+ * something on. Keeps the device list up to date itself, and only while the
+ * board is showing. Its URL and token are the Home app's.
  */
 class HomeAssistantWidget {
     constructor() {
-        this.unsubscribe = null;
-        this.timer = null;
+        this.unsubscribe = [];
     }
     start(requestRender) {
         this.stop();
-        this.unsubscribe = ha_client_1.homeAssistant.onChange(requestRender);
-        const refresh = () => void ha_client_1.homeAssistant.refresh();
-        refresh();
-        this.timer = setInterval(refresh, REFRESH_INTERVAL_MS);
+        this.unsubscribe = [ha_client_1.homeAssistant.onChange(requestRender), ha_client_1.homeAssistant.watch()];
     }
     stop() {
-        this.unsubscribe?.();
-        this.unsubscribe = null;
-        if (this.timer !== null)
-            clearInterval(this.timer);
-        this.timer = null;
+        for (const unsubscribe of this.unsubscribe)
+            unsubscribe();
+        this.unsubscribe = [];
     }
     paint(image, card) {
         const pad = card.padding;
@@ -36978,7 +36977,13 @@ class HomeAssistantWidget {
         const large = glance_font_1.glanceFont.large();
         const step = (0, metrics_1.lineStep)(small);
         const width = image.width - 2 * pad;
-        image.drawText(small, pad, pad, TITLE, 150);
+        const iconSize = small.lineHeight;
+        const textX = pad + iconSize + ICON_GAP;
+        const line = (look, text, y, value) => {
+            (0, ha_look_1.drawIcon)(image, look, pad, y, iconSize);
+            image.drawText(small, textX, y, (0, textwrap_1.truncateText)(small, text, pad + width - textX), value);
+        };
+        line((0, ha_icons_1.plainLook)("house", false), TITLE, pad, 150);
         const { devices, error, loaded } = ha_client_1.homeAssistant.snapshot();
         if (error) {
             image.drawText(small, pad, pad + step + 4, (0, textwrap_1.truncateText)(small, (0, ha_model_1.errorText)(error), width), 140);
@@ -36989,15 +36994,23 @@ class HomeAssistantWidget {
             return;
         }
         const glance = (0, ha_model_1.summarizeHome)(devices);
+        if (glance.warmth !== null) {
+            const warm = (0, ha_model_1.degrees)(glance.warmth);
+            image.drawText(small, pad + width - small.measureText(warm), pad, warm, 200);
+        }
         const countY = pad + step;
         const count = `${glance.on}`;
         image.drawText(large, pad, countY, count, 230);
         image.drawText(small, pad + large.measureText(count) + pad, countY + large.lineHeight - small.lineHeight, "on", 140);
         let y = countY + large.lineHeight + COUNT_GAP;
-        for (const room of glance.rooms) {
+        const rows = [
+            ...glance.concerns.slice(0, MAX_CONCERNS).map((concern) => ({ look: (0, ha_icons_1.deviceLook)(concern.device), text: (0, ha_model_1.concernText)(concern), value: 230 })),
+            ...glance.rooms.map((room) => ({ look: (0, ha_icons_1.plainLook)((0, ha_icons_1.roomIcon)(room.name)), text: `${room.name} ${room.on}`, value: 160 })),
+        ];
+        for (const row of rows) {
             if (y + small.lineHeight > image.height - BOTTOM_MARGIN)
                 break;
-            image.drawText(small, pad, y, (0, textwrap_1.truncateText)(small, `${room.name} ${room.on}`, width), 160);
+            line(row.look, row.text, y, row.value);
             y += step;
         }
     }
@@ -38273,10 +38286,304 @@ const healthApp = {
 exports.default = healthApp;
 
 } },
-"app/apps/home-assistant/ha-client.ts": { imports: {"./ha-settings":"app/apps/home-assistant/ha-settings.ts","../../util/http":"app/util/http.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/home-assistant/ha-actions.ts": { imports: {"../../graphics/textwrap":"app/graphics/textwrap.ts","../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../ui/menu":"app/ui/menu.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/signals":"app/ui/signals.ts","./ha-client":"app/apps/home-assistant/ha-client.ts","./ha-model":"app/apps/home-assistant/ha-model.ts","./ha-motion":"app/apps/home-assistant/ha-motion.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.openClimateModes = exports.tapDevice = exports.runAction = void 0;
+const textwrap_1 = require("../../graphics/textwrap");
+const ui_fonts_1 = require("../../graphics/ui-fonts");
+const menu_1 = require("../../ui/menu");
+const shell_1 = require("../../ui/shell/shell");
+const signals_1 = require("../../ui/signals");
+const ha_client_1 = require("./ha-client");
+const ha_model_1 = require("./ha-model");
+const ha_motion_1 = require("./ha-motion");
+/** What every page of the Home app does to devices, and what it shows and sounds like. */
+/** The confirm menu opens on Cancel. */
+const CONFIRM_CANCEL_INDEX = 1;
+/** The widest a device's name may be in a menu's title. */
+const TITLE_MAX_PX = 240;
+const CONFIRM_LABELS = { unlock: "Unlock", toggle: "Open" };
+function menuTitle(device) {
+    return (0, textwrap_1.truncateText)((0, ui_fonts_1.getDefaultSmallFont)(), device.name, TITLE_MAX_PX);
+}
+/** Do it, unless the server or account that supplied the rows has changed since (`key`). */
+async function runAction(devices, action, key, motion) {
+    if (key !== ha_client_1.homeAssistant.configKey()) {
+        shell_1.shell.showAlert("Home Assistant changed. Select the device again.");
+        return;
+    }
+    const error = await ha_client_1.homeAssistant.act(action, devices.map((device) => device.id));
+    for (const device of devices)
+        motion.mark(error ? (0, ha_motion_1.failedKey)(device.id) : (0, ha_motion_1.doneKey)(device.id));
+    if (error) {
+        void (0, signals_1.playSignal)("no");
+        shell_1.shell.showAlert((0, ha_model_1.errorText)(error));
+        return;
+    }
+    // What a switch does can be seen. A scene or a lock may be out of sight.
+    if (devices.some((device) => (0, ha_model_1.rowKind)(device) === "scene" || device.domain === "lock"))
+        void (0, signals_1.playSignal)("yes");
+}
+exports.runAction = runAction;
+/** Do what a tap on the device means; letting somebody in asks first. */
+function tapDevice(ctx, device, key, motion) {
+    const action = (0, ha_model_1.tapAction)(device);
+    if (!action)
+        return;
+    if (!action.confirm) {
+        void runAction([device], action, key, motion);
+        return;
+    }
+    (0, menu_1.openModalMenu)(ctx, menuTitle(device), [
+        {
+            label: CONFIRM_LABELS[action.service],
+            onSelect: (confirmCtx) => {
+                confirmCtx.stack.pop();
+                void runAction([device], action, key, motion);
+            },
+        },
+        { label: "Cancel", onSelect: (confirmCtx) => confirmCtx.stack.pop() },
+    ], CONFIRM_CANCEL_INDEX);
+}
+exports.tapDevice = tapDevice;
+/** Choose what a thermostat does: off, heat, auto. */
+function openClimateModes(ctx, device, key, motion) {
+    const modes = (0, ha_model_1.climateModes)(device);
+    if (modes.length === 0)
+        return;
+    (0, menu_1.openModalMenu)(ctx, menuTitle(device), modes.map((mode) => ({
+        label: (0, ha_model_1.wordLabel)(mode),
+        marked: () => mode === device.state,
+        onSelect: (menuCtx) => {
+            menuCtx.stack.pop();
+            void runAction([device], { domain: "climate", service: "set_hvac_mode", confirm: false, data: { hvac_mode: mode } }, key, motion);
+        },
+    })), Math.max(0, modes.indexOf(device.state)));
+}
+exports.openClimateModes = openClimateModes;
+
+} },
+"app/apps/home-assistant/ha-adjust.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","./ha-actions":"app/apps/home-assistant/ha-actions.ts","./ha-client":"app/apps/home-assistant/ha-client.ts","./ha-look":"app/apps/home-assistant/ha-look.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.HomeAdjustLayer = exports.drawDial = void 0;
+const image_1 = require("../../graphics/image");
+const gestures_1 = require("../../ui/gestures");
+const halo_1 = require("../../ui/halo/halo");
+const ha_actions_1 = require("./ha-actions");
+const ha_client_1 = require("./ha-client");
+const ha_look_1 = require("./ha-look");
+const ha_model_1 = require("./ha-model");
+/** Turning several steps sends one command, this long after the last of them. */
+const SEND_AFTER_MS = 300;
+/** The dial keeps showing what was asked for until the device has had time to answer. */
+const HOLD_MS = 2000;
+// ---- the dial: a ring open at the bottom ----
+const DIAL_MAX_RADIUS = 84;
+const DIAL_WIDTH = 7;
+const DIAL_START_DEG = 135;
+const DIAL_SWEEP_DEG = 270;
+/** The mark of the temperature it is now, across the ring of the one that is wanted. */
+const TICK_DEG = 2.5;
+const TICK_REACH = 5;
+const TICK_VALUE = 170;
+/** The icon inside, as a part of the dial's radius. */
+const ICON_SHARE = 0.72;
+const TEXT_GAP = 34;
+/** Room over the readout, as a part of the dial's height. */
+const TEXT_TOP_SHARE = 0.14;
+/** How much of a pixel `distance` inside an edge is covered. */
+function cover(distance) {
+    return Math.min(1, Math.max(0, distance + 0.5));
+}
+/** The ring, bright up to `part` (0 to 1) of the way round, with a mark at `tick`. */
+function drawDial(image, centerX, centerY, radius, part, tick) {
+    const reach = radius + TICK_REACH;
+    for (let y = Math.floor(centerY - reach); y <= centerY + reach; y++)
+        for (let x = Math.floor(centerX - reach); x <= centerX + reach; x++) {
+            const dx = x - centerX, dy = y - centerY, distance = Math.sqrt(dx * dx + dy * dy);
+            if (distance < radius - DIAL_WIDTH - TICK_REACH || distance > reach)
+                continue;
+            const along = ((Math.atan2(dy, dx) * 180) / Math.PI - DIAL_START_DEG + 720) % 360;
+            const onRing = Math.min(cover(radius - distance), cover(distance - (radius - DIAL_WIDTH)));
+            // Pixels along the ring, for the soft ends of what is lit.
+            const perDegree = (distance * Math.PI) / 180;
+            let value = 0;
+            if (along <= DIAL_SWEEP_DEG)
+                value = onRing * halo_1.HALO_FAINT;
+            const lit = part > 0 ? cover((part * DIAL_SWEEP_DEG - along) * perDegree) : 0;
+            if (along <= DIAL_SWEEP_DEG)
+                value = Math.max(value, onRing * lit * halo_1.HALO_BRIGHT);
+            if (tick !== null && Math.abs(along - tick * DIAL_SWEEP_DEG) <= TICK_DEG)
+                value = Math.max(value, TICK_VALUE);
+            if (value >= 1)
+                image.setPixel(x, y, Math.round(value));
+        }
+}
+exports.drawDial = drawDial;
+/**
+ * One device, large: its icon inside a dial, and how much of it there is.
+ * Swipe for more or less, tap to switch it (or to choose what a thermostat
+ * does), double tap to go back.
+ */
+class HomeAdjustLayer {
+    constructor(id, heading, key, motion) {
+        this.id = id;
+        this.heading = heading;
+        this.key = key;
+        this.motion = motion;
+        this.wanted = null;
+        this.sendTimer = null;
+        motion.arrive();
+    }
+    device() {
+        return ha_client_1.homeAssistant.snapshot().devices.find((device) => device.id === this.id) ?? null;
+    }
+    /** Where the dial stands: what was turned to, for as long as that takes to arrive. */
+    value(level) {
+        if (this.wanted && Date.now() >= this.wanted.until)
+            this.wanted = null;
+        return this.wanted?.value ?? level.value;
+    }
+    paint(ctx) {
+        const { width, height, padding } = ctx.stack.getBaseSize();
+        const image = new image_1.GrayImage(width, height, 0);
+        const device = this.device(), level = device && (0, ha_model_1.levelOf)(device);
+        const left = padding.left + halo_1.HALO_ROW_INSET, top = padding.top;
+        const bottom = height - (0, halo_1.haloHintHeight)();
+        const textRight = width - Math.max(padding.right, halo_1.HALO_MARGIN);
+        if (!device || !level) {
+            (0, halo_1.drawHaloReadout)(image, left, top, textRight - left, { label: this.heading, value: device ? (0, ha_model_1.stateLabel)(device) : "Not there", size: "sentence" });
+            (0, halo_1.drawHaloHint)(image, left, 0, height, textRight - left, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, "switch"], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]));
+            return image;
+        }
+        const radius = Math.min(DIAL_MAX_RADIUS, (bottom - top) >> 1);
+        const centerX = left + radius, centerY = (top + bottom) >> 1;
+        const value = this.value(level), part = (one) => Math.min(1, Math.max(0, (one - level.min) / (level.max - level.min)));
+        const now = (0, ha_model_1.climateNow)(device);
+        drawDial(image, centerX, centerY, radius, this.motion.glide(`dial:${this.id}`, part(value)), now === null ? null : part(now));
+        const iconSize = Math.round(radius * ICON_SHARE);
+        (0, ha_look_1.drawIcon)(image, (0, ha_look_1.movingLook)(device, this.motion), centerX - iconSize / 2 + (0, ha_look_1.shake)(device, this.motion), centerY - iconSize / 2, iconSize);
+        const textX = centerX + radius + TEXT_GAP;
+        (0, halo_1.drawHaloReadout)(image, textX, Math.round(centerY - radius + 2 * radius * TEXT_TOP_SHARE), textRight - textX, 
+        // Halo's top row has the name already.
+        { label: (0, halo_1.haloStyle)() ? device.area : device.name, value: (0, ha_model_1.levelText)(level, value), detail: (0, ha_model_1.stateLabel)(device) });
+        (0, halo_1.drawHaloHint)(image, left, 0, height, textRight - left, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_SCROLL, "change"],
+            [gestures_1.GESTURE_CLICK, (0, ha_model_1.climateModes)(device).length > 0 ? "choose what it does" : "switch"], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]));
+        return image;
+    }
+    handleInput(event, ctx) {
+        const device = this.device();
+        switch (event.type) {
+            case "scroll-up":
+            case "scroll-down": {
+                const level = device && (0, ha_model_1.levelOf)(device);
+                if (!level)
+                    return;
+                const value = (0, ha_model_1.stepLevel)(level, this.value(level), event.type === "scroll-up" ? 1 : -1);
+                this.wanted = { value, until: Date.now() + SEND_AFTER_MS + HOLD_MS };
+                if (this.sendTimer !== null)
+                    clearTimeout(this.sendTimer);
+                this.sendTimer = setTimeout(() => this.send(), SEND_AFTER_MS);
+                return;
+            }
+            case "click":
+                if (!device)
+                    return;
+                this.send();
+                this.wanted = null;
+                if ((0, ha_model_1.tapAction)(device))
+                    (0, ha_actions_1.tapDevice)(ctx, device, this.key, this.motion);
+                else
+                    (0, ha_actions_1.openClimateModes)(ctx, device, this.key, this.motion);
+                return;
+            case "double-click":
+                ctx.stack.pop();
+                return;
+            default:
+                return;
+        }
+    }
+    /** Leaving at once after a turn still sends it. */
+    onRemoved() {
+        this.send();
+    }
+    send() {
+        if (this.sendTimer === null)
+            return;
+        clearTimeout(this.sendTimer);
+        this.sendTimer = null;
+        const device = this.device();
+        const action = device && this.wanted && (0, ha_model_1.levelAction)(device, this.wanted.value);
+        if (action)
+            void (0, ha_actions_1.runAction)([device], action, this.key, this.motion);
+    }
+}
+exports.HomeAdjustLayer = HomeAdjustLayer;
+
+} },
+"app/apps/home-assistant/ha-answer.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../ui/companion/companion":"app/ui/companion/companion.ts","../../ui/gestures":"app/ui/gestures.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","../../ui/signals":"app/ui/signals.ts","./ha-client":"app/apps/home-assistant/ha-client.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.HomeAnswerLayer = void 0;
+const image_1 = require("../../graphics/image");
+const companion_1 = require("../../ui/companion/companion");
+const gestures_1 = require("../../ui/gestures");
+const halo_1 = require("../../ui/halo/halo");
+const shell_1 = require("../../ui/shell/shell");
+const signals_1 = require("../../ui/signals");
+const ha_client_1 = require("./ha-client");
+const ha_model_1 = require("./ha-model");
+const COMPANION_SIZE = 110;
+/** Something said to the house, and what it answers, with the companion waiting for it. */
+class HomeAnswerLayer {
+    constructor(asked, requestRender) {
+        this.asked = asked;
+        this.requestRender = requestRender;
+        this.heading = "Say a command";
+        this.answer = "";
+        this.companion = new companion_1.Companion(requestRender);
+        this.companion.feel("thinking");
+        void this.ask();
+    }
+    async ask() {
+        const { value, error } = await ha_client_1.homeAssistant.converse(this.asked);
+        const failed = !!error || value.failed;
+        this.answer = error ? (0, ha_model_1.errorText)(error) : value.text;
+        this.companion.feel(failed ? "unsure" : "done");
+        void (0, signals_1.playSignal)(failed ? "no" : "yes");
+        this.requestRender();
+    }
+    paint(ctx) {
+        const { width, height, padding } = ctx.stack.getBaseSize();
+        const image = new image_1.GrayImage(width, height, 0);
+        const left = padding.left + halo_1.HALO_ROW_INSET, right = width - Math.max(padding.right, halo_1.HALO_MARGIN);
+        const room = right - left - ((0, companion_1.companionKept)() ? COMPANION_SIZE + halo_1.HALO_MARGIN : 0);
+        (0, halo_1.drawHaloReadout)(image, left, padding.top, room, { label: this.asked, value: this.answer || "...", size: "sentence" });
+        this.companion.paint(image, right - COMPANION_SIZE, height - (0, halo_1.haloHintHeight)() - COMPANION_SIZE, COMPANION_SIZE);
+        (0, halo_1.drawHaloHint)(image, left, 0, height, right - left, (0, gestures_1.gestureHints)([[gestures_1.GESTURE_CLICK, "say something else"], [gestures_1.GESTURE_DOUBLE_CLICK, "back"]]));
+        return image;
+    }
+    handleInput(event, ctx) {
+        if (event.type !== "click" && event.type !== "double-click")
+            return;
+        ctx.stack.pop();
+        if (event.type === "click")
+            shell_1.shell.startVoiceInput();
+    }
+    onRemoved() {
+        this.companion.stop();
+    }
+}
+exports.HomeAnswerLayer = HomeAnswerLayer;
+
+} },
+"app/apps/home-assistant/ha-client.ts": { imports: {"./ha-live":"app/apps/home-assistant/ha-live.ts","./ha-settings":"app/apps/home-assistant/ha-settings.ts","../../util/http":"app/util/http.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.homeAssistant = void 0;
+const ha_live_1 = require("./ha-live");
 const ha_settings_1 = require("./ha-settings");
 const http_1 = require("../../util/http");
 const ha_model_1 = require("./ha-model");
@@ -38284,7 +38591,21 @@ const ha_model_1 = require("./ha-model");
 const REQUEST_TIMEOUT_MS = 8000;
 /** Home Assistant's own assistant can take a while to think; the tool allows longer for it. */
 const CONVERSATION_TIMEOUT_MS = 15000;
-/** Reads and controls Home Assistant over its REST API, and keeps the last device list for the screens and tools. */
+/** How often the list is fetched while something shows it. */
+const POLL_MS = 10000;
+/** The same while changes come by themselves: new devices and rooms are all that is left to find. */
+const LIVE_POLL_MS = 120000;
+/** How long a switched device shows as it should become, when the server does not say otherwise. */
+const EXPECT_MS = 5000;
+/** A second refresh after an action, for devices that report their new state late. */
+const REFRESH_AFTER_ACTION_MS = 1500;
+function stateKey(device) {
+    return JSON.stringify([device.state, device.attributes]);
+}
+/**
+ * Reads and controls Home Assistant over its REST API, hears changes over its
+ * websocket, and keeps the last device list for the screens and tools.
+ */
 class HomeAssistant {
     constructor() {
         this.devices = [];
@@ -38294,6 +38615,17 @@ class HomeAssistant {
         this.inFlight = null;
         this.refreshAgain = false;
         this.listeners = new Set();
+        this.expectations = new Map();
+        this.live = new ha_live_1.HaLive((changes) => {
+            const devices = (0, ha_model_1.applyChanges)(this.devices, changes);
+            if (devices === this.devices)
+                return;
+            this.devices = devices;
+            this.changed();
+        });
+        this.watchers = 0;
+        this.pollTimer = null;
+        this.loadedAt = 0;
         this.connection = null;
         this.generation = 0;
     }
@@ -38311,12 +38643,35 @@ class HomeAssistant {
             this.error = null;
             this.version++;
             this.inFlight = null;
+            this.expectations.clear();
+            this.live.stop();
         }
         return this.generation;
     }
     snapshot() {
         this.configKey();
-        return { devices: this.devices, error: this.error, loaded: this.loaded, version: this.version };
+        return { devices: this.asExpected(), error: this.error, loaded: this.loaded, version: this.version };
+    }
+    /** Keep the list up to date from now on, for something that shows it. Returns what ends that. */
+    watch() {
+        if (this.watchers++ === 0) {
+            void this.refresh();
+            this.pollTimer = setInterval(() => {
+                if (!this.live.up || Date.now() - this.loadedAt >= LIVE_POLL_MS)
+                    void this.refresh();
+            }, POLL_MS);
+        }
+        let watching = true;
+        return () => {
+            if (!watching)
+                return;
+            watching = false;
+            if (--this.watchers > 0)
+                return;
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+            this.live.stop();
+        };
     }
     onChange(listener) {
         this.listeners.add(listener);
@@ -38340,10 +38695,40 @@ class HomeAssistant {
         });
         return this.inFlight;
     }
-    /** Run the service a tap means. Returns why it failed, or null. */
-    async runService(action, entityId) {
-        const result = await this.post(`/services/${action.domain}/${action.service}`, { entity_id: entityId }, REQUEST_TIMEOUT_MS);
-        return result.error;
+    /**
+     * Do what a tap or a turn means, to one device or several at once. They
+     * show as they will be right away, and as they are again when it failed.
+     * Returns why it failed, or null.
+     */
+    async act(action, entityIds) {
+        const until = Date.now() + EXPECT_MS;
+        const expected = [];
+        for (const device of this.asExpected()) {
+            const becomes = entityIds.includes(device.id) ? (0, ha_model_1.expectedAfter)(device, action) : null;
+            if (!becomes)
+                continue;
+            const known = this.devices.find((one) => one.id === device.id);
+            this.expectations.set(device.id, { was: stateKey(known), becomes, until });
+            expected.push(device.id);
+        }
+        if (expected.length > 0)
+            this.changed();
+        const body = { entity_id: entityIds.length === 1 ? entityIds[0] : entityIds, ...action.data };
+        const { error } = await this.post(`/services/${action.domain}/${action.service}`, body, REQUEST_TIMEOUT_MS);
+        if (error) {
+            for (const id of expected)
+                this.expectations.delete(id);
+            if (expected.length > 0)
+                this.changed();
+        }
+        else if (!this.live.up) {
+            await this.refresh();
+            setTimeout(() => void this.refresh(), REFRESH_AFTER_ACTION_MS);
+        }
+        // Something the server never confirms must not go on looking as if it had.
+        if (expected.length > 0 && !error)
+            setTimeout(() => this.changed(), Math.max(0, until - Date.now()) + 1);
+        return error;
     }
     /** Send one sentence to Home Assistant's assistant. */
     async converse(text) {
@@ -38375,6 +38760,31 @@ class HomeAssistant {
         this.devices = devices;
         this.error = error;
         this.loaded = true;
+        if (!error) {
+            this.loadedAt = Date.now();
+            if (this.watchers > 0)
+                this.live.follow(this.connection, devices.map((device) => device.id));
+        }
+        this.changed();
+    }
+    /** The devices, those that were just switched as they are about to be. The server's next word about one ends that. */
+    asExpected() {
+        if (this.expectations.size === 0)
+            return this.devices;
+        const now = Date.now();
+        return this.devices.map((device) => {
+            const expectation = this.expectations.get(device.id);
+            if (!expectation)
+                return device;
+            if (now < expectation.until && stateKey(device) === expectation.was) {
+                const { attributes: _before, ...rest } = device;
+                return { ...rest, ...expectation.becomes };
+            }
+            this.expectations.delete(device.id);
+            return device;
+        });
+    }
+    changed() {
         this.version++;
         for (const listener of [...this.listeners])
             listener();
@@ -38405,36 +38815,605 @@ class HomeAssistant {
 exports.homeAssistant = new HomeAssistant();
 
 } },
+"app/apps/home-assistant/ha-icons.ts": { imports: {"../../graphics/image":"app/graphics/image.ts","../../graphics/icons":"app/graphics/icons.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.plainLook = exports.homeIcon = exports.turned = exports.shownLevel = exports.deviceLook = exports.roomIcon = exports.BARS_PHASE_COUNT = void 0;
+/**
+ * The Home app's icons: one for each kind of device and each kind of room,
+ * drawn so that they show how the device is. A lamp fills up to how bright it
+ * is, a blind hangs as low as it is, a fan turns, a lock stands open. The
+ * shapes are Lucide's (https://lucide.dev, MIT/ISC licensed, version 1.93),
+ * but for the blind, the garage and the sound bars, which are made here
+ * because they move.
+ */
+const image_1 = require("../../graphics/image");
+const icons_1 = require("../../graphics/icons");
+const halo_1 = require("../../ui/halo/halo");
+const ha_model_1 = require("./ha-model");
+/** The insides of each icon's 24 by 24 SVG. Kept verbatim so they can be diffed against upstream. */
+const SHAPES = {
+    lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+    lamp: '<path d="M12 12v6"/><path d="M4.077 10.615A1 1 0 0 0 5 12h14a1 1 0 0 0 .923-1.385l-3.077-7.384A2 2 0 0 0 15 2H9a2 2 0 0 0-1.846 1.23Z"/><path d="M8 20a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z"/>',
+    "lamp-desk": '<path d="M10.293 2.293a1 1 0 0 1 1.414 0l2.5 2.5 5.994 1.227a1 1 0 0 1 .506 1.687l-7 7a1 1 0 0 1-1.687-.506l-1.227-5.994-2.5-2.5a1 1 0 0 1 0-1.414z"/><path d="m14.207 4.793-3.414 3.414"/><path d="M3 20a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="m9.086 6.5-4.793 4.793a1 1 0 0 0-.18 1.17L7 18"/>',
+    "lamp-ceiling": '<path d="M12 2v5"/><path d="M14.829 15.998a3 3 0 1 1-5.658 0"/><path d="M20.92 14.606A1 1 0 0 1 20 16H4a1 1 0 0 1-.92-1.394l3-7A1 1 0 0 1 7 7h10a1 1 0 0 1 .92.606z"/>',
+    plug: '<path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/>',
+    power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+    "toggle-right": '<circle cx="15" cy="12" r="3"/><rect width="20" height="14" x="2" y="5" rx="7"/>',
+    fan: '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618z"/><path d="M12 12v.01"/>',
+    warehouse: '<path d="M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11"/><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"/><path d="M6 13h12"/><path d="M6 17h12"/>',
+    "door-open": '<path d="M10 21H2"/><path d="M10 3H7a2 2 0 0 0-2 2v16"/><path d="M14 12h.01"/><path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/><path d="M22 21h-3"/>',
+    "door-closed": '<path d="M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16"/><path d="M2 21h20"/><path d="M9 12h.01"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    "lock-open": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+    thermometer: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0"/>',
+    droplets: '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05"/><path d="M12.56 6.6A11 11 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/>',
+    flame: '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>',
+    snowflake: '<path d="m10 20-1.25-2.5L6 18"/><path d="M10 4 8.75 6.5 6 6"/><path d="m14 20 1.25-2.5L18 18"/><path d="m14 4 1.25 2.5L18 6"/><path d="m17 21-3-6h-4"/><path d="m17 3-3 6 1.5 3"/><path d="M2 12h6.5L10 9"/><path d="m20 10-1.5 2 1.5 2"/><path d="M22 12h-6.5L14 15"/><path d="m4 10 1.5 2L4 14"/><path d="m7 21 3-6-1.5-3"/><path d="m7 3 3 6h4"/>',
+    tv: '<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>',
+    speaker: '<rect width="16" height="20" x="4" y="2" rx="2"/><path d="M12 6h.01"/><circle cx="12" cy="14" r="4"/><path d="M12 14h.01"/>',
+    music: '<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/><circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+    siren: '<path d="M7 18v-6a5 5 0 1 1 10 0v6"/><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z"/><path d="M21 12h1"/><path d="M18.5 4.5 18 5"/><path d="M2 12h1"/><path d="M12 2v1"/><path d="m4.929 4.929.707.707"/><path d="M12 12v6"/>',
+    "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    footprints: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0"/><path d="M16 17h4"/><path d="M4 13h4"/>',
+    sparkles: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
+    play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+    sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M4 18v2"/><path d="M20 18v2"/><path d="M12 4v9"/>',
+    "bed-double": '<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M12 4v6"/><path d="M2 18h20"/>',
+    "cooking-pot": '<path d="M2 12h20"/><path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/><path d="m4 8 16-4"/><path d="m8.86 6.78-.45-1.81a2 2 0 0 1 1.45-2.43l1.94-.48a2 2 0 0 1 2.43 1.46l.45 1.8"/>',
+    utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/>',
+    bath: '<path d="M10 4 8 6"/><path d="M17 19v2"/><path d="M2 12h20"/><path d="M7 19v2"/><path d="M9 5 7.621 3.621A2.121 2.121 0 0 0 4 5v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
+    monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+    car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+    trees: '<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0"/><path d="M7 16v6"/><path d="M13 19v3"/><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/>',
+    baby: '<path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M15 12h.01"/><path d="M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/><path d="M9 12h.01"/>',
+    "washing-machine": '<path d="M3 6h3"/><path d="M17 6h.01"/><rect width="18" height="20" x="3" y="2" rx="2"/><circle cx="12" cy="13" r="5"/><path d="M12 18a2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5"/>',
+    coffee: '<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>',
+    printer: '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
+    house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    dumbbell: '<path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/>',
+    package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/>',
+    "book-open": '<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+};
+// ---- which icon ----
+/** Slats of a closed blind, and panels of a closed garage door. */
+const BLIND_SLATS = 5;
+const GARAGE_PANELS = 4;
+/** Heights of the sound bars, one column for each phase of their movement. */
+const BAR_PHASES = [[8, 14, 6, 12], [13, 8, 12, 6], [6, 12, 15, 9], [11, 6, 9, 15]];
+exports.BARS_PHASE_COUNT = BAR_PHASES.length;
+/** A device's name says more than its kind: a plug called "Coffee machine" is a coffee machine. The first that fits. */
+const BY_NAME = [
+    [/coffee|espresso|kettle/i, "coffee"],
+    [/print/i, "printer"],
+    [/\b(tv|television|telly)\b/i, "tv"],
+    [/wash|dryer|laundry/i, "washing-machine"],
+    [/\bfan\b/i, "fan"],
+    [/heater|fireplace/i, "flame"],
+];
+const LAMPS_BY_NAME = [
+    [/desk/i, "lamp-desk"],
+    [/ceiling|pendant|chandelier/i, "lamp-ceiling"],
+    [/lamp|bedside|night ?stand/i, "lamp"],
+];
+const ROOMS = [
+    [/garage|car ?port|drive/i, "car"],
+    [/bath|shower|toilet|powder|\bwc\b|restroom/i, "bath"],
+    [/nursery|baby|kid|child|play/i, "baby"],
+    [/bed|guest|master/i, "bed-double"],
+    [/kitchen|pantry/i, "cooking-pot"],
+    [/dining|breakfast/i, "utensils"],
+    [/laundry|utility|mud/i, "washing-machine"],
+    [/office|study|desk|work|server|network/i, "monitor"],
+    [/media|theat|cinema|\btv\b/i, "tv"],
+    [/living|lounge|family|den|great|sitting/i, "sofa"],
+    [/gym|exercise/i, "dumbbell"],
+    [/library|reading/i, "book-open"],
+    [/hall|entr|stair|foyer|porch|corridor|landing|door/i, "door-closed"],
+    [/garden|yard|patio|deck|terrace|outside|outdoor|lawn|balcony|pool/i, "trees"],
+    [/sun ?room|conservatory/i, "sun"],
+    [/basement|attic|loft|closet|storage|shed|cellar/i, "package"],
+];
+function named(list, name) {
+    return list.find(([words]) => words.test(name))?.[1];
+}
+function roomIcon(name) {
+    return named(ROOMS, name) ?? "house";
+}
+exports.roomIcon = roomIcon;
+/** How many of `most` are down when it is `open` percent open. At least one once it is not fully open. */
+function hanging(open, most) {
+    return Math.ceil(((100 - open) / 100) * most);
+}
+/** How open a cover is, in percent; on its way it is in between. */
+function openness(device) {
+    const level = (0, ha_model_1.levelOf)(device);
+    if (level)
+        return level.value;
+    return device.state === "closed" ? 0 : device.state === "open" ? 100 : 50;
+}
+/**
+ * A device's icon as it rests: `shown` stands in for its level while that is
+ * gliding from one to the next (percent, or 0 and 100 for off and on).
+ */
+function deviceLook(device, shown = shownLevel(device)) {
+    const still = (icon, lit, fill = 0) => ({ icon, fill, lit, turn: 0 });
+    const there = (0, ha_model_1.isReachable)(device);
+    const kind = (0, ha_model_1.deviceClass)(device);
+    const glow = shown / 100;
+    switch (device.domain) {
+        case "light":
+            return still(named(LAMPS_BY_NAME, device.name) ?? "lightbulb", shown > 0, glow);
+        case "fan":
+            return still("fan", shown > 0, shown > 0 ? 1 : 0);
+        case "switch":
+        case "input_boolean":
+            return still(named(BY_NAME, device.name) ?? (device.domain === "switch" ? (kind === "outlet" ? "plug" : "power") : "toggle-right"), shown > 0, glow);
+        case "cover":
+            return kind === "garage" || kind === "gate"
+                ? still(`garage-${hanging(shown, GARAGE_PANELS)}`, shown > 0)
+                : kind === "door" ? still(shown > 0 ? "door-open" : "door-closed", shown > 0) : still(`blinds-${hanging(shown, BLIND_SLATS)}`, there);
+        case "lock":
+            return device.state === "locked" || device.state === "locking" ? still("lock", there, 1) : still("lock-open", there);
+        case "climate": {
+            const action = (0, ha_model_1.climateAction)(device);
+            const cools = action ? action === "cooling" : device.state === "cool";
+            return still(action === "heating" ? "flame" : cools ? "snowflake" : "thermometer", there && device.state !== "off", action === "heating" ? glow : 0);
+        }
+        case "media_player":
+            return device.state === "playing" ? still("bars-0", true) : still(kind === "tv" ? "tv" : kind === "speaker" ? "speaker" : named(BY_NAME, device.name) ?? "music", false);
+        case "vacuum":
+            return still("bot", device.state === "cleaning", device.state === "cleaning" ? 1 : 0);
+        case "scene":
+            return still("sparkles", true);
+        case "script":
+            return still("play", true);
+        case "binary_sensor": {
+            const on = device.state === "on";
+            if (kind === "moisture")
+                return still("droplets", on, on ? 1 : 0);
+            if (kind === "motion" || kind === "occupancy")
+                return still("footprints", on, on ? 1 : 0);
+            if (kind === "smoke" || kind === "gas" || kind === "carbon_monoxide")
+                return still("siren", on, on ? 1 : 0);
+            return still(on ? "door-open" : "door-closed", on);
+        }
+        case "sensor":
+            return still(kind === "humidity" ? "droplets" : "thermometer", there);
+    }
+}
+exports.deviceLook = deviceLook;
+/** The number a device's icon shows: how bright, how fast, how open, or 100 and 0 for on and off. */
+function shownLevel(device) {
+    if (device.domain === "cover")
+        return openness(device);
+    if (device.domain === "climate")
+        return (0, ha_model_1.climateAction)(device) === "heating" ? 100 : 0;
+    if (!(0, ha_model_1.isOn)(device))
+        return 0;
+    return (0, ha_model_1.levelOf)(device)?.value ?? 100;
+}
+exports.shownLevel = shownLevel;
+// ---- drawing ----
+const OUTLINE_LIT = 255;
+const OUTLINE_DIM = 120;
+/** The inside of what is on: under the outline's brightness, so that the shape stays readable. */
+const INSIDE = 130;
+/** Icons kept for drawing again; the glasses keep them by their content too. */
+const MAX_KEPT = 240;
+const TURN_STEP_DEG = 15;
+const FULL_TURN_DEG = 360;
+const kept = new Map();
+function madeShapes(name) {
+    const [what, text] = name.split("-");
+    const count = Number(text);
+    const line = (d) => `<path d="${d}"/>`;
+    if (what === "blinds") {
+        const slats = Array.from({ length: count }, (_, at) => line(`M5 ${7 + at * 3.5}h14`)).join("");
+        return `${line("M3 3h18")}${slats}${line(`M12 3v${4 + Math.max(0, count - 1) * 3.5}`)}`;
+    }
+    if (what === "garage") {
+        const panels = Array.from({ length: count }, (_, at) => line(`M6 ${12 + at * 3}h12`)).join("");
+        return `${line("M2 21V9l10-6 10 6v12")}${line("M6 21V12M18 21V12")}${panels}`;
+    }
+    return (BAR_PHASES[count % BAR_PHASES.length]).map((height, at) => line(`M${4.5 + at * 5} 20v-${height}`)).join("");
+}
+function render(name, size, filled) {
+    const shapes = name in SHAPES ? SHAPES[name] : madeShapes(name);
+    return (0, icons_1.renderSvgIcon)(`home:${name}${filled ? ":filled" : ""}`, `<svg viewBox="0 0 24 24"${filled ? "" : ' fill="none"'}>${shapes}</svg>`, size);
+}
+/** `image` turned clockwise about its middle, each pixel taken from between the four it falls on. */
+function turned(image, degrees) {
+    const { width, height } = image;
+    const out = new image_1.GrayImage(width, height, 0);
+    const angle = (degrees * Math.PI) / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    const middleX = (width - 1) / 2, middleY = (height - 1) / 2;
+    const at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : image.pixels[y * width + x]);
+    for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+            const dx = x - middleX, dy = y - middleY;
+            const fromX = middleX + dx * cos + dy * sin, fromY = middleY - dx * sin + dy * cos;
+            const left = Math.floor(fromX), top = Math.floor(fromY), right = fromX - left, down = fromY - top;
+            out.pixels[y * width + x] = Math.round((at(left, top) * (1 - right) + at(left + 1, top) * right) * (1 - down) + (at(left, top + 1) * (1 - right) + at(left + 1, top + 1) * right) * down);
+        }
+    return out;
+}
+exports.turned = turned;
+/** The icon of a look, ready to draw; null where icons cannot be drawn. The same look gives the same image. */
+function homeIcon(look, size) {
+    const rows = Math.round(Math.max(0, Math.min(1, look.fill)) * size);
+    const turn = ((Math.round(look.turn / TURN_STEP_DEG) * TURN_STEP_DEG) % FULL_TURN_DEG + FULL_TURN_DEG) % FULL_TURN_DEG;
+    const key = `${look.icon}:${size}:${rows}:${look.lit}:${turn}`;
+    const known = kept.get(key);
+    if (known !== undefined)
+        return known;
+    const outline = render(look.icon, size, false);
+    let image = null;
+    if (outline) {
+        image = (0, halo_1.tintIcon)(outline, look.lit ? OUTLINE_LIT : OUTLINE_DIM).clone();
+        const inside = rows > 0 ? render(look.icon, size, true) : null;
+        if (inside) {
+            for (let at = (size - rows) * size; at < image.pixels.length; at++) {
+                image.pixels[at] = Math.max(image.pixels[at], Math.round((inside.pixels[at] * INSIDE) / OUTLINE_LIT));
+            }
+        }
+        if (turn)
+            image = turned(image, turn);
+    }
+    if (kept.size >= MAX_KEPT)
+        kept.delete(kept.keys().next().value);
+    kept.set(key, image);
+    return image;
+}
+exports.homeIcon = homeIcon;
+/** A plain icon, for a room or a row that is no device. */
+function plainLook(icon, lit = true) {
+    return { icon, fill: 0, lit, turn: 0 };
+}
+exports.plainLook = plainLook;
+
+} },
+"app/apps/home-assistant/ha-live.ts": { imports: {"../../native/socket":"app/native/socket.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.HaLive = exports.changesIn = void 0;
+const socket_1 = require("../../native/socket");
+const ha_model_1 = require("./ha-model");
+/**
+ * Home Assistant's websocket, for changes the moment they happen: a light
+ * somebody else switched, a blind on its way. Only for the devices that are
+ * listed. Without it (a proxy that drops websockets) the app still works, by
+ * asking every few seconds; see ha-client.ts.
+ *
+ * The messages (https://developers.home-assistant.io/docs/api/websocket):
+ *   <- {"type":"auth_required"}   -> {"type":"auth","access_token":"..."}   <- {"type":"auth_ok"} or {"type":"auth_invalid"}
+ *   -> {"id":N,"type":"subscribe_entities","entity_ids":[...]}   <- {"id":N,"type":"result","success":true}
+ *   <- {"id":N,"type":"event","event":{"a":{id:{"s":state,"a":attributes}},                      all of it, first
+ *                                      "c":{id:{"+":{"s":state,"a":attributes},"-":{"a":[names]}}},   what changed
+ *                                      "r":[ids]}}                                                removed
+ *   -> {"id":N,"type":"ping"}   <- {"id":N,"type":"pong"}
+ */
+const SOCKET_PATH = "/api/websocket";
+const CLOSE_NORMAL = 1000;
+/** Also what keeps iOS's socket open, which fails after 20 s without traffic (see bridge-client.ts). */
+const PING_MS = 12000;
+/** A connection that has said nothing for this long is dead, whatever the socket thinks. */
+const SILENT_MS = 2.5 * PING_MS;
+const RETRY_MIN_MS = 2000;
+const RETRY_MAX_MS = 60000;
+/** The changes in one event, in the app's own terms. */
+function changesIn(event) {
+    if (typeof event !== "object" || event === null)
+        return [];
+    const { a: added, c: changed, r: removed } = event;
+    const changes = [];
+    const change = (id, now, lost = []) => {
+        const attributes = (0, ha_model_1.keptAttributes)(Object.fromEntries(lost.map((name) => [name, null])));
+        changes.push({ id, ...(typeof now?.s === "string" ? { state: now.s } : {}), attributes: { ...attributes, ...(0, ha_model_1.keptAttributes)(now?.a) } });
+    };
+    for (const [id, now] of Object.entries(added ?? {}))
+        change(id, now);
+    for (const [id, diff] of Object.entries(changed ?? {})) {
+        const { "+": now, "-": lost } = (diff ?? {});
+        change(id, now, lost?.a);
+    }
+    if (Array.isArray(removed))
+        for (const id of removed)
+            changes.push({ id: String(id), gone: true });
+    return changes;
+}
+exports.changesIn = changesIn;
+class HaLive {
+    constructor(onChanges) {
+        this.onChanges = onChanges;
+        this.socket = null;
+        /** Counts connections, so that a closed socket's late words are ignored. */
+        this.turn = 0;
+        this.connection = null;
+        this.ids = [];
+        this.signedIn = false;
+        this.nextId = 1;
+        this.subscription = 0;
+        this.heardAt = 0;
+        this.retryMs = RETRY_MIN_MS;
+        this.retryTimer = null;
+        this.pingTimer = null;
+    }
+    /** Whether changes are coming in by themselves now. */
+    get up() {
+        return this.subscription > 0;
+    }
+    /** Follow these devices on this server from now on; what it already follows goes on. */
+    follow(connection, ids) {
+        const sameServer = this.connection?.url === connection.url && this.connection.token === connection.token;
+        const sameIds = this.ids.length === ids.length && this.ids.every((id, at) => id === ids[at]);
+        if (sameServer && sameIds)
+            return;
+        this.ids = [...ids];
+        if (sameServer) {
+            if (this.signedIn)
+                this.subscribe();
+            return;
+        }
+        this.stop();
+        this.connection = connection;
+        this.ids = [...ids];
+        this.open();
+    }
+    stop() {
+        this.hangUp();
+        this.connection = null;
+        this.ids = [];
+        this.retryMs = RETRY_MIN_MS;
+    }
+    open() {
+        const { url, token } = this.connection;
+        const turn = ++this.turn;
+        const current = (act) => () => { if (turn === this.turn)
+            act(); };
+        const lost = current(() => this.retry());
+        this.heardAt = Date.now();
+        this.pingTimer = setInterval(() => this.ping(), PING_MS);
+        try {
+            this.socket = (0, socket_1.openSocket)(`${url.replace(/^http/i, "ws")}${SOCKET_PATH}`, {
+                onOpen: () => { },
+                onTextMessage: (text) => current(() => this.hear(text, token))(),
+                onClosed: lost,
+                onFailure: lost,
+            });
+        }
+        catch {
+            this.retry();
+        }
+    }
+    hangUp() {
+        this.turn++;
+        this.socket?.close(CLOSE_NORMAL, "");
+        this.socket = null;
+        this.signedIn = false;
+        this.subscription = 0;
+        if (this.pingTimer !== null)
+            clearInterval(this.pingTimer);
+        this.pingTimer = null;
+        if (this.retryTimer !== null)
+            clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+    }
+    retry() {
+        this.hangUp();
+        this.retryTimer = setTimeout(() => this.open(), this.retryMs);
+        this.retryMs = Math.min(RETRY_MAX_MS, this.retryMs * 2);
+    }
+    hear(text, token) {
+        this.heardAt = Date.now();
+        let parsed;
+        try {
+            parsed = JSON.parse(text);
+        }
+        catch {
+            return;
+        }
+        // The server may put several messages in one frame.
+        for (const message of (Array.isArray(parsed) ? parsed : [parsed])) {
+            if (message.type === "auth_required")
+                this.send({ type: "auth", access_token: token });
+            else if (message.type === "auth_ok") {
+                this.signedIn = true;
+                this.subscribe();
+            }
+            else if (message.type === "auth_invalid") {
+                // Trying again would lock the wearer out. The next request says what is wrong.
+                this.hangUp();
+                return;
+            }
+            else if (message.id === this.subscription && message.type === "event") {
+                this.retryMs = RETRY_MIN_MS;
+                const changes = changesIn(message.event);
+                if (changes.length > 0)
+                    this.onChanges(changes);
+            }
+            else if (message.id === this.subscription && message.type === "result" && message.success === false)
+                this.subscription = 0;
+        }
+    }
+    subscribe() {
+        if (this.subscription > 0)
+            this.send({ id: this.nextId++, type: "unsubscribe_events", subscription: this.subscription });
+        this.subscription = 0;
+        if (this.ids.length === 0)
+            return;
+        this.subscription = this.nextId++;
+        this.send({ id: this.subscription, type: "subscribe_entities", entity_ids: this.ids });
+    }
+    ping() {
+        if (Date.now() - this.heardAt > SILENT_MS)
+            this.retry();
+        else if (this.signedIn)
+            this.send({ id: this.nextId++, type: "ping" });
+    }
+    send(message) {
+        this.socket?.sendText(JSON.stringify(message));
+    }
+}
+exports.HaLive = HaLive;
+
+} },
+"app/apps/home-assistant/ha-look.ts": { imports: {"./ha-icons":"app/apps/home-assistant/ha-icons.ts","./ha-model":"app/apps/home-assistant/ha-model.ts","./ha-motion":"app/apps/home-assistant/ha-motion.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.drawSummary = exports.drawIcon = exports.shake = exports.movingLook = void 0;
+const ha_icons_1 = require("./ha-icons");
+const ha_model_1 = require("./ha-model");
+const ha_motion_1 = require("./ha-motion");
+/** A device's icon as it moves: the same on its row and on its dial. */
+/** A fan has four blades, so a quarter turn is a whole round. */
+const FAN_ROUND_DEG = 90;
+const FAN_ROUND_MS = 420;
+const FAN_FOR_MS = 3500;
+const BARS_ROUND_MS = 800;
+const BARS_FOR_MS = 4000;
+/** A flame flickers between full and this part of it. */
+const FLAME_LOW = 0.55;
+const FLAME_ROUND_MS = 900;
+const FLAME_FOR_MS = 3000;
+/** A cover on its way: its slats run the way it goes, for at most as long as a slow one takes. */
+const COVER_ROUND_MS = 1200;
+const COVER_FOR_MS = 40000;
+const FULL = 100;
+/** A device that did not do it shakes its head. */
+const SHAKE_MS = 500;
+const SHAKE_TURNS = 3;
+const SHAKE_PX = 3;
+function movingLook(device, motion) {
+    const { id, state } = device;
+    if (device.domain === "cover" && (state === "opening" || state === "closing")) {
+        const part = motion.loop(`cover:${id}`, true, COVER_ROUND_MS, COVER_FOR_MS);
+        if (part !== null)
+            return (0, ha_icons_1.deviceLook)(device, FULL * (state === "opening" ? part : 1 - part));
+    }
+    const look = (0, ha_icons_1.deviceLook)(device, motion.glide(`level:${id}`, (0, ha_icons_1.shownLevel)(device)));
+    if (device.domain === "fan") {
+        const part = motion.loop(`fan:${id}`, (0, ha_model_1.isOn)(device), FAN_ROUND_MS, FAN_FOR_MS);
+        return part === null ? look : { ...look, turn: part * FAN_ROUND_DEG };
+    }
+    if (device.domain === "media_player" && state === "playing") {
+        const part = motion.loop(`bars:${id}`, true, BARS_ROUND_MS, BARS_FOR_MS);
+        return part === null ? look : { ...look, icon: `bars-${Math.floor(part * ha_icons_1.BARS_PHASE_COUNT)}` };
+    }
+    if ((0, ha_model_1.climateAction)(device) === "heating") {
+        const part = motion.loop(`flame:${id}`, true, FLAME_ROUND_MS, FLAME_FOR_MS);
+        return part === null ? look : { ...look, fill: 1 - (1 - FLAME_LOW) * Math.sin(part * Math.PI) };
+    }
+    return look;
+}
+exports.movingLook = movingLook;
+/** How far sideways a device's icon is while it shakes its head. */
+function shake(device, motion) {
+    const part = motion.since((0, ha_motion_1.failedKey)(device.id), SHAKE_MS);
+    return part === null ? 0 : Math.round(SHAKE_PX * Math.sin(part * SHAKE_TURNS * 2 * Math.PI) * (1 - part));
+}
+exports.shake = shake;
+function drawIcon(image, look, x, y, size) {
+    const icon = (0, ha_icons_1.homeIcon)(look, size);
+    if (icon)
+        image.drawImage(icon, Math.round(x), Math.round(y));
+}
+exports.drawIcon = drawIcon;
+/** Between a summary's icon and its word, and between one such pair and the next. */
+const ICON_GAP = 6;
+const PART_GAP = 18;
+/** Icons with a word each, in a line: "5 on", "20.5°", "2 open". What does not fit is left out. */
+function drawSummary(image, font, parts, x, y, width, iconSize) {
+    const iconY = y + ((font.lineHeight - iconSize) >> 1);
+    let left = x;
+    for (const { look, text, value } of parts) {
+        const taken = iconSize + ICON_GAP + Math.ceil(font.measureText(text));
+        if (left + taken > x + width)
+            return;
+        drawIcon(image, look, left, iconY, iconSize);
+        image.drawText(font, left + iconSize + ICON_GAP, y, text, value);
+        left += taken + PART_GAP;
+    }
+}
+exports.drawSummary = drawSummary;
+
+} },
 "app/apps/home-assistant/ha-model.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 /**
  * Home Assistant logic with no NativeScript imports, so Node tests can run it:
  * the device snapshot (its template and parser), grouping by room, what a tap
- * does, row labels, URL cleanup, and the assistant's replies. The HTTP calls
- * are in ha-client.ts; the screens are in home-app.ts.
+ * or a turn does, what needs a look, row labels, URL cleanup, and the
+ * assistant's replies. The HTTP calls are in ha-client.ts, the live changes in
+ * ha-live.ts; the screens are in home-app.ts and ha-adjust.ts.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.summarizeHome = exports.describeDevices = exports.parseConversationReply = exports.tapAction = exports.stateLabel = exports.countOn = exports.isOn = exports.rowKind = exports.groupDevices = exports.parseSnapshot = exports.errorText = exports.errorFromStatus = exports.normalizeHaUrl = exports.HA_SNAPSHOT_TEMPLATE = exports.HA_LIST_MAX_DEVICES = exports.HA_API_PATH = exports.HA_DOMAINS = void 0;
-exports.HA_DOMAINS = ["light", "switch", "fan", "cover", "scene", "lock"];
+exports.summarizeHome = exports.describeDevices = exports.parseConversationReply = exports.expectedAfter = exports.levelAction = exports.levelText = exports.stepLevel = exports.levelOf = exports.tapAction = exports.warmth = exports.concernText = exports.concerns = exports.nameInRoom = exports.stateLabel = exports.degrees = exports.wordLabel = exports.lightsOn = exports.countOn = exports.isOn = exports.rowKind = exports.groupDevices = exports.climateNow = exports.climateAction = exports.climateModes = exports.isReachable = exports.isReading = exports.deviceClass = exports.applyChanges = exports.keptAttributes = exports.parseSnapshot = exports.errorText = exports.errorFromStatus = exports.normalizeHaUrl = exports.HA_SNAPSHOT_TEMPLATE = exports.HA_LIST_MAX_DEVICES = exports.HA_API_PATH = exports.HA_ATTRIBUTES = exports.HA_SENSOR_CLASSES = exports.HA_DOMAINS = exports.HA_SENSOR_DOMAINS = exports.HA_CONTROL_DOMAINS = void 0;
+/** Everything of these kinds is listed. */
+exports.HA_CONTROL_DOMAINS = [
+    "light", "switch", "input_boolean", "fan", "cover", "lock", "climate", "media_player", "vacuum", "scene", "script",
+];
+/** Of these only the classes below: a home has hundreds that say nothing to its wearer. */
+exports.HA_SENSOR_DOMAINS = ["sensor", "binary_sensor"];
+exports.HA_DOMAINS = [...exports.HA_CONTROL_DOMAINS, ...exports.HA_SENSOR_DOMAINS];
+const HA_CLIMATE_CLASSES = ["temperature", "humidity"];
+const HA_OPENING_CLASSES = ["door", "garage_door", "window", "opening"];
+const HA_DANGER_CLASSES = ["smoke", "gas", "carbon_monoxide", "moisture"];
+const HA_PRESENCE_CLASSES = ["motion", "occupancy"];
+exports.HA_SENSOR_CLASSES = [...HA_CLIMATE_CLASSES, ...HA_OPENING_CLASSES, ...HA_DANGER_CLASSES, ...HA_PRESENCE_CLASSES];
+/** Covers that let somebody in: opening one asks first. */
+const HA_ENTRANCE_CLASSES = ["garage", "door", "gate"];
+/** The attributes the screens use; the rest are never asked for. */
+exports.HA_ATTRIBUTES = [
+    "device_class", "brightness", "supported_color_modes", "percentage", "percentage_step", "current_position", "supported_features",
+    "current_temperature", "temperature", "target_temp_step", "min_temp", "max_temp", "hvac_modes", "hvac_action",
+    "volume_level", "media_title", "unit_of_measurement",
+];
 /** HA's REST API sits under this path of the server's URL. */
 exports.HA_API_PATH = "/api";
 /** The spoken-command reply that means HA could not act on the sentence. */
 const HA_ERROR_RESPONSE_TYPE = "error";
 const HA_LOCKED_STATE = "locked";
+const HA_UNLOCKED_STATES = ["unlocked", "open", "jammed"];
+const HA_UNAVAILABLE_STATE = "unavailable";
 /** States in which a device cannot be operated. */
-const HA_INACTIVE_STATES = ["unavailable", "unknown"];
-const TOGGLE_DOMAINS = ["light", "switch", "fan"];
+const HA_INACTIVE_STATES = [HA_UNAVAILABLE_STATE, "unknown"];
+const TOGGLE_DOMAINS = ["light", "switch", "input_boolean", "fan"];
+/** Things that are run and not switched. */
+const ROUTINE_DOMAINS = ["scene", "script"];
+const MEDIA_PAUSABLE_STATES = ["playing", "paused", "idle", "buffering", "on"];
+/** Bits of Home Assistant's supported_features, a different set for each domain. */
+const FAN_SET_SPEED = 1;
+const COVER_SET_POSITION = 4;
+const MEDIA_VOLUME_SET = 4;
+const ONOFF_COLOR_MODES = ["onoff", "unknown"];
+const PERCENT_MAX = 100;
+const BRIGHTNESS_MAX = 255;
+const PERCENT_STEP = 10;
+const VOLUME_STEP = 5;
+/** For a thermostat that does not say its own. */
+const CLIMATE_STEP = 0.5;
+const CLIMATE_MIN = 7;
+const CLIMATE_MAX = 35;
+/** A level this near one of its dial's steps, as a part of a step, is on it: 66 of 33.3 is the second. */
+const STEP_TOLERANCE = 0.1;
 /** The most devices home.list returns, so a big home does not flood the model. */
 exports.HA_LIST_MAX_DEVICES = 150;
-const DOMAIN_LIST = exports.HA_DOMAINS.map((domain) => `'${domain}'`).join(", ");
+const quoted = (names) => `[${names.map((name) => `'${name}'`).join(", ")}]`;
 /**
- * Asks Home Assistant for every device of the domains above, with its room,
- * as one JSON array. One request, rather than one per entity.
+ * Asks Home Assistant for every device of the domains above, with its room
+ * and the attributes the screens use, as one JSON array. One request, rather
+ * than one per entity.
  */
-exports.HA_SNAPSHOT_TEMPLATE = "{% set ns = namespace(items=[]) %}" +
-    `{% for s in states if s.domain in [${DOMAIN_LIST}] %}` +
+exports.HA_SNAPSHOT_TEMPLATE = `{% set keep = ${quoted(exports.HA_ATTRIBUTES)} %}` +
+    "{% set ns = namespace(items=[]) %}" +
+    `{% for s in states if s.domain in ${quoted(exports.HA_CONTROL_DOMAINS)} or ` +
+    `(s.domain in ${quoted(exports.HA_SENSOR_DOMAINS)} and s.attributes.get('device_class') in ${quoted(exports.HA_SENSOR_CLASSES)}) %}` +
     "{% set ns.items = ns.items + [{'id': s.entity_id, 'name': s.name, 'domain': s.domain, " +
-    "'state': s.state, 'area': area_name(s.entity_id) or ''}] %}" +
+    "'state': s.state, 'area': area_name(s.entity_id) or '', " +
+    "'attributes': dict(s.attributes.items() | selectattr(0, 'in', keep))}] %}" +
     "{% endfor %}{{ ns.items | tojson }}";
 function isHaDomain(value) {
     return exports.HA_DOMAINS.includes(value);
@@ -38485,7 +39464,7 @@ function parseSnapshot(text) {
     for (const item of data) {
         if (typeof item !== "object" || item === null)
             continue;
-        const { id, name, domain, state, area } = item;
+        const { id, name, domain, state, area, attributes } = item;
         if (typeof id !== "string" || typeof domain !== "string" || !isHaDomain(domain))
             continue;
         devices.push({
@@ -38494,24 +39473,114 @@ function parseSnapshot(text) {
             domain,
             state: typeof state === "string" ? state : "unknown",
             area: typeof area === "string" ? area.trim() : "",
+            ...withAttributes(keptAttributes(attributes)),
         });
     }
     return devices;
 }
 exports.parseSnapshot = parseSnapshot;
-function byName(a, b) {
-    return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+/** Only HA_ATTRIBUTES, whatever else came along. */
+function keptAttributes(attributes) {
+    const kept = {};
+    if (typeof attributes !== "object" || attributes === null)
+        return kept;
+    for (const name of exports.HA_ATTRIBUTES)
+        if (name in attributes)
+            kept[name] = attributes[name];
+    return kept;
 }
-/** Rooms in name order with their devices, then the scenes, then the devices that are in no room. */
+exports.keptAttributes = keptAttributes;
+function withAttributes(attributes) {
+    return Object.keys(attributes).length > 0 ? { attributes } : {};
+}
+/** The list with live changes in it. Devices it does not know are left out; the same list when none of them is in it. */
+function applyChanges(devices, changes) {
+    const byId = new Map(changes.map((change) => [change.id, change]));
+    if (!devices.some((device) => byId.has(device.id)))
+        return devices;
+    return devices.filter((device) => !byId.get(device.id)?.gone).map((device) => {
+        const change = byId.get(device.id);
+        if (!change)
+            return device;
+        const { attributes: before, ...rest } = device;
+        return { ...rest, state: change.state ?? device.state, ...withAttributes({ ...before, ...change.attributes }) };
+    });
+}
+exports.applyChanges = applyChanges;
+// ---- reading one device ----
+function numberOf(device, name) {
+    const value = device.attributes?.[name];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function textOf(device, name) {
+    const value = device.attributes?.[name];
+    return typeof value === "string" ? value : "";
+}
+function listOf(device, name) {
+    const value = device.attributes?.[name];
+    return Array.isArray(value) ? value.filter((one) => typeof one === "string") : [];
+}
+function supports(device, feature) {
+    return ((numberOf(device, "supported_features") ?? 0) & feature) !== 0;
+}
+function deviceClass(device) {
+    return textOf(device, "device_class");
+}
+exports.deviceClass = deviceClass;
+/** Whether it only tells something: a thermometer, a door's contact. */
+function isReading(device) {
+    return exports.HA_SENSOR_DOMAINS.includes(device.domain);
+}
+exports.isReading = isReading;
+function isThermometer(device) {
+    return device.domain === "sensor" && deviceClass(device) === "temperature";
+}
+/** Whether Home Assistant knows how it is, and so can operate it. */
+function isReachable(device) {
+    return !HA_INACTIVE_STATES.includes(device.state);
+}
+exports.isReachable = isReachable;
+/** The modes a thermostat can be put in, such as off, heat and auto. */
+function climateModes(device) {
+    return device.domain === "climate" ? listOf(device, "hvac_modes") : [];
+}
+exports.climateModes = climateModes;
+/** What a thermostat is doing: "heating", "cooling", "idle", or "" when it does not say. */
+function climateAction(device) {
+    return device.domain === "climate" ? textOf(device, "hvac_action") : "";
+}
+exports.climateAction = climateAction;
+/** The temperature a thermostat feels. */
+function climateNow(device) {
+    return device.domain === "climate" ? numberOf(device, "current_temperature") : null;
+}
+exports.climateNow = climateNow;
+/** What can be operated first; then what stands open; then the thermometers. */
+function rank(device) {
+    return !isReading(device) ? 0 : device.domain === "binary_sensor" ? 1 : 2;
+}
+function byName(a, b) {
+    return rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+/**
+ * Rooms in name order with their devices, then the scenes and scripts, then
+ * the devices that are in no room. A sensor in no room is left out (it is
+ * more often a phone's than a home's), and so is a player that is not there:
+ * a server remembers every television and phone it ever met.
+ */
 function groupDevices(devices) {
     const scenes = [];
     const other = [];
     const rooms = new Map();
     for (const device of devices) {
-        if (device.domain === "scene")
+        if (device.domain === "media_player" && !isReachable(device))
+            continue;
+        if (ROUTINE_DOMAINS.includes(device.domain))
             scenes.push(device);
-        else if (!device.area)
-            other.push(device);
+        else if (!device.area) {
+            if (!isReading(device))
+                other.push(device);
+        }
         else
             rooms.set(device.area, [...(rooms.get(device.area) ?? []), device]);
     }
@@ -38525,12 +39594,13 @@ function groupDevices(devices) {
 }
 exports.groupDevices = groupDevices;
 function rowKind(device) {
-    if (device.domain === "scene")
+    if (ROUTINE_DOMAINS.includes(device.domain))
         return "scene";
-    return TOGGLE_DOMAINS.includes(device.domain) ? "toggle" : "value";
+    // What is not there has no switch to show, only that.
+    return TOGGLE_DOMAINS.includes(device.domain) && isReachable(device) ? "toggle" : "value";
 }
 exports.rowKind = rowKind;
-/** Whether a light, switch or fan is on. */
+/** Whether a light, switch, helper or fan is on. */
 function isOn(device) {
     return TOGGLE_DOMAINS.includes(device.domain) && device.state === "on";
 }
@@ -38539,29 +39609,242 @@ function countOn(devices) {
     return devices.filter(isOn).length;
 }
 exports.countOn = countOn;
-/** The state of a cover or lock as a word: "Open", "Locked", "Opening". */
-function stateLabel(device) {
-    const text = device.state.replace(/_/g, " ");
+/** The lights that are on, for turning them off together. */
+function lightsOn(devices) {
+    return devices.filter((device) => device.domain === "light" && isOn(device));
+}
+exports.lightsOn = lightsOn;
+/** One of Home Assistant's words, for reading: "heat_cool" is "Heat cool". */
+function wordLabel(word) {
+    const text = word.replace(/_/g, " ");
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
+exports.wordLabel = wordLabel;
+/** A temperature without a needless ".0". */
+function degrees(value) {
+    return `${Math.round(value * 10) / 10}°`;
+}
+exports.degrees = degrees;
+/** What each kind of sensor says when it is on, and when it is off. */
+function sensorWords(kind) {
+    if (HA_OPENING_CLASSES.includes(kind))
+        return ["Open", "Closed"];
+    if (HA_PRESENCE_CLASSES.includes(kind))
+        return ["Somebody", "Nobody"];
+    if (kind === "moisture")
+        return ["Leak", "Dry"];
+    return ["Alarm", "Clear"];
+}
+/** How a device is, in a word or two: "Open", "Locked", "40% open", "20.5° · Heating". */
+function stateLabel(device) {
+    if (!isReachable(device))
+        return wordLabel(device.state);
+    switch (device.domain) {
+        case "sensor": {
+            const value = Number(device.state);
+            if (!Number.isFinite(value))
+                return wordLabel(device.state);
+            return isThermometer(device) ? degrees(value) : `${Math.round(value)}%`;
+        }
+        case "binary_sensor":
+            return sensorWords(deviceClass(device))[device.state === "on" ? 0 : 1];
+        case "cover": {
+            const position = numberOf(device, "current_position");
+            return device.state === "open" && position !== null && position < PERCENT_MAX ? `${position}% open` : wordLabel(device.state);
+        }
+        case "climate": {
+            const now = climateNow(device);
+            const doing = wordLabel(climateAction(device) || device.state);
+            return now === null ? doing : `${degrees(now)} · ${doing}`;
+        }
+        case "media_player":
+            return device.state === "playing" ? textOf(device, "media_title") || "Playing" : wordLabel(device.state);
+        default:
+            return wordLabel(device.state);
+    }
+}
 exports.stateLabel = stateLabel;
-/** What a tap does, or null when the device cannot be operated now. */
+/** The name without its room in front, for a row on that room's page: "Kitchen lamp" is "Lamp" in the kitchen. */
+function nameInRoom({ area, name }) {
+    if (!area || !name.toLowerCase().startsWith(`${area.toLowerCase()} `))
+        return name;
+    return wordLabel(name.slice(area.length).trim()) || name;
+}
+exports.nameInRoom = nameInRoom;
+/** What somebody leaving the house would want to know, the dangerous first. */
+function concerns(devices) {
+    const found = [];
+    for (const device of devices) {
+        const kind = deviceClass(device);
+        if (device.domain === "binary_sensor" && device.state === "on") {
+            if (HA_DANGER_CLASSES.includes(kind))
+                found.push({ device, kind: "alert" });
+            else if (HA_OPENING_CLASSES.includes(kind))
+                found.push({ device, kind: "open" });
+        }
+        else if (device.domain === "lock" && HA_UNLOCKED_STATES.includes(device.state))
+            found.push({ device, kind: "open" });
+        else if (device.domain === "cover" && HA_ENTRANCE_CLASSES.includes(kind) && device.state === "open")
+            found.push({ device, kind: "open" });
+    }
+    return found.sort((a, b) => a.kind.localeCompare(b.kind) || a.device.name.localeCompare(b.device.name));
+}
+exports.concerns = concerns;
+/** A concern as one line: "Front door: unlocked". */
+function concernText({ device }) {
+    return `${device.name}: ${stateLabel(device).toLowerCase()}`;
+}
+exports.concernText = concernText;
+/**
+ * How warm it is: the middle one of what the thermostats feel, or of the
+ * thermometers, which a fridge or an attic does not move. Null without either.
+ */
+function warmth(devices) {
+    const felt = devices.map(climateNow).filter((value) => value !== null);
+    const read = devices.filter((device) => isThermometer(device) && isReachable(device)).map((device) => Number(device.state)).filter(Number.isFinite);
+    const values = (felt.length > 0 ? felt : read).sort((a, b) => a - b);
+    return values.length > 0 ? values[(values.length - 1) >> 1] : null;
+}
+exports.warmth = warmth;
+// ---- what a tap does ----
+/** What a tap does, or null when there is nothing to switch: a sensor, a thermostat (it opens its dial), a device that is not there. */
 function tapAction(device) {
-    if (HA_INACTIVE_STATES.includes(device.state))
+    if (isReading(device) || device.domain === "climate")
+        return null;
+    // A scene that was never run is "unknown", and can be run all the same.
+    if (device.domain === "scene" || device.domain === "script") {
+        return device.state === HA_UNAVAILABLE_STATE ? null : { domain: device.domain, service: "turn_on", confirm: false };
+    }
+    if (!isReachable(device))
         return null;
     switch (device.domain) {
-        case "scene":
-            return { domain: "scene", service: "turn_on", confirm: false };
         case "lock":
             // Locking is safe to do at once; unlocking asks first.
             return device.state === HA_LOCKED_STATE
                 ? { domain: "lock", service: "unlock", confirm: true }
                 : { domain: "lock", service: "lock", confirm: false };
+        case "cover":
+            return { domain: "cover", service: "toggle", confirm: device.state === "closed" && HA_ENTRANCE_CLASSES.includes(deviceClass(device)) };
+        case "media_player":
+            return { domain: "media_player", service: MEDIA_PAUSABLE_STATES.includes(device.state) ? "media_play_pause" : "turn_on", confirm: false };
+        case "vacuum":
+            return { domain: "vacuum", service: device.state === "cleaning" ? "return_to_base" : "start", confirm: false };
         default:
             return { domain: device.domain, service: "toggle", confirm: false };
     }
 }
 exports.tapAction = tapAction;
+// ---- more and less ----
+function percentLevel(value, step) {
+    return { value: Math.round(value), min: 0, max: PERCENT_MAX, step, unit: "%" };
+}
+/** How much of it there is now and how far it goes, or null for what is only on or off, or cannot be operated. */
+function levelOf(device) {
+    if (!isReachable(device))
+        return null;
+    switch (device.domain) {
+        case "light":
+            if (!listOf(device, "supported_color_modes").some((mode) => !ONOFF_COLOR_MODES.includes(mode)))
+                return null;
+            return percentLevel(isOn(device) ? ((numberOf(device, "brightness") ?? BRIGHTNESS_MAX) / BRIGHTNESS_MAX) * PERCENT_MAX : 0, PERCENT_STEP);
+        case "fan":
+            if (!supports(device, FAN_SET_SPEED))
+                return null;
+            return percentLevel(isOn(device) ? numberOf(device, "percentage") ?? PERCENT_MAX : 0, Math.max(PERCENT_STEP, numberOf(device, "percentage_step") ?? 0));
+        case "cover":
+            if (!supports(device, COVER_SET_POSITION))
+                return null;
+            return percentLevel(numberOf(device, "current_position") ?? (device.state === "closed" ? 0 : PERCENT_MAX), PERCENT_STEP);
+        case "media_player": {
+            const volume = numberOf(device, "volume_level");
+            return volume === null || !supports(device, MEDIA_VOLUME_SET) ? null : percentLevel(volume * PERCENT_MAX, VOLUME_STEP);
+        }
+        case "climate": {
+            const target = numberOf(device, "temperature");
+            if (target === null)
+                return null;
+            return { value: target, min: numberOf(device, "min_temp") ?? CLIMATE_MIN, max: numberOf(device, "max_temp") ?? CLIMATE_MAX,
+                step: numberOf(device, "target_temp_step") || CLIMATE_STEP, unit: "°" };
+        }
+        default:
+            return null;
+    }
+}
+exports.levelOf = levelOf;
+/** One step up (1) or down (-1) from `value`, on the dial's own steps and not past its ends. */
+function stepLevel(level, value, direction) {
+    const steps = (value - level.min) / level.step;
+    const next = direction > 0 ? Math.floor(steps + STEP_TOLERANCE) + 1 : Math.ceil(steps - STEP_TOLERANCE) - 1;
+    const stepped = Math.min(level.max, Math.max(level.min, level.min + next * level.step));
+    return level.unit === "%" ? Math.round(stepped) : Math.round(stepped * 100) / 100;
+}
+exports.stepLevel = stepLevel;
+function levelText(level, value = level.value) {
+    return level.unit === "°" ? degrees(value) : `${Math.round(value)}%`;
+}
+exports.levelText = levelText;
+/** What puts a device at `value` on its dial, or null for one without. */
+function levelAction(device, value) {
+    switch (device.domain) {
+        case "light":
+            return value > 0
+                ? { domain: "light", service: "turn_on", confirm: false, data: { brightness_pct: value } }
+                : { domain: "light", service: "turn_off", confirm: false };
+        case "fan":
+            return { domain: "fan", service: "set_percentage", confirm: false, data: { percentage: value } };
+        case "cover":
+            return { domain: "cover", service: "set_cover_position", confirm: false, data: { position: value } };
+        case "media_player":
+            return { domain: "media_player", service: "volume_set", confirm: false, data: { volume_level: value / PERCENT_MAX } };
+        case "climate":
+            return { domain: "climate", service: "set_temperature", confirm: false, data: { temperature: value } };
+        default:
+            return null;
+    }
+}
+exports.levelAction = levelAction;
+/**
+ * How a device will be once `action` has worked, shown until the server says
+ * how it is, so that a tap answers at once. What takes time shows as on its
+ * way ("Locking"). Null when there is nothing to show before the server does.
+ */
+function expectedAfter(device, action) {
+    const data = action.data ?? {};
+    const becomes = (state, attributes = {}) => ({ state, ...withAttributes({ ...device.attributes, ...attributes }) });
+    if (ROUTINE_DOMAINS.includes(device.domain))
+        return null;
+    switch (action.service) {
+        case "toggle":
+            return device.domain === "cover" ? becomes(device.state === "closed" ? "opening" : "closing") : becomes(isOn(device) ? "off" : "on");
+        case "turn_on":
+            return becomes("on", "brightness_pct" in data ? { brightness: Math.round((Number(data.brightness_pct) * BRIGHTNESS_MAX) / PERCENT_MAX) } : {});
+        case "turn_off":
+            return becomes("off");
+        case "lock":
+            return becomes("locking");
+        case "unlock":
+            return becomes("unlocking");
+        case "set_percentage":
+            return becomes(Number(data.percentage) > 0 ? "on" : "off", { percentage: Number(data.percentage) });
+        case "set_cover_position":
+            return becomes(Number(data.position) < (numberOf(device, "current_position") ?? 0) ? "closing" : "opening");
+        case "volume_set":
+            return becomes(device.state, { volume_level: Number(data.volume_level) });
+        case "set_temperature":
+            return becomes(device.state, { temperature: Number(data.temperature) });
+        case "set_hvac_mode":
+            return becomes(String(data.hvac_mode), { hvac_action: "" });
+        case "media_play_pause":
+            return becomes(device.state === "playing" ? "paused" : "playing");
+        case "start":
+            return becomes("cleaning");
+        case "return_to_base":
+            return becomes("returning");
+        default:
+            return null;
+    }
+}
+exports.expectedAfter = expectedAfter;
 /** HA's spoken answer to a command, from the conversation API's reply; null when it is not one. */
 function parseConversationReply(text) {
     let data;
@@ -38581,6 +39864,13 @@ function parseConversationReply(text) {
     };
 }
 exports.parseConversationReply = parseConversationReply;
+/** A device's state for the assistant, with its level or what a sensor reads. */
+function describeState(device) {
+    const level = levelOf(device);
+    if (device.domain === "climate" || isReading(device))
+        return stateLabel(device) + (level ? `, set to ${levelText(level)}` : "");
+    return level && level.value > 0 ? `${device.state}, ${levelText(level)}` : device.state;
+}
 /** The devices as lines for the assistant, optionally for one room. */
 function describeDevices(devices, room) {
     const groups = groupDevices(devices);
@@ -38603,7 +39893,7 @@ function describeDevices(devices, room) {
         for (const device of section.devices) {
             if (shown >= exports.HA_LIST_MAX_DEVICES)
                 break;
-            lines.push(`- ${device.name} (${device.domain}): ${device.state}`);
+            lines.push(`- ${device.name} (${device.domain}): ${describeState(device)}`);
             shown++;
         }
     }
@@ -38618,9 +39908,120 @@ function summarizeHome(devices) {
         .rooms.map((room) => ({ name: room.name, on: countOn(room.devices) }))
         .filter((room) => room.on > 0)
         .sort((a, b) => b.on - a.on || a.name.localeCompare(b.name));
-    return { on: countOn(devices), rooms };
+    return { on: countOn(devices), rooms, warmth: warmth(devices), concerns: concerns(devices) };
 }
 exports.summarizeHome = summarizeHome;
+
+} },
+"app/apps/home-assistant/ha-motion.ts": { imports: {"../../ui/menu-animation-pref":"app/ui/menu-animation-pref.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.HomeMotion = exports.failedKey = exports.doneKey = void 0;
+const menu_animation_pref_1 = require("../../ui/menu-animation-pref");
+/**
+ * Movement in the Home app. Every picture goes to the glasses over
+ * Bluetooth, so nothing moves for ever: a level glides to its new place, a
+ * fan turns for a few seconds after it is switched on or comes into view, and
+ * then the screen rests. How fast, or not at all, is the Menu animation
+ * setting.
+ *
+ * What moves is named by a key and asked for at every paint; while any of it
+ * is under way the window is drawn again.
+ */
+/** From one picture to the next. */
+const STEP_MS = 80;
+const GLIDE_MS = 320;
+/** Marks for `since`: an action worked, or did not. */
+const doneKey = (id) => `done:${id}`;
+exports.doneKey = doneKey;
+const failedKey = (id) => `failed:${id}`;
+exports.failedKey = failedKey;
+/** Quick at first, 0 to 1. */
+function eased(part) {
+    return 1 - Math.pow(1 - Math.min(1, Math.max(0, part)), 3);
+}
+class HomeMotion {
+    constructor(requestRender) {
+        this.requestRender = requestRender;
+        this.glides = new Map();
+        /** When each became active, or came into view. */
+        this.loops = new Map();
+        this.marks = new Map();
+        this.until = 0;
+        this.timer = null;
+    }
+    /** Where `key` is on its way to `value`. The first time it is simply there. */
+    glide(key, value) {
+        const now = Date.now(), ms = (0, menu_animation_pref_1.menuAnimationDurationMs)(GLIDE_MS);
+        const known = this.glides.get(key);
+        const at = known ? this.along(known, now, ms) : value;
+        if (!known || known.to !== value)
+            this.glides.set(key, { from: at, to: value, startedAt: now });
+        const glide = this.glides.get(key);
+        if (glide.from !== glide.to && now - glide.startedAt < ms)
+            this.keepDrawing(glide.startedAt + ms);
+        return this.along(glide, now, ms);
+    }
+    /**
+     * How far `key` is through its present round, 0 to 1, while it goes round:
+     * for `forMs` from when it became `active` or came into view. Null at rest.
+     */
+    loop(key, active, roundMs, forMs) {
+        const now = Date.now(), round = (0, menu_animation_pref_1.menuAnimationDurationMs)(roundMs);
+        if (!active || !round) {
+            this.loops.delete(key);
+            return null;
+        }
+        const since = this.loops.get(key) ?? now;
+        this.loops.set(key, since);
+        if (now - since >= forMs)
+            return null;
+        this.keepDrawing(since + forMs);
+        return ((now - since) % round) / round;
+    }
+    /** Another page is shown: what goes round on it does so from now. */
+    arrive() {
+        this.loops.clear();
+    }
+    /** Something happened to `key` just now; `since` then tells how far along showing that is. */
+    mark(key) {
+        this.marks.set(key, Date.now());
+        this.requestRender();
+    }
+    /** 0 to 1 over the `ms` after `mark`, whatever the speed of animations; null before and after. */
+    since(key, ms) {
+        const at = this.marks.get(key);
+        if (at === undefined)
+            return null;
+        const part = (Date.now() - at) / ms;
+        if (part >= 1) {
+            this.marks.delete(key);
+            return null;
+        }
+        this.keepDrawing(at + ms);
+        return part;
+    }
+    /** The window is out of sight: nothing is drawn until it is back. */
+    stop() {
+        if (this.timer !== null)
+            clearInterval(this.timer);
+        this.timer = null;
+        this.until = 0;
+    }
+    along(glide, now, ms) {
+        return ms ? glide.from + (glide.to - glide.from) * eased((now - glide.startedAt) / ms) : glide.to;
+    }
+    /** The picture after the last shows everything at rest. */
+    keepDrawing(until) {
+        this.until = Math.max(this.until, until);
+        this.timer ?? (this.timer = setInterval(() => {
+            if (Date.now() >= this.until)
+                this.stop();
+            this.requestRender();
+        }, STEP_MS));
+    }
+}
+exports.HomeMotion = HomeMotion;
 
 } },
 "app/apps/home-assistant/ha-settings.ts": { imports: {"../../native/settings-store":"app/native/settings-store.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
@@ -38696,67 +40097,83 @@ function openHomeSettings(ctx) {
 exports.openHomeSettings = openHomeSettings;
 
 } },
-"app/apps/home-assistant/home-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../ui/menu":"app/ui/menu.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","./ha-settings":"app/apps/home-assistant/ha-settings.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","./ha-client":"app/apps/home-assistant/ha-client.ts","./ha-model":"app/apps/home-assistant/ha-model.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/apps/home-assistant/home-app.ts": { imports: {"../../graphics/ui-fonts":"app/graphics/ui-fonts.ts","../../graphics/textwrap":"app/graphics/textwrap.ts","../../ui/halo/halo":"app/ui/halo/halo.ts","../../ui/menu":"app/ui/menu.ts","../../ui/metrics":"app/ui/metrics.ts","../../ui/dashboard-settings":"app/ui/dashboard-settings.ts","./ha-settings":"app/apps/home-assistant/ha-settings.ts","../../ui/shell/in-process-window":"app/ui/shell/in-process-window.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","./ha-actions":"app/apps/home-assistant/ha-actions.ts","./ha-adjust":"app/apps/home-assistant/ha-adjust.ts","./ha-answer":"app/apps/home-assistant/ha-answer.ts","./ha-client":"app/apps/home-assistant/ha-client.ts","./ha-icons":"app/apps/home-assistant/ha-icons.ts","./ha-look":"app/apps/home-assistant/ha-look.ts","./ha-model":"app/apps/home-assistant/ha-model.ts","./ha-motion":"app/apps/home-assistant/ha-motion.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createHomeAppWindow = exports.HOME_SURFACE_ID = exports.HOME_WINDOW_ID = void 0;
 const ui_fonts_1 = require("../../graphics/ui-fonts");
 const textwrap_1 = require("../../graphics/textwrap");
+const halo_1 = require("../../ui/halo/halo");
 const menu_1 = require("../../ui/menu");
 const metrics_1 = require("../../ui/metrics");
 const dashboard_settings_1 = require("../../ui/dashboard-settings");
 const ha_settings_1 = require("./ha-settings");
 const in_process_window_1 = require("../../ui/shell/in-process-window");
 const shell_1 = require("../../ui/shell/shell");
+const ha_actions_1 = require("./ha-actions");
+const ha_adjust_1 = require("./ha-adjust");
+const ha_answer_1 = require("./ha-answer");
 const ha_client_1 = require("./ha-client");
+const ha_icons_1 = require("./ha-icons");
+const ha_look_1 = require("./ha-look");
 const ha_model_1 = require("./ha-model");
+const ha_motion_1 = require("./ha-motion");
 exports.HOME_WINDOW_ID = "home-assistant";
 exports.HOME_SURFACE_ID = "window:home-assistant";
 const ROOT_TITLE = "Home";
+const CONCERNS_TITLE = "Needs a look";
 const SCENES_TITLE = "Scenes";
 const OTHER_TITLE = "Other";
-/** How often the lists refresh while the window is in front and the display is on. */
-const POLL_INTERVAL_MS = 10000;
-/** A second refresh after an action, for devices that report their new state late. */
-const REFRESH_AFTER_ACTION_MS = 1500;
-const PAGE_LAYOUT = { page: true };
-/** The confirm menu opens on Cancel. */
-const CONFIRM_CANCEL_INDEX = 1;
-/** The widest a device's name may be in the confirm menu's title. */
-const CONFIRM_TITLE_MAX_PX = 240;
-/** Row text brightness, as the other menus use it. */
-const TEXT_VALUE = 200;
-const TEXT_SELECTED_VALUE = 255;
-const TEXT_DIM_VALUE = 110;
+/** Pages that are no room: their line says only what they are. */
+const PLAIN_TITLES = { [CONCERNS_TITLE]: "triangle-alert", [SCENES_TITLE]: "sparkles" };
+/** Icons of a row and of the line over the rows, and the gap after a row's. */
+const ROW_ICON_PX = 18;
+const ROW_ICON_GAP_PX = 10;
+const SUMMARY_ICON_PX = 16;
 /** Room a row keeps free for its switch, its submenu triangle, and a gap before its value. */
 const TOGGLE_RESERVE_PX = 48;
 const ARROW_RESERVE_PX = 20;
 const VALUE_GAP_PX = 12;
-const LABEL_GAP_PX = 8;
-const MIN_LABEL_WIDTH_PX = 40;
+const MIN_LABEL_WIDTH_PX = 80;
+/** The most of a row its value takes: a song's title can be long. */
+const VALUE_SHARE = 0.5;
+/** How long a scene's row says that it ran. */
+const DONE_MS = 1500;
 /**
  * One page of the Home app: the rooms (when `pick` is null) or one group's
  * devices. It rebuilds its rows whenever the shared snapshot changes, keeping
  * the highlight on the same row.
  */
 class HomeListLayer {
-    constructor(title, pick) {
-        this.title = title;
+    constructor(heading, pick, motion) {
+        this.heading = heading;
         this.pick = pick;
+        this.motion = motion;
         this.menu = null;
         this.keys = [];
         this.builtVersion = -1;
+        motion.arrive();
+    }
+    /** What this page is about: one room's devices, or all of them. */
+    devices() {
+        const { devices } = ha_client_1.homeAssistant.snapshot();
+        return this.pick ? this.pick((0, ha_model_1.groupDevices)(devices), devices) : devices;
+    }
+    /** The device the highlight is on, if it is on one. */
+    selectedDevice() {
+        const index = this.menu?.selectedIndex ?? null;
+        return this.pick && index !== null ? this.devices().find((device) => device.id === this.keys[index]) ?? null : null;
     }
     current() {
         const { version } = ha_client_1.homeAssistant.snapshot();
         if (!this.menu || version !== this.builtVersion) {
-            const { items, keys } = this.pick ? this.deviceRows(this.pick) : this.roomRows();
+            const { items, keys } = this.pick ? this.deviceRows() : this.roomRows();
             const selectedKey = this.menu?.selectedIndex != null ? this.keys[this.menu.selectedIndex] : undefined;
             const index = keys.indexOf(selectedKey);
             this.keys = keys;
             this.builtVersion = version;
             if (!this.menu)
-                this.menu = new menu_1.MenuLayer(this.title, items, PAGE_LAYOUT);
+                this.menu = new menu_1.MenuLayer(this.heading, items, { page: true, drawTitle: (image, x, y, width) => this.drawTitle(image, x, y, width) });
             else
                 this.menu.setItems(items, index >= 0 ? index : undefined);
         }
@@ -38771,28 +40188,113 @@ class HomeListLayer {
         }
         const groups = (0, ha_model_1.groupDevices)(snapshot.devices);
         const result = { items: [], keys: [] };
-        const add = (title, on, pick) => {
-            result.items.push(groupRow(title, on, pick));
+        const add = (title, look, value, pick) => {
+            result.items.push(this.groupRow(title, look, value, pick));
             result.keys.push(`group:${title}`);
         };
+        const found = (0, ha_model_1.concerns)(snapshot.devices);
+        if (found.length > 0) {
+            add(CONCERNS_TITLE, (0, ha_icons_1.plainLook)(found[0].kind === "alert" ? "siren" : "door-open"), found.length === 1 ? (0, ha_model_1.concernText)(found[0]) : `${found.length}`, (_, devices) => (0, ha_model_1.concerns)(devices).map((concern) => concern.device));
+        }
         for (const room of groups.rooms) {
-            add(room.name, (0, ha_model_1.countOn)(room.devices), (all) => all.rooms.find((candidate) => candidate.name === room.name)?.devices ?? []);
+            const on = (0, ha_model_1.countOn)(room.devices);
+            add(room.name, (0, ha_icons_1.plainLook)((0, ha_icons_1.roomIcon)(room.name), on > 0), roomValue(room.devices), (all) => all.rooms.find((candidate) => candidate.name === room.name)?.devices ?? []);
         }
         if (groups.scenes.length > 0)
-            add(SCENES_TITLE, 0, (all) => all.scenes);
+            add(SCENES_TITLE, (0, ha_icons_1.plainLook)("sparkles", false), "", (all) => all.scenes);
         if (groups.other.length > 0)
-            add(OTHER_TITLE, (0, ha_model_1.countOn)(groups.other), (all) => all.other);
+            add(OTHER_TITLE, (0, ha_icons_1.plainLook)("house", (0, ha_model_1.countOn)(groups.other) > 0), roomValue(groups.other), (all) => all.other);
         if (result.items.length === 0 && !snapshot.error)
             return statusRows("No devices");
         return withErrorRow(result, snapshot.error);
     }
-    deviceRows(pick) {
-        const snapshot = ha_client_1.homeAssistant.snapshot();
-        const devices = pick((0, ha_model_1.groupDevices)(snapshot.devices));
+    deviceRows() {
+        const { error } = ha_client_1.homeAssistant.snapshot();
+        const devices = this.devices();
         const key = ha_client_1.homeAssistant.configKey();
-        if (devices.length === 0 && !snapshot.error)
+        if (devices.length === 0 && !error)
             return statusRows("No devices");
-        return withErrorRow({ items: devices.map((device) => deviceRow(device, key)), keys: devices.map((device) => device.id) }, snapshot.error);
+        return withErrorRow({ items: devices.map((device) => this.deviceRow(device, key)), keys: devices.map((device) => device.id) }, error);
+    }
+    /** The line over the rows: what is on, how warm it is, and at the top what stands open. */
+    drawTitle(image, x, y, width) {
+        const font = (0, halo_1.haloFont)("caption");
+        const devices = this.devices();
+        const on = (0, ha_model_1.countOn)(devices), warm = (0, ha_model_1.warmth)(devices);
+        const parts = [{ look: (0, ha_icons_1.plainLook)("lightbulb", on > 0), text: on > 0 ? `${on} on` : "Nothing on", value: halo_1.HALO_DIM }];
+        if (warm !== null)
+            parts.push({ look: (0, ha_icons_1.plainLook)("thermometer"), text: (0, ha_model_1.degrees)(warm), value: halo_1.HALO_DIM });
+        const icon = !ha_client_1.homeAssistant.snapshot().loaded || devices.length === 0 ? "house" : PLAIN_TITLES[this.heading];
+        if (icon)
+            parts.splice(0, parts.length, { look: (0, ha_icons_1.plainLook)(icon, false), text: this.heading, value: halo_1.HALO_DIM });
+        else if (this.pick)
+            parts.unshift({ look: (0, ha_icons_1.plainLook)((0, ha_icons_1.roomIcon)(this.heading)), text: this.heading, value: halo_1.HALO_BRIGHT });
+        (0, ha_look_1.drawSummary)(image, font, parts, x, y + (0, ui_fonts_1.getDefaultSmallFont)().lineHeight - font.lineHeight, width, SUMMARY_ICON_PX);
+    }
+    /** A row that opens a room's (or the scenes') page, with what is on there and how warm it is. */
+    groupRow(title, look, value, pick) {
+        return {
+            label: title,
+            onSelect: (ctx) => ctx.stack.push(new HomeListLayer(title, pick, this.motion)),
+            render: (args) => {
+                const { image, x, y, width, height, selected, text } = args;
+                const font = (0, ui_fonts_1.getDefaultSmallFont)();
+                const valueRight = x + width - ARROW_RESERVE_PX;
+                const shown = value ? (0, textwrap_1.truncateText)(font, value, (valueRight - x) * VALUE_SHARE) : "";
+                const valueWidth = shown ? font.measureText(shown) + VALUE_GAP_PX : 0;
+                const textX = this.drawRowIcon(args, look);
+                image.drawText(font, textX, y + metrics_1.LIST_ROW_TEXT_INSET, (0, textwrap_1.truncateText)(font, text, Math.max(MIN_LABEL_WIDTH_PX, valueRight - textX - valueWidth)), (0, menu_1.menuRowTextValue)(selected, false));
+                if (shown)
+                    image.drawText(font, valueRight - font.measureText(shown), y + metrics_1.LIST_ROW_TEXT_INSET, shown, halo_1.HALO_DIM);
+                (0, menu_1.drawSubmenuIndicator)(image, font, x, y, width, height, (0, menu_1.menuRowTextValue)(selected, false));
+            },
+        };
+    }
+    deviceRow(device, key) {
+        const action = (0, ha_model_1.tapAction)(device);
+        const modes = (0, ha_model_1.climateModes)(device);
+        const dial = !action && (0, ha_model_1.levelOf)(device) !== null;
+        const kind = (0, ha_model_1.rowKind)(device);
+        return {
+            label: device.name,
+            disabled: !action && !dial && modes.length === 0,
+            onSelect: (ctx) => {
+                if (action)
+                    (0, ha_actions_1.tapDevice)(ctx, device, key, this.motion);
+                else if (dial)
+                    this.openDial(ctx, device, key);
+                else
+                    (0, ha_actions_1.openClimateModes)(ctx, device, key, this.motion);
+            },
+            render: (args) => {
+                const { image, x, y, width, selected } = args;
+                const font = (0, ui_fonts_1.getDefaultSmallFont)();
+                const textX = this.drawRowIcon(args, (0, ha_look_1.movingLook)(device, this.motion), (0, ha_look_1.shake)(device, this.motion));
+                const room = x + width - textX;
+                const name = this.heading === device.area ? (0, ha_model_1.nameInRoom)(device) : device.name;
+                if (kind === "toggle") {
+                    const level = (0, ha_model_1.isOn)(device) ? (0, ha_model_1.levelOf)(device) : null;
+                    const value = level ? (0, ha_model_1.levelText)(level) : "";
+                    const valueWidth = value ? font.measureText(value) + VALUE_GAP_PX : 0;
+                    if (value)
+                        image.drawText(font, x + width - TOGGLE_RESERVE_PX - font.measureText(value), y + metrics_1.LIST_ROW_TEXT_INSET, value, halo_1.HALO_DIM);
+                    // Its switch does not slide by itself (no motionKey): over the filled row that leaves a black box while it does. The icon moves.
+                    (0, menu_1.drawToggleMenuItem)(image, font, textX, y, room, (0, textwrap_1.truncateText)(font, name, room - TOGGLE_RESERVE_PX - valueWidth), (0, ha_model_1.isOn)(device), selected);
+                    return;
+                }
+                const value = kind === "scene" ? (this.motion.since((0, ha_motion_1.doneKey)(device.id), DONE_MS) === null ? "" : "Done")
+                    : (0, textwrap_1.truncateText)(font, (0, ha_model_1.stateLabel)(device), room * VALUE_SHARE);
+                (0, menu_1.drawRightValueMenuItem)(image, font, textX, y, room, (0, textwrap_1.truncateText)(font, name, room - font.measureText(value) - VALUE_GAP_PX), value);
+            },
+        };
+    }
+    /** Draw a row's icon in the middle of its height; returns where its text starts. */
+    drawRowIcon({ image, x, y, height }, look, aside = 0) {
+        (0, ha_look_1.drawIcon)(image, look, x + aside, y + (height - ROW_ICON_PX) / 2, ROW_ICON_PX);
+        return x + ROW_ICON_PX + ROW_ICON_GAP_PX;
+    }
+    openDial(ctx, device, key) {
+        ctx.stack.push(new ha_adjust_1.HomeAdjustLayer(device.id, device.name, key, this.motion));
     }
     paint(ctx, paintBelow) {
         return this.current().paint(ctx, paintBelow);
@@ -38800,6 +40302,11 @@ class HomeListLayer {
     async handleInput(event, ctx) {
         await this.current().handleInput(event, ctx);
     }
+}
+/** What a room's row says: "3 on · 20.5°". */
+function roomValue(devices) {
+    const on = (0, ha_model_1.countOn)(devices), warm = (0, ha_model_1.warmth)(devices);
+    return [on > 0 ? `${on} on` : "", warm === null ? "" : (0, ha_model_1.degrees)(warm)].filter(Boolean).join(halo_1.HALO_SEPARATOR);
 }
 function rows(items, keys) {
     return { items, keys };
@@ -38814,115 +40321,48 @@ function withErrorRow(result, error) {
         return result;
     return rows([...result.items, { label: (0, ha_model_1.errorText)(error), onSelect: (ctx) => (0, ha_settings_1.openHomeSettings)(ctx) }], [...result.keys, "error"]);
 }
-/** A row that opens a room's (or the scenes') page, with how many of its devices are on. */
-function groupRow(title, on, pick) {
-    return {
-        label: title,
-        onSelect: (ctx) => ctx.stack.push(new HomeListLayer(title, pick)),
-        render: ({ image, x, y, width, height, selected, text }) => {
-            const font = (0, ui_fonts_1.getDefaultSmallFont)();
-            const value = selected ? TEXT_SELECTED_VALUE : TEXT_VALUE;
-            const count = on > 0 ? `${on} on` : "";
-            const countWidth = count ? font.measureText(count) + LABEL_GAP_PX : 0;
-            const name = (0, textwrap_1.truncateText)(font, text, Math.max(MIN_LABEL_WIDTH_PX, width - ARROW_RESERVE_PX - countWidth));
-            image.drawText(font, x, y + metrics_1.LIST_ROW_TEXT_INSET, name, value);
-            if (count)
-                image.drawText(font, x + font.measureText(name) + LABEL_GAP_PX, y + metrics_1.LIST_ROW_TEXT_INSET, count, TEXT_DIM_VALUE);
-            (0, menu_1.drawSubmenuIndicator)(image, font, x, y, width, height, value);
+/** App-specific entries for the window's context menu: for the device under the highlight, then the page, then the app. */
+function homeMenuItems(page, motion) {
+    const items = [];
+    // Each pops the menu first, so that what it opens goes over the page, and closing that lands back on it.
+    const add = (label, act) => items.push({
+        label,
+        onSelect: (ctx) => {
+            ctx.stack.pop();
+            return act(ctx);
         },
-    };
+    });
+    const key = ha_client_1.homeAssistant.configKey();
+    const device = page?.selectedDevice() ?? null;
+    if (page && device && (0, ha_model_1.levelOf)(device))
+        add("Adjust", (ctx) => page.openDial(ctx, device, key));
+    if (device && (0, ha_model_1.climateModes)(device).length > 0)
+        add("Mode", (ctx) => (0, ha_actions_1.openClimateModes)(ctx, device, key, motion));
+    const lights = page ? (0, ha_model_1.lightsOn)(page.devices()) : [];
+    if (lights.length > 0)
+        add(`Lights off (${lights.length})`, () => (0, ha_actions_1.runAction)(lights, { domain: "light", service: "turn_off", confirm: false }, key, motion));
+    add("Say a command", () => { shell_1.shell.startVoiceInput(); });
+    add("Refresh", () => ha_client_1.homeAssistant.refresh());
+    add("Settings", (ctx) => (0, ha_settings_1.openHomeSettings)(ctx));
+    return items;
 }
-function deviceRow(device, key) {
-    const action = (0, ha_model_1.tapAction)(device);
-    const item = {
-        label: device.name,
-        disabled: action === null,
-        onSelect: (ctx) => activate(ctx, device, action, key),
-    };
-    const kind = (0, ha_model_1.rowKind)(device);
-    if (kind === "toggle") {
-        item.render = ({ image, x, y, width, selected }) => {
-            const font = (0, ui_fonts_1.getDefaultSmallFont)();
-            (0, menu_1.drawToggleMenuItem)(image, font, x, y, width, (0, textwrap_1.truncateText)(font, device.name, width - TOGGLE_RESERVE_PX), (0, ha_model_1.isOn)(device), selected, `home:${device.id}`);
-        };
-    }
-    else if (kind === "value") {
-        item.render = ({ image, x, y, width }) => {
-            const font = (0, ui_fonts_1.getDefaultSmallFont)();
-            const value = (0, ha_model_1.stateLabel)(device);
-            (0, menu_1.drawRightValueMenuItem)(image, font, x, y, width, (0, textwrap_1.truncateText)(font, device.name, width - font.measureText(value) - VALUE_GAP_PX), value);
-        };
-    }
-    return item;
-}
-/** Do what a tap on the device means; unlocking asks first. */
-function activate(ctx, device, action, key) {
-    if (!action)
-        return;
-    if (!action.confirm) {
-        void runAction(device, action, key);
-        return;
-    }
-    const title = (0, textwrap_1.truncateText)((0, ui_fonts_1.getDefaultSmallFont)(), device.name, CONFIRM_TITLE_MAX_PX);
-    (0, menu_1.openModalMenu)(ctx, title, [
-        {
-            label: "Unlock",
-            onSelect: (confirmCtx) => {
-                confirmCtx.stack.pop();
-                void runAction(device, action, key);
-            },
-        },
-        { label: "Cancel", onSelect: (confirmCtx) => confirmCtx.stack.pop() },
-    ], CONFIRM_CANCEL_INDEX);
-}
-async function runAction(device, action, key) {
-    // A confirmation can outlive the server or account that supplied its row.
-    if (key !== ha_client_1.homeAssistant.configKey()) {
-        shell_1.shell.showAlert("Home Assistant changed. Select the device again.");
-        return;
-    }
-    const error = await ha_client_1.homeAssistant.runService(action, device.id);
-    if (error)
-        shell_1.shell.showAlert((0, ha_model_1.errorText)(error));
-    await ha_client_1.homeAssistant.refresh();
-    setTimeout(() => void ha_client_1.homeAssistant.refresh(), REFRESH_AFTER_ACTION_MS);
-}
-/** App-specific entries for the window's context menu. */
-function homeMenuItems() {
-    return [
-        {
-            label: "Refresh",
-            onSelect: async (ctx) => {
-                ctx.stack.pop();
-                await ha_client_1.homeAssistant.refresh();
-            },
-        },
-        {
-            label: "Settings",
-            onSelect: (ctx) => {
-                // Pop the menu first so closing the settings modal lands back on the list.
-                ctx.stack.pop();
-                (0, ha_settings_1.openHomeSettings)(ctx);
-            },
-        },
-    ];
-}
-/** The Home app: rooms, then their devices, refreshed while it is in front. */
+/** The Home app: rooms, then their devices, then a device's dial; kept up to date while it is in front. */
 function createHomeAppWindow(options) {
     let created = null;
-    let poll = null;
+    let stopWatching = null;
     let foreground = true;
     let screenOn = true;
     let configKey = ha_client_1.homeAssistant.configKey();
-    const syncPolling = () => {
+    const motion = new ha_motion_1.HomeMotion(() => created?.requestRender());
+    const root = new HomeListLayer(ROOT_TITLE, null, motion);
+    const syncWatching = () => {
         const active = foreground && screenOn;
-        if (active && poll === null) {
-            void ha_client_1.homeAssistant.refresh();
-            poll = setInterval(() => void ha_client_1.homeAssistant.refresh(), POLL_INTERVAL_MS);
-        }
-        else if (!active && poll !== null) {
-            clearInterval(poll);
-            poll = null;
+        if (active)
+            stopWatching ?? (stopWatching = ha_client_1.homeAssistant.watch());
+        else {
+            stopWatching?.();
+            stopWatching = null;
+            motion.stop();
         }
     };
     const unsubscribers = [
@@ -38937,6 +40377,18 @@ function createHomeAppWindow(options) {
             void ha_client_1.homeAssistant.refresh();
         }),
     ];
+    /** The page of this app on top of its window, or null under a menu or a dialog. */
+    const topPage = () => {
+        let page = null;
+        if (created?.stack.isAtBase())
+            return root;
+        created?.stack.topMatches((layer) => {
+            if (layer instanceof HomeListLayer || layer instanceof ha_adjust_1.HomeAdjustLayer || layer instanceof ha_answer_1.HomeAnswerLayer)
+                page = layer;
+            return false;
+        });
+        return page;
+    };
     created = (0, in_process_window_1.createInProcessWindow)({
         appId: "home-assistant",
         windowId: exports.HOME_WINDOW_ID,
@@ -38944,30 +40396,45 @@ function createHomeAppWindow(options) {
         iconLetter: "Ha",
         icon: "house",
         closeable: true,
-        menuItems: homeMenuItems,
+        menuItems: () => {
+            const page = topPage();
+            return homeMenuItems(page instanceof HomeListLayer ? page : null, motion);
+        },
+        where: () => {
+            const page = topPage();
+            return page && page !== root ? `${ROOT_TITLE}${halo_1.HALO_SEPARATOR}${page.heading}` : ROOT_TITLE;
+        },
+        // Words typed or said into the app go to the house.
+        receiveTextInput: (text) => {
+            if (!text.trim() || !created)
+                return;
+            created.stack.popIfTop((layer) => layer instanceof ha_answer_1.HomeAnswerLayer);
+            created.stack.push(new ha_answer_1.HomeAnswerLayer(text.trim(), created.requestRender));
+            created.requestRender();
+        },
         actions: options.actions,
-        baseLayer: new in_process_window_1.YieldAtRootLayer(new HomeListLayer(ROOT_TITLE, null)),
+        baseLayer: new in_process_window_1.YieldAtRootLayer(root),
         submitFrame: options.submitFrame,
         setSurfaceVisible: options.setSurfaceVisible,
         removeSurface: options.removeSurface,
         reconfigureSurface: options.reconfigureSurface,
         onForegroundChanged: (isForeground) => {
             foreground = isForeground;
-            syncPolling();
+            syncWatching();
         },
         setScreenOn: (on) => {
             screenOn = on;
-            syncPolling();
+            syncWatching();
         },
         onClosed: () => {
             foreground = false;
-            syncPolling();
+            syncWatching();
             for (const unsubscribe of unsubscribers)
                 unsubscribe();
             options.onClosed();
         },
     });
-    syncPolling();
+    syncWatching();
     return created;
 }
 exports.createHomeAppWindow = createHomeAppWindow;
@@ -100581,7 +102048,9 @@ class MenuLayer {
         let fixedTop = padding.top;
         if (this.title) {
             const titleY = padding.top + PAGE_TITLE_OFFSET_Y;
-            if ((0, halo_1.haloStyle)())
+            if (layout.drawTitle)
+                layout.drawTitle(image, x + MENU_ROW_TEXT_INSET, titleY, rowsWidth - 2 * MENU_ROW_TEXT_INSET);
+            else if ((0, halo_1.haloStyle)())
                 image.drawText((0, halo_1.haloFont)("caption"), x + halo_1.HALO_ROW_INSET, titleY + font.lineHeight - (0, halo_1.haloFont)("caption").lineHeight, this.title, halo_1.HALO_DIM);
             else
                 image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);

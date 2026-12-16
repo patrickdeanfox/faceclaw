@@ -126,6 +126,8 @@ export type MenuPageLayout = {
   width?: number;
   /** Dim hint line pinned above the window's bottom padding, below the rows. */
   footer?: MenuFooter;
+  /** Draws the title's line in place of its text, from (x, y), in the rows' text column (the Home app's icons and numbers). */
+  drawTitle?: (image: GrayImage, x: number, y: number, width: number) => void;
 };
 
 /** A fixed footer line, or one computed at paint time for the available width. */
@@ -629,7 +631,8 @@ export class MenuLayer implements Layer {
     let fixedTop = padding.top;
     if (this.title) {
       const titleY = padding.top + PAGE_TITLE_OFFSET_Y;
-      if (haloStyle()) image.drawText(haloFont("caption"), x + HALO_ROW_INSET, titleY + font.lineHeight - haloFont("caption").lineHeight, this.title, HALO_DIM);
+      if (layout.drawTitle) layout.drawTitle(image, x + MENU_ROW_TEXT_INSET, titleY, rowsWidth - 2 * MENU_ROW_TEXT_INSET);
+      else if (haloStyle()) image.drawText(haloFont("caption"), x + HALO_ROW_INSET, titleY + font.lineHeight - haloFont("caption").lineHeight, this.title, HALO_DIM);
       else image.drawText(font, x + MENU_ROW_TEXT_INSET, titleY, this.title, 220);
       top = fixedTop = titleY + menuTitleHeight(font) + PAGE_TITLE_GAP;
     }
