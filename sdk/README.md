@@ -275,6 +275,7 @@ All return promises unless noted.
 | `sdk.compass(fn)` | Not a promise. Heading updates; returns a function that stops them |
 | `sdk.buzz(steps)` | A tone sequence on the glasses: `[{ freq, ms }]` |
 | `sdk.sound.say(mood)` | A short robot sound, the ones Faceclaw's assistant makes: `sdk.sound.MOODS` lists them. Silent while the app is hidden or the microphone listens |
+| `sdk.sound.signal(name)` | A short sound with one meaning, the same every time: `"yes"`, `"no"`, `"attention"`, `"needs-input"`, `"waiting"` (quiet) or `"alert"`, listed in `sdk.sound.SIGNALS`. The assistant and notifications use the same ones, so use each only for what it means. Silent while the app is hidden or the microphone listens |
 | `sdk.sound.guide(kind)` | Not a promise. Beeps that follow a live reading; returns `{ set(reading), stop() }`. `"bearing"` takes the degrees the wearer faces off a target, minus when left of it: low beeps mean turn left, high ones turn right, silence means facing it. `"nearness"` takes 0 (far) to 1 (here): faster and higher the nearer. It falls silent 3 seconds after the last reading. One guide at a time |
 | `sdk.keepScreenOn(on)`, `sdk.quit()` | Not promises |
 | `sdk.notify(text)` | A short notice over whatever is on the glasses, with the app's name. Up to 200 characters, one every 10 seconds |

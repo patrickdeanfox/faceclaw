@@ -206,6 +206,7 @@ interface FaceclawDeviceStatus {
   charging: boolean;
 }
 
+type FaceclawSignal = "yes" | "no" | "attention" | "needs-input" | "waiting" | "alert";
 type FaceclawMood = "listening" | "thinking" | "working" | "done" | "unsure" | "error" | "happy" | "sad" | "sleepy" | "surprised";
 
 interface FaceclawSdk {
@@ -383,8 +384,11 @@ interface FaceclawSdk {
   /** The glasses' robot voice, and beeps that follow a reading. Silent while the app is hidden or the microphone listens. */
   sound: {
     readonly MOODS: FaceclawMood[];
+    readonly SIGNALS: FaceclawSignal[];
     /** A short robot sound. */
     say(mood: FaceclawMood): Promise<void>;
+    /** A short sound with one meaning, the same every time, that the wearer knows by heart. */
+    signal(signal: FaceclawSignal): Promise<void>;
     /**
      * Beeps that follow a reading until stopped; a new guide ends the one before.
      * "bearing": degrees the wearer faces off the target, minus when left of it. Low beeps mean turn left, high ones turn right, silence means facing it.

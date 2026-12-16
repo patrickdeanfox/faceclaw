@@ -764,7 +764,7 @@ export const notificationSoundsSetting = new ConfigSettingBoolean({
   label: "Notification sounds",
   storageKey: "notifications.sounds",
   defaultValue: false,
-  description: "A short sound on the glasses with each notification that pops up: one for messages, one for calls and one for the rest.",
+  description: "A short sound on the glasses with each notification that pops up: one for messages, one for calls, an alert for alarms and errors, and one for the rest.",
 });
 
 /** Whether a newly posted phone notification from this app pops up on the glasses (the global setting, then the app's filter toggle). */
@@ -1152,7 +1152,7 @@ export const assistantSoundsSetting = new ConfigSettingEnum<AssistantSounds>({
   defaultValue: "few",
   values: ["off", "few", "all"],
   formatValue: (value) => assistantSoundsLabels[value] ?? value,
-  description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while it thinks and works.",
+  description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while you wait and it works.",
 });
 
 export const assistantCompanionSetting = new ConfigSettingBoolean({

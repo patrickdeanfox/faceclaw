@@ -24,8 +24,9 @@ function harness() {
   vm.createContext(win);
   vm.runInContext(FACECLAW_SDK_SCRIPT, win);
   const { MOODS } = load("app/ui/voice-moods.ts"), { GUIDE_KINDS } = load("app/ui/guides/guide-voice.ts");
+  const { SIGNALS, signalSteps } = load("app/ui/signals.ts");
   const { payloadSteps } = load("app/ui/sound-effects.ts");
-  return { sdk: win.faceclawSdk, host, played, timers, MOODS, GUIDE_KINDS, pitch: () => payloadSteps(played.at(-1).payload)[0].freq,
+  return { sdk: win.faceclawSdk, host, played, timers, MOODS, GUIDE_KINDS, SIGNALS, signalSteps, payloadSteps, pitch: () => payloadSteps(played.at(-1).payload)[0].freq,
     pass: (ms) => { for (const end = now + ms; now < end;) { now += 100; for (const run of [...timers.values()]) run(); } } };
 }
 
@@ -39,6 +40,17 @@ test("the page knows the same moods and guides as the phone, and can say each mo
   for (const kind of GUIDE_KINDS) sdk.sound.guide(kind).stop();
   assert.throws(() => sdk.sound.guide("smell"), /bearing or nearness/);
   assert.equal(sdk.supports("sound"), true);
+});
+
+test("the page knows the same signals as the phone, and each plays as it is, an alert above the voice", async () => {
+  const { sdk, played, SIGNALS, signalSteps, payloadSteps } = harness();
+  assert.deepEqual([...sdk.sound.SIGNALS], [...SIGNALS]);
+  for (const signal of sdk.sound.SIGNALS) {
+    await sdk.sound.signal(signal);
+    assert.equal(JSON.stringify(payloadSteps(played.at(-1).payload)), JSON.stringify(signalSteps(signal)), signal);
+    assert.equal(played.at(-1).kind, signal === "alert" ? "notification" : "voice");
+  }
+  await assert.rejects(sdk.sound.signal("maybe"), /no signal "maybe"/);
 });
 
 test("a bearing guide says which way to turn, the short way round, and falls silent with old readings", () => {

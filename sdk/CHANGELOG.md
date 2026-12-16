@@ -21,7 +21,7 @@ Not yet released; the list below is what version 1 holds so far.
 - Captions: `captions.start`, `captions.stop`, `captions.onLine`. Live text from Faceclaw's own speech engine, with a guess at who spoke.
 - The phone's own data: `weather.get`, `calendar.upcoming`, `notifications.list`, `media.now`, `media.playPause`, `media.next`, `media.previous`. Read through the code Faceclaw's Weather, Calendar, Notifications and Music apps use. New manifest permissions: `calendar`, `notifications`, `media`; the weather goes with `location`.
 - Things the phone does: `translate`, `openUrl`, `scan`, `files.save`, `files.pick`. Translation uses the Translate app's model and prompt; the scanner, the browser call and the file writer are the ones Faceclaw's own apps use. New manifest permission: `files`; `openUrl` goes with `network` and `scan` with `camera`.
-- Sound: `sound.say` and `sound.MOODS` (the robot voice), `sound.guide` (beeps that follow a direction or a distance).
+- Sound: `sound.say` and `sound.MOODS` (the robot voice), `sound.signal` and `sound.SIGNALS` (short sounds with one meaning), `sound.guide` (beeps that follow a direction or a distance).
 - Photo: `photo.pick`, `photo.fromRgba`.
 - Halo, Faceclaw's look: `highlight` (a chosen row as Faceclaw's lists show it, dark on a bright pill), `FONTS.CAPTION` (14 px, labels and hint lines) and `FONTS.READOUT` (72 px, the one big value). The ready-made screens are drawn in this style: a small dim label, rows that fill when chosen, and a hint line naming the gestures.
 - Companion: `companion`, the little creature the assistant shows, drawn in a mood.

@@ -194,7 +194,7 @@ async function dryRun(scripts, modules, appName, permissions) {
     closeApp() {}, appName, fonts: font,
     showNotice: (text) => result.log.push(`info: notice shown: ${text}`), openApp: () => false,
     askModel: async () => "(validator) a stand-in answer from the model, long enough to need wrapping across lines.",
-    playSound: (kind) => result.log.push(`info: played ${kind === "voice" ? "a robot sound" : "a guide's beep"}`),
+    playSound: (kind) => result.log.push(`info: played ${{ voice: "a robot sound or a signal", guide: "a guide's beep", notification: "an alert" }[kind]}`),
     confirmModelUse: async () => true, now: Date.now, phoneData: VALIDATOR_PHONE_DATA,
     phoneActions: {
       translate: async () => "(validator) a stand-in translation, long enough to need wrapping across lines.",

@@ -73,6 +73,19 @@ test('every mood fits one message and stays where the buzzer is heard', () => {
   assert.notEqual(moodSteps('done', () => 0)[0].freq, moodSteps('done', () => 1)[0].freq);
 });
 
+test('every signal fits one message, stays where the buzzer is heard, is always the same and unlike the others', () => {
+  const load = loader();
+  const { SIGNALS, signalSteps } = load('app/ui/signals.ts');
+  const { CFW_SEQ_MAX } = load('app/ui/sound-effects.ts');
+  for (const signal of SIGNALS) {
+    const steps = signalSteps(signal);
+    assert.ok(steps.length <= CFW_SEQ_MAX && steps[0].duty && steps.at(-1).duty, signal);
+    for (const step of steps) if (step.duty) assert.ok(step.freq >= 700 && step.freq <= 4000, `${signal}: ${step.freq}`);
+    assert.deepEqual(signalSteps(signal), steps);
+  }
+  assert.equal(new Set(SIGNALS.map((signal) => JSON.stringify(signalSteps(signal)))).size, SIGNALS.length);
+});
+
 function assistant(setting) {
   const said = [], timers = new Map();
   let id = 0, listener, now = 10000;
@@ -83,6 +96,7 @@ function assistant(setting) {
     './dashboard-settings': { assistantSoundsSetting: { get: () => setting } },
     './sound-desk': { soundDesk: { play: (kind, mood) => { assert.equal(kind, 'voice'); said.push(mood); } } },
     './sound-effects': { buildSoundSequencePayload: (mood) => mood },
+    './signals': { playSignal: (signal) => { said.push(signal); } },
     './voice-moods': { moodSteps: (mood) => mood, asksBack: loader()('app/ui/voice-moods.ts').asksBack },
   });
   load('app/ui/assistant-voice.ts').startAssistantVoice({ onAssistantActivity: (cb) => { listener = cb; } });
@@ -95,14 +109,14 @@ test('few sounds: listening, the answer and errors, but nothing while waiting', 
   env.tell('listening'); env.tell('thinking'); env.tick(); env.tell('working', 'Weather');
   env.tell('streaming', 'It is'); env.tell('done', 'It is sunny.');
   env.tell('thinking'); env.tell('done', 'Which day? '); env.tell('error', 'no network');
-  assert.deepEqual(env.said, ['listening', 'done', 'unsure', 'error']);
+  assert.deepEqual(env.said, ['listening', 'done', 'needs-input', 'error']);
 });
 
-test('all sounds: thinking repeats a few times, stops at the answer, and ticks keep apart', () => {
+test('all sounds: waiting repeats a few times, stops at the answer, and ticks keep apart', () => {
   const env = assistant('all');
   env.tell('thinking');
   for (let i = 0; i < 10; i++) env.tick();
-  assert.deepEqual(env.said, Array(5).fill('thinking'));
+  assert.deepEqual(env.said, Array(5).fill('waiting'));
   assert.equal(env.timers.size, 0);
   env.said.length = 0;
   env.tell('thinking'); env.tell('streaming', 'Hel');

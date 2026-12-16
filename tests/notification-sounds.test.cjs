@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loader } = require('./helpers/load-typescript.cjs');
 
+const { SIGNALS } = loader()('app/ui/signals.ts');
+
 function sounds({ on = true, notifications = [] } = {}) {
   const played = [];
   let shown, now = 10000;
@@ -10,18 +12,26 @@ function sounds({ on = true, notifications = [] } = {}) {
     './dashboard-settings': { notificationSoundsSetting: { get: () => on } },
     './sound-desk': { soundDesk: { play: (kind, steps) => { assert.equal(kind, 'notification'); played.push(steps); } } },
     './sound-effects': { buildSoundSequencePayload: (steps) => steps },
+    './signals': { isSignal: (name) => SIGNALS.includes(name), signalSteps: (signal) => signal },
   });
   const module = load('app/ui/notification-sounds.ts');
   module.startNotificationSounds({ onNotificationShown: (listener) => { shown = listener; } });
-  const name = (steps) => Object.keys(module.NOTIFICATION_SOUNDS).find((kind) => module.NOTIFICATION_SOUNDS[kind] === steps);
+  const name = (steps) => ['message', 'call', ...SIGNALS].find((kind) => module.notificationSteps(kind) === steps);
   return { show: (key) => shown(key), names: () => played.map(name), wait: (ms) => { now += ms; } };
 }
 
-test('messages, calls and the rest each have their own sound, on Android and iPhone', () => {
+test('messages, calls and the rest each have a sound, on Android and iPhone', () => {
   const categories = { a: 'msg', b: 'email', c: 'call', d: 'progress', e: '4', f: '1', g: '' };
   const env = sounds({ notifications: Object.entries(categories).map(([key, category]) => ({ key, category })) });
   for (const key of [...Object.keys(categories), 'gone']) { env.show(key); env.wait(5000); }
-  assert.deepEqual(env.names(), ['message', 'message', 'call', 'other', 'message', 'call', 'other', 'other']);
+  assert.deepEqual(env.names(), ['message', 'message', 'call', 'attention', 'message', 'call', 'attention', 'attention']);
+});
+
+test('an alarm or an error is an alert, and a host can ask for any signal', () => {
+  const categories = { a: 'alarm', b: 'err', c: 'needs-input', d: 'yes', e: 'no' };
+  const env = sounds({ notifications: Object.entries(categories).map(([key, category]) => ({ key, category })) });
+  for (const key of Object.keys(categories)) { env.show(key); env.wait(5000); }
+  assert.deepEqual(env.names(), ['alert', 'alert', 'needs-input', 'yes', 'no']);
 });
 
 test('several at once make one sound, and the setting turns them off', () => {

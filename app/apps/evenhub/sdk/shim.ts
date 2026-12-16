@@ -571,14 +571,18 @@ export const FACECLAW_SDK_SCRIPT = `
   sdk.compass = function (cb) { return extensions().addCompassListener(cb); };
   sdk.buzz = function (steps) { return extensions().playBuzzer(steps || []); };
   // ---- sound ----
-  // Keep in sync with MOODS in app/ui/voice-moods.ts and GUIDE_KINDS in app/ui/guides/guide-voice.ts.
+  // Keep in sync with MOODS in app/ui/voice-moods.ts, SIGNALS in app/ui/signals.ts and GUIDE_KINDS in app/ui/guides/guide-voice.ts.
   var MOODS = ["listening", "thinking", "working", "done", "unsure", "error", "happy", "sad", "sleepy", "surprised"];
+  var SIGNALS = ["yes", "no", "attention", "needs-input", "waiting", "alert"];
   var GUIDE_KINDS = ["bearing", "nearness"];
   var guides = 0;
   sdk.sound = {
     MOODS: MOODS.slice(),
+    SIGNALS: SIGNALS.slice(),
     // A short robot sound.
     say: function (mood) { return call("soundSay", [mood]); },
+    // A short sound with one meaning, the same every time.
+    signal: function (signal) { return call("soundSignal", [signal]); },
     // Beeps that follow a reading until stopped; a new guide ends the one before. "bearing" takes degrees off the target, minus
     // when facing left of it; "nearness" takes 0 (far) to 1 (here). set(null) is no reading. Old readings fall silent by themselves.
     guide: function (kind) {

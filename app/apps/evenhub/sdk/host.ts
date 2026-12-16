@@ -16,6 +16,7 @@ import {
 } from "./canvas";
 import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
 import type { CaptionLine } from "../captions";
+import { isSignal, signalKind, SIGNALS, signalSteps } from "../../../ui/signals";
 import { GUIDE_KINDS, GuideVoice, type GuideKind } from "../../../ui/guides/guide-voice";
 import { buildSoundSequencePayload } from "../../../ui/sound-effects";
 import { MOODS, moodSteps, type Mood } from "../../../ui/voice-moods";
@@ -52,6 +53,7 @@ export const SDK_METHOD = {
   fileSave: "fileSave",
   filePickRequest: "filePickRequest",
   soundSay: "soundSay",
+  soundSignal: "soundSignal",
   guideStart: "guideStart",
   guideSet: "guideSet",
   guideStop: "guideStop",
@@ -254,8 +256,8 @@ export type SdkHostDeps = {
   askModel: (request: SdkModelRequest) => Promise<string>;
   /** Ask the wearer, once, whether this app may use their model. */
   confirmModelUse: () => Promise<boolean>;
-  /** Play a buzzer message (ui/sound-effects.ts) as the robot voice or a guide, if the glasses are free for it. */
-  playSound: (kind: "voice" | "guide", payload: Uint8Array) => void;
+  /** Play a buzzer message (ui/sound-effects.ts) as the robot voice, a guide or an alert ("notification"), if the glasses are free for it. */
+  playSound: (kind: "voice" | "guide" | "notification", payload: Uint8Array) => void;
   phoneData: SdkPhoneData;
   phoneActions: SdkPhoneActions;
   /** Whether the manifest's network permission lets the app reach this host. */
@@ -343,6 +345,12 @@ export class SdkHost {
         const mood = params[0];
         if (!MOODS.includes(mood as Mood)) throw new Error(`sound.say: no mood "${String(mood)}"; there are ${MOODS.join(", ")}`);
         this.deps.playSound("voice", buildSoundSequencePayload(moodSteps(mood as Mood)));
+        return null;
+      }
+      case SDK_METHOD.soundSignal: {
+        const signal = params[0];
+        if (!isSignal(signal)) throw new Error(`sound.signal: no signal "${String(signal)}"; there are ${SIGNALS.join(", ")}`);
+        this.deps.playSound(signalKind(signal), buildSoundSequencePayload(signalSteps(signal)));
         return null;
       }
       case SDK_METHOD.guideStart: {

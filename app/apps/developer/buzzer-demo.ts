@@ -12,6 +12,7 @@ import {
   SOUND_EFFECTS,
   type SoundEffect,
 } from "../../ui/sound-effects";
+import { SIGNAL_EFFECTS } from "../../ui/signals";
 
 /** The title band: the list starts this far below the top edge's padding. */
 const HEADER_HEIGHT = 22;
@@ -31,7 +32,7 @@ function sleep(ms: number): Promise<void> {
  */
 export class BuzzerDemoLayer implements Layer {
   private readonly menu = new Menu<SoundEffect>({
-    items: SOUND_EFFECTS,
+    items: [...SIGNAL_EFFECTS, ...SOUND_EFFECTS],
     wrap: false,
     rowGap: 1,
     highlight: { radius: 4 },

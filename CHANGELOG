@@ -61,6 +61,7 @@
 * Expand the glasses' resource cache from 192kb to 320kb
 * Privacy policy describes the diagnostics that Google ML Kit collects on Android (used for translation and QR code scanning)
 * Mark 2.4.1.4 as a validated G2 target for flashing
+* Six short sounds with one meaning each (yes, no, attention, needs input, waiting, alert), which the assistant, notifications and SDK apps (`sdk.sound.signal`) share. With Notification sounds on, alarms and errors play the alert. Developer > Buzzer demo plays them
 * iOS watch app: Fix bundling; add links to install to the settings page
 
 ### Bug Fixes
