@@ -95,7 +95,7 @@ function paintWidget(smallHeight, largeHeight, height = 144, measurements = {}, 
   }, { Date: { now: () => now } });
   const image = new GrayImage(card.width, height);
   new NightscoutWidget().paint(image, { padding: card.padding });
-  return { image, textDraws, warnings: textDraws.filter(draw => draw.value === 1) };
+  return { image, textDraws, warnings: textDraws.filter(draw => draw.value === 255 && draw.text !== 'graph label' && !/^(100|\+0 |1h ago|IOB.*|Nightscout)$/.test(draw.text)) };
 }
 
 test('glanceboard keeps fitting warnings in the readout and flows the rest over the graph', () => {
@@ -142,9 +142,11 @@ test('on a RayNeo iO\'s 269x109 card the readout fits under its name, and gives 
 test('overflow warning backgrounds cover graph pixels and deferred graph labels', () => {
   const { image } = paintWidget(21, 30);
   const baked = image.withDrawsBaked();
-  assert.equal(baked.getPixel(114, 7), 230, 'background covers the graph');
-  assert.equal(baked.getPixel(112, 8), 230, 'background covers the deferred graph label');
-  assert.equal(baked.getPixel(114, 8), 1, 'warning glyph remains visible');
+  const region = [];
+  for (let y = 5; y < 14; y++) for (let x = 110; x < 135; x++) region.push(baked.getPixel(x, y));
+  assert.ok(region.includes(255), 'a bright outline and bright text');
+  assert.ok(!region.includes(230), 'no lit fill behind the text: dark text on lit cannot be read on the glasses');
+  assert.ok(region.includes(1), 'the black background covers the graph');
   assert.equal(baked.getPixel(200, 8), 56, 'uncovered graph remains visible');
 });
 

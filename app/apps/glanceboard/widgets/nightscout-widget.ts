@@ -138,14 +138,14 @@ export class NightscoutWidget implements GlanceWidget {
       }
       const text = truncateText(small, warning, READOUT_WIDTH - 4);
       const width = Math.ceil(small.measureText(text)) + 4;
+      // A black background (it covers the graph's raster lines and its deferred glyphs) with a bright outline and bright text: never dark text on a lit fill.
       if (warningX === pad) {
-        image.fillRect(warningX - 2, y - 1, width, small.lineHeight + 2, 230);
+        image.fillRect(warningX - 2, y - 1, width, small.lineHeight + 2, 1);
       } else {
-        // Graph labels are deferred glyphs: a deferred opaque background
-        // covers those as well as the graph's raster lines.
-        image.drawImage(new GrayImage(width, small.lineHeight + 2, 230), warningX - 2, y - 1);
+        image.drawImage(new GrayImage(width, small.lineHeight + 2, 1), warningX - 2, y - 1);
       }
-      image.drawText(small, warningX, y, text, 1);
+      image.drawRoundedRect(warningX - 2, y - 1, width, small.lineHeight + 2, 255, 2);
+      image.drawText(small, warningX, y, text, 255);
       y += step;
     }
   }

@@ -12,6 +12,7 @@ const { FACECLAW_SDK_SCRIPT } = load("app/apps/evenhub/sdk/shim.ts");
 const hostModule = load("app/apps/evenhub/sdk/host.ts");
 const single = load("app/apps/evenhub/sdk/single-file.ts");
 const ehpk = load("app/apps/evenhub/ehpk.ts");
+const moves = load("app/ui/companion/moves.ts");
 
 function harness(installedTitles = ["Timer"]) {
   const state = { notices: [], opened: [], attention: null, clock: 100000 };
@@ -74,6 +75,71 @@ test("openApp opens an installed app by title and says when there is none", asyn
   assert.deepEqual(state.opened, ["Timer"]);
   await assert.rejects(sdk.openApp("Settings"), /no installed app titled "Settings"/);
   await assert.rejects(sdk.openApp(""), /needs an app title/);
+});
+
+test("even.moves and even.do answer false and empty when nobody draws Even, as on the phone", async () => {
+  const { sdk } = harness();
+  assert.deepEqual([...await sdk.even.moves()], []);
+  assert.equal(await sdk.even.do("pat"), false);
+  assert.equal(await sdk.even.do("anything"), false, "no names to check against");
+  assert.equal(sdk.supports("even"), true);
+});
+
+test("even.do plays a move of the registered creature, and says when it was not played", async () => {
+  const { sdk, state } = harness();
+  const played = [];
+  let result = true;
+  moves.setCompanionMoves({ names: () => ["pat", "hop"], perform: async (name) => { played.push(name); return result; } });
+  try {
+    assert.deepEqual([...await sdk.even.moves()], ["pat", "hop"]);
+    assert.equal(await sdk.even.do("pat"), true);
+    assert.deepEqual(played, ["pat"]);
+    await assert.rejects(sdk.even.do("dance"), /no move "dance"; there are pat, hop/);
+    assert.deepEqual(played, ["pat"], "an unknown name does nothing");
+    state.clock += 1000;
+    result = false;
+    assert.equal(await sdk.even.do("hop"), false, "the creature refused");
+    assert.deepEqual(played, ["pat", "hop"]);
+  } finally { moves.setCompanionMoves(null); }
+});
+
+test("even.do lets an app ask for one move a second", async () => {
+  const { sdk, state } = harness();
+  const played = [];
+  moves.setCompanionMoves({ names: () => ["pat"], perform: async (name) => { played.push(name); return true; } });
+  try {
+    assert.equal(await sdk.even.do("pat"), true);
+    state.clock += 999;
+    assert.equal(await sdk.even.do("pat"), false);
+    state.clock += 1;
+    assert.equal(await sdk.even.do("pat"), true);
+    assert.equal(played.length, 2);
+  } finally { moves.setCompanionMoves(null); }
+});
+
+test("even.bring, away, point and pat take a box inside the app's screen, share the one a second, and never reject for Even being away", async () => {
+  const { sdk, state } = harness();
+  const box = { x: 10, y: 10, w: 100, h: 50 };
+  assert.equal(await sdk.even.bring(box, { by: "hang", from: "top" }), false, "nobody draws Even: false, not an error");
+  const seen = [];
+  moves.setCompanionMoves({ names: () => ["pat"], perform: async () => true, withBox: async (kind, b, by, edge) => { seen.push([kind, b.w, by, edge]); return true; } });
+  try {
+    state.clock += 1000;
+    assert.equal(await sdk.even.bring(box, { by: "pull", from: "right" }), true);
+    assert.equal(await sdk.even.away(box), false, "within the second");
+    state.clock += 1000;
+    assert.equal(await sdk.even.away(box, { by: "push", to: "top" }), true);
+    state.clock += 1000;
+    assert.equal(await sdk.even.point(box), true);
+    state.clock += 1000;
+    assert.equal(await sdk.even.pat(box), true);
+    assert.deepEqual(seen, [["bring", 100, "pull", "right"], ["away", 100, "push", "top"], ["point", 100, "", ""], ["pat", 100, "", ""]]);
+    state.clock += 1000;
+    await assert.rejects(sdk.even.bring({ x: 0, y: 0, w: 99999, h: 10 }), /not inside the app's screen/);
+    await assert.rejects(sdk.even.bring("box"), /needs a box/);
+    await assert.rejects(sdk.even.bring(box, { by: "kick" }), /no way "kick"/);
+    await assert.rejects(sdk.even.bring(box, { from: "left" }), /no edge "left"/);
+  } finally { moves.setCompanionMoves(null); }
 });
 
 test("attention passes a boolean to the window, and the three features are announced", () => {
