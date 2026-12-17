@@ -19,7 +19,8 @@ function load(file, deps, globals = {}) {
 }
 
 function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = false, handsFree = false,
-  releaseEndsCapture, apiKey = 'key', quickCommand, soundMs } = {}) {
+  releaseEndsCapture, apiKey = 'key', quickCommand, soundMs, quietUntil } = {}) {
+  const below = []; let unheard = 0;
   const listeners = new Set(), timers = new Map(), sent = [], refinements = [], ran = [];
   let closed = false;
   const companion = companionStub();
@@ -47,6 +48,7 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
   });
   const transcript = (text, isFinal = false) => { for (const cb of [...listeners]) cb({ text, isFinal }); };
   const layer = new VoiceInputLayer({ autoSend, handsFree, releaseEndsCapture,
+    ...quietUntil && { quietUntil, onQuietInput: ({ type }) => below.push(type), onUnheard: () => unheard++ },
     onClosed() { closed = true; }, dismiss: () => layer.onRemoved(),
     // A fake matcher: the one phrase given is a quick command.
     quickCommand: quickCommand && (text => (text === quickCommand ? () => ran.push(text) : null)),
@@ -58,9 +60,10 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     sendTargets: [{ id: 'send', label: 'Send', onSend: text => sent.push(text) }],
   });
   layer.startCapture(soundMs);
-  return { stops: () => stops, moods: companion.moods, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
+  return { below, unheard: () => unheard, stops: () => stops, moods: companion.moods, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
     endpoint: () => speechEnd?.(), endpointing: () => endpointing,
     input: type => layer.handleInput({ type }, {}),
+    covers() { frame = null; layer.paint({}, () => ({})); return frame !== null; },
     frame() { layer.paint({}, () => ({})); return frame; },
     timeout() { for (const [id, cb] of [...timers]) { timers.delete(id); cb(); } },
     async complete() { complete(); await completion; await Promise.resolve(); },
@@ -76,6 +79,36 @@ test('the companion listens, thinks while the words settle, is puzzled by silenc
   await env.complete(); env.frame();
   env.input('double-click');
   assert.deepEqual(env.moods, ['listening', 'thinking', 'unsure', null]);
+});
+
+const quietly = () => dialog({ autoSend: true, handsFree: true, quietUntil: Date.now() + 5000 });
+test('listening for an answer leaves the question in view until words come, and then sends them', async () => {
+  const env = quietly();
+  assert.equal(env.covers(), false);
+  env.input('long-press');
+  assert.equal(env.closed(), false, 'a hold is for speaking');
+  env.transcript('The second');
+  assert.equal(env.covers(), true);
+  env.timeout();
+  assert.equal(env.closed(), false, 'the wearer is speaking');
+  env.endpoint(); env.transcript('The second one.', true);
+  assert.deepEqual([env.sent, env.closed(), env.unheard()], [['The second one.'], true, 0]);
+});
+test('listening for an answer ends with the first press, which goes to the question below', () => {
+  for (const type of ['click', 'double-click', 'scroll-up', 'scroll-down']) {
+    const env = quietly();
+    env.input(type);
+    assert.deepEqual([env.below, env.closed(), env.stops(), env.timers()], [[type], true, 1, 0], type);
+  }
+});
+test('an answer that nobody gives ends by itself, and a noise without words can be listened past', async () => {
+  const silent = quietly();
+  silent.timeout();
+  assert.deepEqual([silent.closed(), silent.unheard(), silent.sent], [true, 0, []]);
+  const noise = quietly();
+  noise.endpoint(); noise.transcript('', true);
+  assert.equal(noise.covers(), false);
+  assert.deepEqual([noise.closed(), noise.unheard(), noise.sent], [true, 1, []]);
 });
 
 for (const autoSend of [true, false]) {

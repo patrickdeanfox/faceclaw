@@ -258,7 +258,7 @@ const DEFAULT_WAKE = { 'double-tap': 'switcher', hold: 'glanceboard', 'short-the
 // Settings > Gestures, above the Wake group: what a long press does with the display on.
 const DEFAULT_LONG_PRESS = { action: 'voice-input', listenUntil: 'release' };
 
-function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake = DEFAULT_WAKE, longPress = DEFAULT_LONG_PRESS } = {}) {
+function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, listenForAnswers = true, wake = DEFAULT_WAKE, longPress = DEFAULT_LONG_PRESS } = {}) {
   const gestures = load('app/ui/gestures.ts', {});
   const wakeGestureRules = require('../.test-build/app/g2/wake-gestures.js');
   class Image { constructor(width = 576, height = 260) { this.width = width; this.height = height; } }
@@ -301,7 +301,8 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake =
   const systemMenu = load('app/ui/system-menu.ts', { '../native/settings-store': { getStringSetting: (_key, fallback) => fallback } });
   const voiceDialogs = [];
   const settings = { wakeWordActionSetting: { get: () => wakeAction }, brightnessSetting: { get: () => 'auto' },
-    assistantSkipConfirmationSetting: { get: () => skipConfirmation } };
+    assistantSkipConfirmationSetting: { get: () => skipConfirmation },
+    assistantListenForAnswersSetting: { get: () => listenForAnswers } };
   const { shell, rawInputEventToInputEvent } = load('app/ui/shell/shell.ts', {
     '../../graphics/shell-scene': { encodeShellScene: () => new Uint8Array([0, 0]) },
     '../../native/frame-timings': { runWithFrame: (frameId, fn) => fn(), spanCurrent: (name, fn) => fn() },
@@ -390,6 +391,43 @@ test('wakeword wakes the shared shell, respects its action, and opens only one h
       assert.equal(env.voiceDialogs.length, 1);
     }
     env.shell.stack.clearToBase();
+  }
+});
+
+test('the assistant listens for the answer to what it asks, and only then', async () => {
+  const ask = async (how, asks, below) => {
+    const env = shellEnv({ skipConfirmation: true, ...how }), { shell } = env, told = [];
+    env.shell.config = { ...shell.config, actions: {}, requestShellRender() {} };
+    const layer = { asks, listening: [], get expectsAnswer() { return this.asks; }, startTurn() {}, onTextDelta() {}, onTurnDone() {}, setListening(on) { this.listening.push(on); }, handleInput(event) { this.input = event.type; }, paint: (_ctx, under) => under() };
+    let turn;
+    const session = { isTurnActive: () => false, sendUtterance: (_text, _ctx, callbacks) => { turn = callbacks; } };
+    Object.defineProperty(shell, 'assistantSession', { get: () => session });
+    shell.buildAssistantContext = () => ({});
+    shell.assistantLayer = layer;
+    shell.stack.push(layer);
+    if (below) shell.stack.push({ paint: (_ctx, under) => under(), handleInput() {} });
+    shell.onAssistantActivity((event) => told.push([event.phase, event.listens]));
+    shell.runAssistantTurn(session, layer, 'what is the weather');
+    turn.onTextDelta('', 'In which town?');
+    turn.onTurnDone({});
+    return { env, layer, shell, told };
+  };
+  const { env, layer, shell, told } = await ask({}, true);
+  assert.deepEqual(told.at(-1), ['done', true], 'and no listening sound over the question');
+  const [options] = env.voiceDialogs;
+  assert.equal(options.handsFree && options.autoSend, true);
+  assert.ok(options.quietUntil > Date.now() + 5000);
+  assert.deepEqual(layer.listening, [true]);
+  options.onQuietInput({ type: 'scroll-down' }, {});
+  assert.equal(layer.input, 'scroll-down');
+  options.dismiss();
+  assert.equal(layer.listening.at(-1), false);
+  options.onUnheard();
+  assert.equal(env.voiceDialogs.length, 2);
+  assert.equal(env.voiceDialogs[1].quietUntil, options.quietUntil, 'a noise does not make it listen any longer');
+  shell.stack.clearToBase();
+  for (const [how, asks, below] of [[{}, false], [{ listenForAnswers: false }, true], [{ skipConfirmation: false }, true], [{}, true, true]]) {
+    assert.equal((await ask(how, asks, below)).env.voiceDialogs.length, 0);
   }
 });
 

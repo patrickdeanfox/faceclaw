@@ -42,6 +42,7 @@ import {
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
+  assistantListenForAnswersSetting,
   assistantSkipConfirmationSetting,
   veniceWebSearchSetting,
   batteryIndicatorSettingsKey,
@@ -363,14 +364,23 @@ export type ShellInputOutcome = { shell: boolean; window: boolean };
  * robot voice (ui/assistant-voice.ts). "listening" comes just before the
  * microphone opens for a request; "working" names the tool that started;
  * "streaming" carries the reply so far (replace semantics); "done" the final
- * reply, and whether it came with answers to pick; "error" the message; "closed"
+ * reply, whether it came with answers to pick, and whether the microphone
+ * opens for the answer now; "error" the message; "closed"
  * fires when the overlay leaves the stack by any path.
  */
 export type AssistantActivityEvent = {
   phase: "listening" | "thinking" | "working" | "streaming" | "done" | "error" | "closed";
   text: string;
   asks?: boolean;
+  listens?: boolean;
 };
+
+/** An answer is listened for this long, and for as long as it takes to read what was asked, up to the most. */
+const LISTEN_MS = 8_000;
+const LISTEN_MS_PER_CHARACTER = 65;
+const LISTEN_MOST_MS = 30_000;
+/** With less than this left it is not worth opening the microphone again. */
+const LISTEN_LEAST_MS = 1_000;
 
 export type FocusKind = "sidebar" | "window";
 
@@ -2086,7 +2096,9 @@ class Shell {
       },
       onTurnDone: (result) => {
         layer?.onTurnDone(result);
-        this.emitAssistantActivity({ phase: "done", text: replySoFar, asks: Boolean(result.choices?.length) });
+        const listens = layer !== null && layer.expectsAnswer && this.canListenForAnswer(layer);
+        this.emitAssistantActivity({ phase: "done", text: replySoFar, asks: Boolean(result.choices?.length), listens });
+        if (listens) this.listenForAnswer(Date.now() + Math.min(LISTEN_MOST_MS, LISTEN_MS + replySoFar.length * LISTEN_MS_PER_CHARACTER));
       },
       onError: (message) => {
         layer?.onError(message);
@@ -2101,6 +2113,24 @@ class Shell {
    * (the Follow-up menu button) a click ends the utterance.
    */
   private startAssistantFollowUp(handsFree = false): void {
+    this.openFollowUp(handsFree);
+  }
+
+  private canListenForAnswer(layer: AssistantLayer): boolean {
+    return this.screenOn && this.config.voiceInputEnabled !== false && assistantSkipConfirmationSetting.get() &&
+      assistantListenForAnswersSetting.get() && this.stack.topMatches((top) => top === layer);
+  }
+
+  /**
+   * Open the microphone for the answer to what the assistant has just asked,
+   * with the question and its menu still in view and in reach of the ring.
+   */
+  private listenForAnswer(until: number): void {
+    const layer = this.assistantLayer;
+    if (layer && until - Date.now() >= LISTEN_LEAST_MS && this.canListenForAnswer(layer)) this.openFollowUp(true, until);
+  }
+
+  private openFollowUp(handsFree: boolean, quietUntil?: number): void {
     const layer = this.assistantLayer;
     const session = this.assistantSession;
     if (!layer || !session || this.activeVoiceLayer || this.activeKeyboardLayer) return;
@@ -2110,12 +2140,16 @@ class Shell {
         if (this.activeVoiceLayer === voice) {
           this.activeVoiceLayer = null;
           voiceActivity.setActive(false);
+          layer.setListening(false);
           this.noteUserActivity();
         }
       },
       dismiss: () => {
         this.stack.popIfTop((top) => top === voice);
       },
+      quietUntil,
+      onQuietInput: (event, ctx) => layer.handleInput(event, ctx),
+      onUnheard: () => this.listenForAnswer(quietUntil ?? Date.now() + LISTEN_MS),
       sendTargets: [
         { id: "assistant", label: "Send", onSend: (text) => this.runAssistantTurn(session, layer, text) },
       ],
@@ -2124,7 +2158,8 @@ class Shell {
       autoSend: handsFree && assistantSkipConfirmationSetting.get(),
     });
     this.activeVoiceLayer = voice;
-    this.emitAssistantActivity({ phase: "listening", text: "" });
+    if (quietUntil === undefined) this.emitAssistantActivity({ phase: "listening", text: "" });
+    else layer.setListening(true);
     voiceActivity.setActive(true);
     this.stack.push(voice);
     voice.startCapture(soundDesk.voiceEndsInMs());

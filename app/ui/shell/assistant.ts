@@ -20,6 +20,8 @@ function rowsFor({ choices = [], title = "" }: Partial<AssistantTurnResult>): As
   return [...choices.map((label): AssistantRow => ({ label, dim: false, does: "pick" })), SPEAK_ROW, DONE_ROW];
 }
 
+const LISTENING = "Listening...";
+
 /** thinking: turn running; done/error: finished, showing the menu. */
 type AssistantPhase = "thinking" | "done" | "error";
 
@@ -50,6 +52,7 @@ export class AssistantLayer implements Layer {
   private readonly companion: Companion;
   private readonly menu = createInputDialogMenu(rowsFor({}));
   private title = "";
+  private listening = false;
   private armedAt = 0;
 
   constructor(
@@ -91,6 +94,19 @@ export class AssistantLayer implements Layer {
     return this.menu.items.some((row) => row.does === "pick") || this.title !== "";
   }
 
+  /** Whether what it said last is there to be answered. */
+  get expectsAnswer(): boolean {
+    return this.inDialogue || asksBack(this.replyText);
+  }
+
+  /** Shell: the microphone is open for the answer, under this layer's own picture, or has closed. */
+  setListening(listening: boolean): void {
+    if (this.listening === listening) return;
+    this.listening = listening;
+    if (this.phase === "done") this.companion.feel(listening ? "listening" : "unsure");
+    this.actions.requestRender();
+  }
+
   onTurnDone(result: AssistantTurnResult): void {
     this.phase = "done";
     this.title = result.title ?? "";
@@ -116,7 +132,7 @@ export class AssistantLayer implements Layer {
     const inMenu = this.phase !== "thinking";
     paintInputDialog(image, {
       title: this.phase === "thinking" ? "Assistant ●" : "Assistant",
-      status: this.status,
+      status: this.listening ? [this.title, LISTENING].filter(Boolean).join(" · ") : this.status,
       statusValue: this.phase === "error" ? 200 : 130,
       text: this.replyText,
       menu: inMenu ? this.menu : null,

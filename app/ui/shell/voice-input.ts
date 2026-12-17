@@ -67,7 +67,20 @@ export type VoiceInputLayerOptions = {
    * null. The dialog then closes and runs it, and nothing is sent.
    */
   quickCommand?: (text: string) => (() => void) | null;
+  /**
+   * Listen for an answer to what is on screen until this time (Date.now()):
+   * nothing is drawn over it until words come, and the ring works it as if
+   * nobody listened, which ends the listening.
+   */
+  quietUntil?: number;
+  /** Takes the ring's inputs meanwhile. */
+  onQuietInput?: (event: InputEvent, ctx: LayerContext) => void;
+  /** An utterance to auto-send had no words in it; the dialog has closed. */
+  onUnheard?: () => void;
 };
+
+/** What works the screen below while the dialog listens quietly; a hold is for speaking. */
+const QUIET_INPUTS: readonly InputEvent["type"][] = ["click", "double-click", "scroll-up", "scroll-down"];
 
 /**
  * Push-to-talk voice dialog, drawn on top of whatever is already on screen.
@@ -143,6 +156,11 @@ export class VoiceInputLayer implements Layer {
   private readonly releaseEndsCapture: boolean;
   private readonly autoSend: boolean;
   private readonly quickCommand: ((text: string) => (() => void) | null) | null;
+  private readonly quietUntil: number | null;
+  private readonly onQuietInput: ((event: InputEvent, ctx: LayerContext) => void) | null;
+  private readonly onUnheard: (() => void) | null;
+  /** Ends a quiet listening that nobody answered. */
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: VoiceInputLayerOptions) {
     this.actions = options.actions;
@@ -156,6 +174,9 @@ export class VoiceInputLayer implements Layer {
     this.releaseEndsCapture = options.releaseEndsCapture ?? true;
     this.autoSend = options.autoSend ?? false;
     this.quickCommand = options.quickCommand ?? null;
+    this.quietUntil = options.quietUntil ?? null;
+    this.onQuietInput = options.onQuietInput ?? null;
+    this.onUnheard = options.onUnheard ?? null;
     const defaultIndex = options.defaultTargetIndex ?? 0;
     this.defaultTargetIndex = Math.min(Math.max(0, defaultIndex), Math.max(0, this.sendTargets.length - 1));
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultTargetIndex);
@@ -183,6 +204,12 @@ export class VoiceInputLayer implements Layer {
       });
     }
     this.capturing = true;
+    if (this.quietUntil !== null) {
+      this.quietTimer = setTimeout(() => {
+        this.quietTimer = null;
+        if (this.quiet) this.dismiss();
+      }, this.quietUntil - Date.now());
+    }
     if (afterMs > 0) {
       this.microphoneTimer = setTimeout(() => {
         this.microphoneTimer = null;
@@ -203,6 +230,11 @@ export class VoiceInputLayer implements Layer {
    */
   private get clickEndsCapture(): boolean {
     return this.finishOnClick || this.handsFree || this.heldPress;
+  }
+
+  /** Listening for an answer, and no word of it yet. */
+  private get quiet(): boolean {
+    return this.quietUntil !== null && !this.displayText();
   }
 
   /** A long-press was released: it ends the utterance unless this dialog is not listening for it. */
@@ -306,6 +338,9 @@ export class VoiceInputLayer implements Layer {
     if (text && target) {
       this.dismiss();
       target.onSend(text);
+    } else if (this.onUnheard) {
+      this.dismiss();
+      this.onUnheard();
     } else {
       // Nothing heard; fall back to the menu so the user can retry or discard.
       this.status = "Send, continue, or discard?";
@@ -346,6 +381,7 @@ export class VoiceInputLayer implements Layer {
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
     const image = paintBelow();
+    if (this.quiet) return image;
     const inMenu = this.phase === "menu";
     if (inMenu) this.menu.setItems(this.menuRows());
     this.companion.feel(this.companionMood());
@@ -360,7 +396,13 @@ export class VoiceInputLayer implements Layer {
     return image;
   }
 
-  handleInput(event: InputEvent, _ctx: LayerContext): void {
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    if (this.quiet) {
+      if (!QUIET_INPUTS.includes(event.type)) return;
+      this.dismiss();
+      this.onQuietInput?.(event, ctx);
+      return;
+    }
     switch (this.phase) {
       case "capturing":
         if (event.type === "double-click") {
@@ -517,6 +559,10 @@ export class VoiceInputLayer implements Layer {
     if (this.followupFinalizeTimer !== null) {
       clearTimeout(this.followupFinalizeTimer);
       this.followupFinalizeTimer = null;
+    }
+    if (this.quietTimer !== null) {
+      clearTimeout(this.quietTimer);
+      this.quietTimer = null;
     }
     this.clearUtteranceTimer();
     this.pendingAutoSend = false;
