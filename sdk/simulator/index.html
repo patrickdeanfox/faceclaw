@@ -73546,13 +73546,25 @@ function keyBindingMap(bindings) {
     return new Map(bindings.map((binding) => [chordId(binding.chord), binding.action]));
 }
 exports.keyBindingMap = keyBindingMap;
-/** What a mouse does unless bound otherwise: the ring's tap, double tap and scroll, and the context-menu gesture. */
+/**
+ * What a mouse or a touchscreen remote ring does unless bound otherwise: the
+ * ring's tap, double tap and scroll, and the context-menu gesture. A remote
+ * ring's swipe up and down scroll, left goes back, its main button (a tap)
+ * selects and its second button pressed twice (a low tap) opens the context
+ * menu.
+ */
 const MOUSE_DEFAULTS = {
     MouseButton1: "click",
     MouseButton2: "double-click",
     MouseButton3: "short-then-long-press",
     WheelUp: "scroll-up",
     WheelDown: "scroll-down",
+    TouchSwipeUp: "scroll-up",
+    TouchSwipeDown: "scroll-down",
+    TouchSwipeLeft: "double-click",
+    TouchSwipeRight: "swipe-right",
+    TouchTap: "click",
+    TouchTapLow: "short-then-long-press",
 };
 /**
  * The built-in meaning of a key press, or null when it has none.
@@ -73597,6 +73609,8 @@ exports.DEFAULT_KEYS_HELP = "Arrow keys: swipe up, down, left and right, as on t
     "In a terminal session those keys are typed instead, and Shift+Esc (or Ctrl+Esc, Alt+Esc) goes back.\n\n" +
     "Mouse or touchpad: the left button selects, the right button goes back, the middle button opens the context menu, " +
     "and the wheel scrolls. These work in a terminal session too.\n\n" +
+    "Remote ring: swipe up and down to scroll, left to go back; the main button selects. " +
+    "Its other button's press and hold are keys you can bind.\n\n" +
     "A custom keybinding replaces these for its key and works everywhere, terminals included. " +
     "\"Nothing\" turns a key's meaning here off without stopping it being typed.";
 /**
@@ -73984,6 +73998,8 @@ class KeyboardBridge {
                 this.host.onKeys(events); },
             pointer: (sample) => { if (live() && this.ready)
                 this.host.onPointer(sample); },
+            touch: (sample) => { if (live() && this.ready)
+                this.host.onTouch(sample); },
             advert: (advert) => { if (live())
                 this.addAdvert(advert); },
             status: (status) => { if (live())
@@ -74257,6 +74273,7 @@ class KeyboardClientError extends Error {
 }
 exports.KeyboardClientError = KeyboardClientError;
 const COMMAND_TIMEOUT_MS = 32000;
+const NO_TOUCH = { touching: false, x: 0, y: 0 };
 const MAX_PENDING = 8;
 const MAX_ATTRIBUTES = 512;
 const MAX_VALUE = 512;
@@ -74307,6 +74324,8 @@ class KeyboardClient {
         this.keys = new hid_1.HidKeys();
         /** Pointer buttons held, by the report that says so (as HidKeys does for keys). */
         this.pointerButtons = new Map();
+        /** The last touch sample, by the report that said it: a lifted finger's report may leave its position out. */
+        this.touches = new Map();
         this.inputs = new Map();
         this.records = new protocol_1.KeyboardRecords(() => this.gap());
         this.randomPasskey = options.randomPasskey ?? (() => Math.floor(Math.random() * 1000000));
@@ -74416,6 +74435,11 @@ class KeyboardClient {
             this.pointerButtons.set(r.handle, sample.buttons);
             this.events.pointer?.({ ...sample, buttons: this.heldButtons() });
         }
+        if (input.touch) {
+            const sample = (0, hid_1.reportTouch)(input.report, r.data, this.touches.get(r.handle) ?? NO_TOUCH);
+            this.touches.set(r.handle, sample);
+            this.events.touch?.(sample);
+        }
     }
     heldButtons() {
         let buttons = 0;
@@ -74430,6 +74454,8 @@ class KeyboardClient {
             this.events.keys?.(events);
         const buttons = this.heldButtons();
         this.pointerButtons.clear();
+        // A finger that was down is forgotten, not lifted: a lift would be read as a tap or swipe.
+        this.touches.clear();
         if (buttons)
             this.events.pointer?.({ buttons: 0, dx: 0, dy: 0, wheel: 0, pan: 0 });
     }
@@ -74796,10 +74822,13 @@ class KeyboardClient {
                     return skip(a, "input report can't notify");
                 const keys = (0, hid_1.reportHasKeys)(layout);
                 const pointer = (0, hid_1.reportHasPointer)(layout);
-                if (keys || pointer)
+                const touch = (0, hid_1.reportHasTouch)(layout);
+                if (keys || pointer || touch)
                     watched.push(report);
                 else
-                    log(`report ${a.handle} (id ${id}) carries no keys or pointer; not subscribed`);
+                    log(`report ${a.handle} (id ${id}) carries no keys, pointer or touch; not subscribed`);
+                if (touch)
+                    log(`report ${a.handle} (id ${id}) is a touch surface's`);
                 if (pointer) {
                     pointerFound = true;
                     log(`report ${a.handle} (id ${id}) is a pointer's${keys ? ", with keys" : ""}`);
@@ -74858,7 +74887,7 @@ class KeyboardClient {
             throw new KeyboardClientError("The keyboard link changed during setup");
         if (!watched.length) {
             throw new KeyboardClientError(reports.length || skipped.length
-                ? `No usable keyboard input report (${skipped.join("; ") || "none carries keys or a pointer"})`
+                ? `No usable keyboard input report (${skipped.join("; ") || "none carries keys, a pointer or a touch"})`
                 : "This device has no HID service");
         }
         if (watched.length > MAX_WATCHES)
@@ -74914,7 +74943,7 @@ class KeyboardClient {
             const report = (0, hid_1.parseReportMap)(r.map).get(r.id);
             if (!report)
                 throw new KeyboardClientError("Restored Report ID missing");
-            inputs.set(r.handle, { report, id: r.id, service: r.service, keys: (0, hid_1.reportHasKeys)(report), pointer: (0, hid_1.reportHasPointer)(report) });
+            inputs.set(r.handle, { report, id: r.id, service: r.service, keys: (0, hid_1.reportHasKeys)(report), pointer: (0, hid_1.reportHasPointer)(report), touch: (0, hid_1.reportHasTouch)(report) });
         }
         if (!inputs.size || inputs.size > MAX_WATCHES)
             throw new KeyboardClientError("Invalid restored input count");
@@ -74964,11 +74993,12 @@ function messageOf(error) {
  * Report Reference descriptor), so byte zero of a report value is data: it is
  * never stripped as USB HID would. The keyboard/keypad page (7) and the
  * consumer page (12) produce keys. A mouse's or touchpad's report (buttons,
- * relative X/Y, wheel) is read by reportPointer.
+ * relative X/Y, wheel) is read by reportPointer, and a touchscreen's (tip
+ * switch, absolute X/Y) by reportTouch.
  * No platform imports: this runs under node in the tests.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.HidKeys = exports.reportKeys = exports.reportPointer = exports.reportHasPointer = exports.reportHasKeys = exports.parseReportMap = void 0;
+exports.HidKeys = exports.reportKeys = exports.reportTouch = exports.reportHasTouch = exports.reportPointer = exports.reportHasPointer = exports.reportHasKeys = exports.parseReportMap = void 0;
 const HID_PAGE_KEYBOARD = 7;
 const HID_PAGE_CONSUMER = 12;
 const REPORT_MAP_MAX = 512;
@@ -75209,6 +75239,63 @@ function reportPointer(report, data) {
     return sample;
 }
 exports.reportPointer = reportPointer;
+const HID_PAGE_DIGITIZER = 0x0d;
+const USAGE_TIP_SWITCH = 0x42;
+/** Which part of a touch sample a field's usage feeds, if any: a tip switch, and absolute X and Y. */
+function touchRole(f, u) {
+    if (!u || !f.variable || f.relative)
+        return null;
+    if (u.page === HID_PAGE_DIGITIZER && u.usage === USAGE_TIP_SWITCH)
+        return "touching";
+    if (u.page === HID_PAGE_GENERIC_DESKTOP && u.usage === USAGE_X)
+        return "x";
+    if (u.page === HID_PAGE_GENERIC_DESKTOP && u.usage === USAGE_Y)
+        return "y";
+    return null;
+}
+/** Whether an input report says where a finger is: a tip switch with absolute X and Y. */
+function reportHasTouch(report) {
+    const roles = new Set();
+    for (const f of report.fields) {
+        for (let i = 0; i < f.count; i++) {
+            const role = touchRole(f, usageAt(f, i));
+            if (role)
+                roles.add(role);
+        }
+    }
+    return roles.size === 3;
+}
+exports.reportHasTouch = reportHasTouch;
+/**
+ * Read a touch report. Only the first finger counts. A position out of its
+ * logical range keeps the last one, as does the report that lifts the finger
+ * on devices that send zeros with it.
+ */
+function reportTouch(report, data, last) {
+    const sample = { ...last, touching: false };
+    const seen = new Set();
+    for (const f of report.fields) {
+        for (let i = 0; i < f.count; i++) {
+            const role = touchRole(f, usageAt(f, i));
+            if (!role || seen.has(role))
+                continue;
+            seen.add(role);
+            const value = fieldValue(f, i, data);
+            if (value < f.min || value > f.max)
+                continue;
+            if (role === "touching")
+                sample.touching = value !== 0;
+            else if (f.max > f.min)
+                sample[role] = (value - f.min) / (f.max - f.min);
+        }
+    }
+    if (!sample.touching) {
+        sample.x = last.x;
+        sample.y = last.y;
+    }
+    return sample;
+}
+exports.reportTouch = reportTouch;
 /** The keys one input report says are held. Throws on a length mismatch or a rollover report. */
 function reportKeys(report, data) {
     if (data.length !== Math.ceil(report.bits / 8))
@@ -76070,7 +76157,7 @@ function decodeUtf8(bytes) {
 }
 
 } },
-"app/g2/keyboard/service.ts": { imports: {"../../native/keyboard-link":"app/native/keyboard-link.ts","../../native/settings-store":"app/native/settings-store.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","./bindings":"app/g2/keyboard/bindings.ts","./bridge":"app/g2/keyboard/bridge.ts","./key-router":"app/g2/keyboard/key-router.ts","./keys":"app/g2/keyboard/keys.ts","./pointer":"app/g2/keyboard/pointer.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
+"app/g2/keyboard/service.ts": { imports: {"../../native/keyboard-link":"app/native/keyboard-link.ts","../../native/settings-store":"app/native/settings-store.ts","../../ui/shell/shell":"app/ui/shell/shell.ts","./bindings":"app/g2/keyboard/bindings.ts","./bridge":"app/g2/keyboard/bridge.ts","./key-router":"app/g2/keyboard/key-router.ts","./keys":"app/g2/keyboard/keys.ts","./pointer":"app/g2/keyboard/pointer.ts","./touch":"app/g2/keyboard/touch.ts"}, workers: {}, run: function (exports, require, global, module, Worker) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.keyboardService = void 0;
@@ -76091,6 +76178,7 @@ const bridge_1 = require("./bridge");
 const key_router_1 = require("./key-router");
 const keys_1 = require("./keys");
 const pointer_1 = require("./pointer");
+const touch_1 = require("./touch");
 /** JSON of the remembered keyboard ({ address, addressType, name }), or "" for none. */
 const SAVED_KEYBOARD_KEY = "keyboard.saved";
 /** JSON list of the custom keybindings ({ key, action }); see bindings.ts. */
@@ -76147,6 +76235,8 @@ class KeyboardService {
             buttons: (events) => this.translator.handle(events),
             wheel: (key) => this.translator.pulse(key),
         });
+        /** A remote ring's swipes and taps go in as keys; see touch.ts. */
+        this.touch = new touch_1.TouchInput({ pulse: (key) => this.translator.pulse(key) });
         this.bridge = new bridge_1.KeyboardBridge({
             send: (record) => {
                 const session = this.session;
@@ -76163,9 +76253,11 @@ class KeyboardService {
             storeSaved: (saved) => (0, settings_store_1.setStringSetting)(SAVED_KEYBOARD_KEY, saved ? JSON.stringify(saved) : ""),
             onKeys: (events) => this.translator.handle(events),
             onPointer: (sample) => this.pointer.handle(sample),
+            onTouch: (sample) => this.touch.handle(sample),
             onKeyboardGone: () => {
                 this.translator.reset();
                 this.pointer.reset();
+                this.touch.reset();
                 this.router.reset();
             },
             onChanged: () => {
@@ -76276,6 +76368,50 @@ class KeyboardService {
     }
 }
 exports.keyboardService = new KeyboardService();
+
+} },
+"app/g2/keyboard/touch.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.touchKey = exports.TouchInput = exports.TOUCH_LOW_FRACTION = exports.TOUCH_SWIPE_FRACTION = void 0;
+/** A finger that moved this far (a fraction of the surface) on one axis swiped; less, it tapped. */
+exports.TOUCH_SWIPE_FRACTION = 0.1;
+/** A tap that lands below this (a fraction of the surface's height) is a low tap; such rings tap there for their second button. */
+exports.TOUCH_LOW_FRACTION = 0.65;
+class TouchInput {
+    constructor(host) {
+        this.host = host;
+        /** Where the finger came down, while it is down. */
+        this.start = null;
+    }
+    /** One report from the touch surface (see KeyboardClientEvents.touch). */
+    handle(sample) {
+        if (sample.touching) {
+            this.start ?? (this.start = sample);
+            return;
+        }
+        const start = this.start;
+        if (!start)
+            return;
+        this.start = null;
+        this.host.pulse(touchKey(sample.x - start.x, sample.y - start.y, sample.y));
+    }
+    /** The keyboard went away: a finger still down is forgotten, and nobody is told. */
+    reset() {
+        this.start = null;
+    }
+}
+exports.TouchInput = TouchInput;
+/** What a finger that moved by (dx, dy) and lifted at height `y` did. */
+function touchKey(dx, dy, y) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) >= exports.TOUCH_SWIPE_FRACTION) {
+        if (Math.abs(dx) > Math.abs(dy))
+            return dx > 0 ? "TouchSwipeRight" : "TouchSwipeLeft";
+        return dy > 0 ? "TouchSwipeDown" : "TouchSwipeUp";
+    }
+    return y > exports.TOUCH_LOW_FRACTION ? "TouchTapLow" : "TouchTap";
+}
+exports.touchKey = touchKey;
 
 } },
 "app/g2/wake-gestures.ts": { imports: {}, workers: {}, run: function (exports, require, global, module, Worker) {

@@ -17,7 +17,10 @@
  *
  * A keyboard's touchpad or mouse arrives here as keys too: "MouseButton1"
  * (left), "MouseButton2" (right), "MouseButton3" (middle) and so on, and
- * "WheelUp" / "WheelDown" / "WheelLeft" / "WheelRight" (see pointer.ts).
+ * "WheelUp" / "WheelDown" / "WheelLeft" / "WheelRight" (see pointer.ts). A
+ * remote ring that presents itself as a touchscreen arrives as one key per
+ * lift of the finger: "TouchSwipeUp" and so on, "TouchTap" and "TouchTapLow"
+ * (see touch.ts).
  *
  * No platform imports: this runs under node in the tests.
  */
@@ -184,13 +187,25 @@ export function keyBindingMap(bindings: readonly KeyBinding[]): Map<string, KeyA
   return new Map(bindings.map((binding) => [chordId(binding.chord), binding.action]));
 }
 
-/** What a mouse does unless bound otherwise: the ring's tap, double tap and scroll, and the context-menu gesture. */
+/**
+ * What a mouse or a touchscreen remote ring does unless bound otherwise: the
+ * ring's tap, double tap and scroll, and the context-menu gesture. A remote
+ * ring's swipe up and down scroll, left goes back, its main button (a tap)
+ * selects and its second button pressed twice (a low tap) opens the context
+ * menu.
+ */
 const MOUSE_DEFAULTS: Record<string, KeyGesture | undefined> = {
   MouseButton1: "click",
   MouseButton2: "double-click",
   MouseButton3: "short-then-long-press",
   WheelUp: "scroll-up",
   WheelDown: "scroll-down",
+  TouchSwipeUp: "scroll-up",
+  TouchSwipeDown: "scroll-down",
+  TouchSwipeLeft: "double-click",
+  TouchSwipeRight: "swipe-right",
+  TouchTap: "click",
+  TouchTapLow: "short-then-long-press",
 };
 
 /**
@@ -234,6 +249,8 @@ export const DEFAULT_KEYS_HELP =
   "In a terminal session those keys are typed instead, and Shift+Esc (or Ctrl+Esc, Alt+Esc) goes back.\n\n" +
   "Mouse or touchpad: the left button selects, the right button goes back, the middle button opens the context menu, " +
   "and the wheel scrolls. These work in a terminal session too.\n\n" +
+  "Remote ring: swipe up and down to scroll, left to go back; the main button selects. " +
+  "Its other button's press and hold are keys you can bind.\n\n" +
   "A custom keybinding replaces these for its key and works everywhere, terminals included. " +
   "\"Nothing\" turns a key's meaning here off without stopping it being typed.";
 
