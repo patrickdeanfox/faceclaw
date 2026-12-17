@@ -606,7 +606,12 @@ export const FACECLAW_SDK_SCRIPT = `
   // the move was played to its end, false when it was not done. Keep in sync with SDK_EVEN_MIN_INTERVAL_MS in sdk/host.ts.
   sdk.even = {
     moves: function () { return call("evenMoves", []); },
-    do: function (name) { return call("evenDo", [String(name)]); }
+    do: function (name) { return call("evenDo", [String(name)]); },
+    // Even does something with a box of this app's screen. The box is the app's to show or remove at once: these only say whether Even did it.
+    bring: function (box, options) { return call("evenBox", ["bring", box, options && options.by, options && options.from]); },
+    away: function (box, options) { return call("evenBox", ["away", box, options && options.by, options && options.to]); },
+    point: function (box) { return call("evenBox", ["point", box]); },
+    pat: function (box) { return call("evenBox", ["pat", box]); }
   };
 
   // ---- lifecycle and device ----

@@ -209,6 +209,9 @@ interface FaceclawDeviceStatus {
 type FaceclawSignal = "yes" | "no" | "attention" | "needs-input" | "waiting" | "alert";
 type FaceclawMood = "listening" | "thinking" | "working" | "done" | "unsure" | "error" | "happy" | "sad" | "sleepy" | "surprised";
 
+/** A box on the app's own screen, in its canvas pixels. */
+interface FaceclawBox { x: number; y: number; w: number; h: number }
+
 interface FaceclawSdk {
   readonly apiVersion: number;
   readonly EVENT: { readonly TAP: 0; readonly PREVIOUS: 1; readonly NEXT: 2; readonly DOUBLE_TAP: 3; readonly LONG_PRESS: 9; readonly HOLD_END: 12; readonly LEFT: 13; readonly RIGHT: 14 };
@@ -417,6 +420,12 @@ interface FaceclawSdk {
      * or when asked again within a second. Rejects for a name that is not in `moves()`.
      */
     do(name: string): Promise<boolean>;
+    /** Even brings a box of the app's screen in. Show the box yourself at once: this only says whether Even did it (false when it is off, busy or not there). */
+    bring(box: FaceclawBox, options?: { by?: "hang" | "pull" | "push" | "nibble" | "helpers"; from?: "top" | "right" }): Promise<boolean>;
+    /** Even takes a box away. Remove it yourself at once: this only says whether Even did it. */
+    away(box: FaceclawBox, options?: { by?: "hang" | "pull" | "push" | "nibble" | "helpers"; to?: "top" | "right" }): Promise<boolean>;
+    point(box: FaceclawBox): Promise<boolean>;
+    pat(box: FaceclawBox): Promise<boolean>;
   };
   /** The glasses' state now. `worn` and `battery` are null until the phone knows them. */
   device(): Promise<FaceclawDeviceStatus>;

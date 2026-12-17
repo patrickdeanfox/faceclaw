@@ -18,7 +18,7 @@ import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
 import type { CaptionLine } from "../captions";
 import { isSignal, signalKind, SIGNALS, signalSteps } from "../../../ui/signals";
 import { GUIDE_KINDS, GuideVoice, type GuideKind } from "../../../ui/guides/guide-voice";
-import { companionMoves } from "../../../ui/companion/moves";
+import { companionMoves, type CompanionBoxKind } from "../../../ui/companion/moves";
 import { buildSoundSequencePayload } from "../../../ui/sound-effects";
 import { MOODS, moodSteps, type Mood } from "../../../ui/voice-moods";
 
@@ -40,6 +40,7 @@ export const SDK_METHOD = {
   openApp: "openApp",
   evenMoves: "evenMoves",
   evenDo: "evenDo",
+  evenBox: "evenBox",
   setDirectional: "setDirectional",
   setKeys: "setKeys",
   photoRequest: "photoRequest",
@@ -172,6 +173,10 @@ export const SDK_NOTIFY_MIN_INTERVAL_MS = 10000;
 
 /** An app may ask Even (the creature on the main screen) for one move this often. Keep in sync with sdk/guide.ts. */
 export const SDK_EVEN_MIN_INTERVAL_MS = 1000;
+/** What an app may ask Even to do with a box of its own screen, how, and from or to which edge. Keep in sync with sdk.even in sdk/shim.ts and sdk/guide.ts. */
+export const SDK_EVEN_BOX_KINDS: readonly CompanionBoxKind[] = ["bring", "away", "point", "pat"];
+export const SDK_EVEN_BY = ["hang", "pull", "push", "nibble", "helpers"] as const;
+export const SDK_EVEN_EDGES = ["top", "right"] as const;
 
 /** The `source` an app sees for input sent by the assistant rather than a person. */
 export const SDK_ASSISTANT_INPUT_SOURCE = "assistant";
@@ -391,6 +396,23 @@ export class SdkHost {
         if (now - this.lastEvenAt < SDK_EVEN_MIN_INTERVAL_MS) return false;
         this.lastEvenAt = now;
         return mover ? mover.perform(name) : false;
+      }
+      case SDK_METHOD.evenBox: {
+        const [kind, box, by, edge] = params;
+        if (!SDK_EVEN_BOX_KINDS.includes(kind as CompanionBoxKind)) throw new Error(`even: no such thing as "${String(kind)}"; there are ${SDK_EVEN_BOX_KINDS.join(", ")}`);
+        const b = (typeof box === "object" && box !== null ? box : {}) as Record<string, unknown>;
+        const [x, y, w, h] = [b.x, b.y, b.w, b.h];
+        if (![x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n))) throw new Error(`even.${String(kind)} needs a box { x, y, w, h }`);
+        const [bx, by0, bw, bh] = [x, y, w, h] as number[];
+        if (bw! <= 0 || bh! <= 0 || bx! < 0 || by0! < 0 || bx! + bw! > this.canvas.width || by0! + bh! > this.canvas.height) throw new Error(`even.${String(kind)}: the box is not inside the app's screen`);
+        const how = by == null ? "" : String(by), where = edge == null ? "" : String(edge);
+        if (how && !(SDK_EVEN_BY as readonly string[]).includes(how)) throw new Error(`even.${String(kind)}: no way "${how}"; there are ${SDK_EVEN_BY.join(", ")}`);
+        if (where && !(SDK_EVEN_EDGES as readonly string[]).includes(where)) throw new Error(`even.${String(kind)}: no edge "${where}"; there are ${SDK_EVEN_EDGES.join(", ")}`);
+        const mover = companionMoves();
+        const now = this.deps.now();
+        if (now - this.lastEvenAt < SDK_EVEN_MIN_INTERVAL_MS) return false;
+        this.lastEvenAt = now;
+        return mover?.withBox ? mover.withBox(kind as CompanionBoxKind, { x: bx!, y: by0!, w: bw!, h: bh! }, how, where) : false;
       }
       case SDK_METHOD.setDirectional:
         this.directional = params[0] === true;
