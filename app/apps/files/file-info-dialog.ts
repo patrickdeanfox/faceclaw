@@ -2,7 +2,7 @@ import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage } from "../../graphics/image";
 import { wrapText } from "../../graphics/textwrap";
 import type { DirectoryEntry } from "../../native/file-access";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext, type PaintBelow } from "../../ui/layers";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { LIST_ROW_TEXT_INSET, lineStep, listRowHeight } from "../../ui/metrics";
@@ -75,7 +75,7 @@ export class FileInfoDialogLayer implements Layer {
     y += 6;
 
     if (!this.actions.length) {
-      image.drawText(font, DIALOG_X + PADDING + 2, y + 3, `${GESTURE_DOUBLE_CLICK} close`, 110);
+      image.drawText(font, DIALOG_X + PADDING + 2, y + 3, gestureHints([[GESTURE_DOUBLE_CLICK, "close"]]), 110);
       return image;
     }
     // The rows fill the rest of the dialog (and scroll if a clamped dialog is too short).

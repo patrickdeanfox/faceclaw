@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Bearing", "sdk": 1 }</script>
+  <title>Bearing</title>
+</head>
+<body>
+  <main>
+    <h1>Bearing</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var MARGIN = 20;
+    var GRAY = { value: 15, label: 9 };
+    var ROW = { label: 40, value: 64, valueHeight: 88, meaning: 160 };
+    var COMPASS_POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    var FULL_TURN = 360;
+    var NORTH = 0;
+    var FACING_DEGREES = 10;
+    var TEXT = { waiting: "Waiting for the compass", facing: "You face it", left: "Turn left", right: "Turn right", quiet: "Sound is off",
+      hint: "Tap to keep this way · Tap and hold for north · Swipe for sound" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var target = NORTH;
+    var heading = null;
+    var guide = null;
+
+    // ---- helpers ----
+    function compassPoint(degrees) { return COMPASS_POINTS[Math.round(degrees / (FULL_TURN / COMPASS_POINTS.length)) % COMPASS_POINTS.length]; }
+    // How far the wearer faces from the target, the short way round: minus when left of it.
+    function off() {
+      var turned = (heading - target + FULL_TURN) % FULL_TURN;
+      return turned > FULL_TURN / 2 ? turned - FULL_TURN : turned;
+    }
+    function meaning() {
+      if (heading === null) return TEXT.waiting;
+      if (Math.abs(off()) <= FACING_DEGREES) return TEXT.facing;
+      return off() < 0 ? TEXT.right : TEXT.left;
+    }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas, width = canvas.width - 2 * MARGIN;
+      sdk.begin();
+      sdk.text(MARGIN, ROW.label, width, 20, GRAY.label, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "Keeping " + Math.round(target) + "° " + compassPoint(target));
+      sdk.text(MARGIN, ROW.value, width, ROW.valueHeight, GRAY.value, sdk.FONTS.READOUT, sdk.ALIGN.LEFT, 0, heading === null ? "--" : Math.round(heading) + "°");
+      sdk.text(MARGIN, ROW.meaning, width, 26, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, meaning() + (guide ? "" : " · " + TEXT.quiet));
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.label, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
+      sdk.present();
+    }
+
+    // ---- what happens ----
+    function read(reading) {
+      heading = reading.magneticHeadingDegrees;
+      if (guide) guide.set(off());
+      draw();
+    }
+    function keep(degrees) {
+      target = degrees;
+      if (guide) guide.set(heading === null ? null : off());
+      sdk.sound.say("done");
+      draw();
+    }
+    function toggleSound() {
+      if (guide) { guide.stop(); guide = null; }
+      else guide = sdk.sound.guide("bearing");
+      draw();
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk || !sdk.supports("sound")) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK, with sound.";
+        return;
+      }
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.setInterval(0);
+          sdk.onResize(draw);
+          sdk.compass(read);
+          toggleSound();
+        },
+        event: function (event) {
+          if (event === sdk.EVENT.TAP && heading !== null) keep(heading);
+          else if (event === sdk.EVENT.LONG_PRESS) keep(NORTH);
+          else if (event === sdk.EVENT.NEXT || event === sdk.EVENT.PREVIOUS) toggleSound();
+          else if (event === sdk.EVENT.DOUBLE_TAP) sdk.quit();
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

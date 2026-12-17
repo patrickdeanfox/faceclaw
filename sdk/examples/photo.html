@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Photo", "sdk": 1, "permissions": [{ "name": "album" }] }</script>
+  <title>Photo</title>
+</head>
+<body>
+  <main>
+    <h1>Photo</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 20;
+    var HINT_HEIGHT = 40;
+    var GRAY = { title: 9, text: 15, hint: 9 };
+    var TEXT = { start: "Tap, then choose a picture on your phone.", asking: "Look at your phone and choose a picture.",
+      hint: "Tap to choose another" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var photo = null;
+    var message = TEXT.start;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function room() { return { width: sdk.canvas.width - 2 * MARGIN, height: sdk.canvas.height - 2 * MARGIN - HINT_HEIGHT }; }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas;
+      var width = canvas.width - 2 * MARGIN;
+      sdk.begin();
+      if (photo) {
+        var space = room();
+        sdk.bitmap4(Math.round((canvas.width - photo.width) / 2), MARGIN + Math.round((space.height - photo.height) / 2),
+          photo.width, photo.height, photo.pixels);
+        sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
+      } else {
+        sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "A picture from your phone");
+      }
+      if (message) sdk.text(MARGIN, 40, width, 120, GRAY.text, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
+      sdk.present();
+    }
+
+    // ---- photo ----
+    function choose() {
+      var space = room();
+      photo = null;
+      message = TEXT.asking;
+      draw();
+      sdk.photo.pick({ width: space.width, height: space.height }).then(function (picked) {
+        photo = picked;
+        message = "";
+        log("photo", picked.width, picked.height);
+        draw();
+      }, function (error) {
+        message = String(error && error.message || error).replace("faceclawSdk: ", "");
+        draw();
+      });
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.onResize(draw);
+          draw();
+        },
+        event: function (event) { if (event === sdk.EVENT.TAP) choose(); }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

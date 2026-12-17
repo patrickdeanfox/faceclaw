@@ -564,6 +564,8 @@ export class WearRemote {
   }
 
   private forwardAssistantActivity(event: AssistantActivityEvent): void {
+    // For the robot voice on the glasses; the watch apps do not know them (wear/PROTOCOL.md).
+    if (event.phase === "listening" || event.phase === "working") return;
     if (!watchMirrorAssistantSetting.get()) return;
     // No watch to mirror to: sending anyway is not free — with no known
     // watch nodes the Java side runs a capability lookup per event, which a

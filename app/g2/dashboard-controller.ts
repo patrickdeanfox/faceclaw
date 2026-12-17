@@ -66,6 +66,9 @@ import { isPreviewOnlyMode } from "../phone-ui/onboarding-state";
 import { claimGlassesOnboardingAutoLaunch, ONBOARDING_APP_ID } from "../apps/onboarding/onboarding-progress";
 import { beginRenderPass, endRenderPass } from "../util/render-freshness";
 import { VoiceReplay, voiceControlBridge } from "../native/voice-control";
+import { startAssistantVoice } from "../ui/assistant-voice";
+import { startNotificationSounds } from "../ui/notification-sounds";
+import { soundDesk } from "../ui/sound-desk";
 import { voiceActivity } from "../ui/shell/voice-activity";
 import { GrayImage } from "../graphics/image";
 import { flattenPlanesWithDraws, planesFingerprint, type Plane } from "../graphics/plane";
@@ -75,14 +78,24 @@ import { rawInputEventToInputEvent, shell, type ShellInputOutcome } from "../ui/
 import { NotificationPopupDelay, notificationPopupDelayMs } from "../ui/shell/notification-popup-delay";
 import { type InputEvent } from "../ui/gestures";
 import { registerSystemTools } from "../assistant/system-tools";
+import { registerFindTools } from "../assistant/find-tools";
+import { registerGuideTools } from "../assistant/guide-tools";
+import { registerHomeTools } from "../assistant/home-tools";
 import { updateGlassesPresence } from "./glasses-presence";
 import { timerEngine } from "../apps/timer/timer-engine";
 import { registerNavigateTools } from "../assistant/navigate-tools";
 import { registerRoamTools } from "../assistant/roam-tools";
 import { syncAssistantBridge } from "../assistant/bridge-sync";
 import { registerWindowTools } from "../assistant/window-tools";
+import { registerSdkTools } from "../assistant/sdk-tools";
+import { confirmSdkAppPermissions } from "../apps/evenhub/sdk/install-prompt";
 import { WorkerAppHost } from "../ui/shell/worker-window";
 import { ALL_APPS } from "../apps/all-apps";
+import { voiceCommandApps } from "../apps/launcher";
+import { evenHubImuRouter } from "../apps/evenhub/imu-router";
+import { headGesturesSetting } from "../ui/head-gesture-settings";
+import { HeadGestureInput } from "./head-gesture-input";
+import { matchVoiceCommand, type VoiceCommand } from "../ui/voice-commands";
 import { type AppContext, type AppDefinition, type AppLaunchParams, type TextEditorHost } from "../apps/app-definition";
 import { type InProcessAppOptions, type InProcessWindow } from "../ui/shell/in-process-window";
 import { loadPersistedOpenApps, savePersistedOpenApps } from "../ui/shell/open-apps-persistence";
@@ -358,6 +371,8 @@ class DashboardController {
   private glassesLocked = false;
   // Wear OS watch remote; constructed last so it sees a fully wired shell.
   private wearRemote: WearRemote | null = null;
+  /** The head as ring input while Settings > Gestures > Head gestures is on. */
+  private headGestures: HeadGestureInput | null = null;
   private lockSurfaceConfigured = false;
   private lastLockScreenEnabled = lockScreenEnabledSetting.get();
   private offState: (() => void) | null = null;
@@ -437,6 +452,10 @@ class DashboardController {
     // The always-available assistant tools (calendar, media, notifications,
     // glasses state) register once at startup, independent of any connection.
     registerSystemTools();
+    // home.* tools talk to Home Assistant, so they need no window either.
+    registerHomeTools();
+    registerGuideTools();
+    registerFindTools();
     // nav.* tools launch the Navigate app on demand, so they need launchApp.
     registerNavigateTools((appId) => this.launchApp(appId));
     // roam.* tools launch the Roam app on demand likewise.
@@ -447,6 +466,8 @@ class DashboardController {
       launchApp: (appId) => this.launchApp(appId),
       requestShellRender: () => this.requestShellRender(),
     });
+    // sdk.* tools let the assistant write, install and open a one-file app.
+    registerSdkTools({ launchApp: (appId) => this.launchApp(appId), confirmPermissions: confirmSdkAppPermissions });
     // The main page's EvenHub phone-UI button hides while that UI is showing.
     onPhoneShownChanged(() => this.emit());
     shell.configure({
@@ -460,6 +481,7 @@ class DashboardController {
         this.glassesLocked ? LOCK_SCREEN_TIMEOUT_MS : screenTimeoutSettingToMs(screenTimeoutSetting.get()),
       requestShellRender: () => this.requestShellRender(),
       prepareVoiceCapture: () => this.prepareVoiceCapture(),
+      quickVoiceCommand: (text, dictating) => this.quickVoiceCommand(text, dictating),
       onKeyboardInputChanged: (session) => {
         this.keyboardInput = session;
         this.emit();
@@ -482,6 +504,18 @@ class DashboardController {
         this.emit();
       },
     });
+    this.headGestures = new HeadGestureInput({
+      wanted: () =>
+        this.phase === "connected" && !this.glassesLocked && shell.isScreenOn() && !shell.isVoiceDialogOpen() &&
+        !shell.foregroundWindow()?.isVoiceCapturing?.() && !evenHubImuRouter.hasActiveClient(),
+      usedByOthers: () => evenHubImuRouter.hasActiveClient(),
+      inject: (kind) => {
+        void this.injectSyntheticRingInput(kind).catch((error) =>
+          this.appendLog(`head gesture failed: ${this.formatError(error)}`));
+      },
+      log: (line) => this.appendLog(line),
+    });
+    this.headGestures.setEnabled(headGesturesSetting.get());
     // Boot hooks register windows that exist from startup (the launcher,
     // pinned first in the sidebar and the boot foreground).
     for (const app of ALL_APPS) {
@@ -496,6 +530,7 @@ class DashboardController {
     // (e.g. the text-setting editor), so re-emit the snapshot on any change.
     onAnySettingChanged(() => {
       this.emit();
+      this.headGestures?.setEnabled(headGesturesSetting.get());
       // Apply a firmware-debug-flags toggle live while connected (Java dedups).
       this.pushFirmwareDebugFlags();
       this.pushBrightness();
@@ -556,6 +591,9 @@ class DashboardController {
       // display sleeps stays connected, and its next key wakes the display.
       shouldReconnect: () => this.phase === "connected" && shell.isScreenOn(),
     });
+    soundDesk.setOutput((payload) => this.playBuzzerSequence(payload));
+    startAssistantVoice(shell);
+    startNotificationSounds(shell);
     this.wearRemote = new WearRemote({
       apps: launchableApps,
       injectInput: (kind) => this.injectSyntheticRingInput(kind, "watch"),
@@ -2405,6 +2443,39 @@ class DashboardController {
       this.appendLog("voice input blocked: microphone permission denied");
     }
     return granted;
+  }
+
+  /**
+   * The voice dialog's quick commands (app/ui/voice-commands.ts): how to run
+   * the utterance when it is one, else null to leave it to the dialog and the
+   * assistant. The iPhone's twin is in ios-preview-controller.ts.
+   */
+  private quickVoiceCommand(text: string, dictating: boolean): (() => void) | null {
+    const command = matchVoiceCommand(text, voiceCommandApps(ALL_APPS), dictating);
+    if (!command) return null;
+    return () => {
+      void this.runVoiceCommand(command).catch((error) =>
+        this.appendLog(`voice command failed: ${this.formatError(error)}`));
+    };
+  }
+
+  private async runVoiceCommand(command: VoiceCommand): Promise<void> {
+    switch (command.kind) {
+      case "open":
+        this.appendLog(`voice command: open ${command.appId}`);
+        await this.launchApp(command.appId);
+        return;
+      case "sleep":
+        this.appendLog("voice command: sleep");
+        shell.sleep();
+        this.requestShellRender();
+        return;
+      case "gesture":
+        // The same input the ring sends, so the screen in front handles it as its own.
+        this.appendLog(`voice command: ${command.gesture}`);
+        await this.injectSyntheticRingInput(command.gesture);
+        return;
+    }
   }
 
   /**

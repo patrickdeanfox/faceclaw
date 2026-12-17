@@ -1,0 +1,2061 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Faceclaw SDK simulator</title>
+<style>
+/*__FACECLAW_SIM_UI_FONTS__*/
+  :root {
+    /* The frame is tinted from the display's own green; the sheet stays white. */
+    --ground: #f4f8f5;  --surface: #ffffff;  --raised: #f4f6f5;  --active: #e6ebe7;
+    --border: #e4e9e5;  --rule: #eff2f0;     --control: #c9cfcb;
+    --text: #131614;    --muted: #58605b;
+    --primary: #1d1f1e;
+    --accent: #17683c;
+    --pill-negative-bg: #ffedea;  --pill-negative-ink: #831c1e;
+    --pill-warning-bg: #fffbeb;   --pill-warning-ink: #92400e;
+    --display: #000000;
+    --radius-sheet: 16px;  --radius-card: 8px;  --radius-control: 6px;
+    --sheet-inset: 8px;  --sidebar-width: 228px;  --top-bar: 48px;
+    --gap: 24px;  --pad: 24px;  --control-height: 32px;
+    --font: "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --fs-title: 22px;  --fs-section: 16px;  --fs-body: 14px;  --fs-help: 13px;  --fs-small: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--text); font: 400 var(--fs-body)/20px var(--font); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  h1, h2, p { margin: 0; }
+  a { color: var(--text); }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+  /* ---- shell: one tinted frame, the work on a white sheet ---- */
+  .app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100vh; }
+  .side { padding: 14px 12px 20px; display: flex; flex-direction: column; gap: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; font-weight: 600; }
+  .brand svg { flex: none; }
+  .group-label { padding: 0 8px 8px; font-size: var(--fs-small); color: var(--muted); }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button, .nav label { display: flex; align-items: center; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-card);
+    background: none; text-align: left; cursor: pointer; }
+  .nav button:hover, .nav label:hover { background: var(--active); }
+  .nav button[aria-current="true"] { background: var(--active); }
+  .side-help { margin-top: auto; padding: 0 8px; font-size: var(--fs-help); line-height: 18px; color: var(--muted); }
+  .side-help p + p { margin-top: 10px; }
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .top { height: var(--top-bar); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px 0 8px;
+    font-size: var(--fs-small); color: var(--muted); }
+  .top .small-nav { display: none; align-items: center; gap: 8px; }
+  .sheet { flex: 1; margin: 0 var(--sheet-inset) var(--sheet-inset) 0; padding: var(--pad); background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--radius-sheet); }
+
+  /* ---- title row ---- */
+  .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap); margin-bottom: var(--gap); }
+  h1 { font-size: var(--fs-title); line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  .finding { margin-top: 4px; color: var(--muted); }
+  .finding[data-state="error"] { color: var(--pill-negative-ink); }
+  .actions { display: flex; gap: 8px; flex: none; }
+
+  /* ---- grid: the display and its input on the left, what the app said and the glasses' state on the right ---- */
+  /* 1440 wide: 228 sidebar + 8 inset + 2 border + 48 padding leaves 1154; 640 + 24 + 490 = 1154. */
+  .work { display: grid; grid-template-columns: 640px minmax(0, 1fr); gap: var(--gap); align-items: start; }
+  .column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+  .panel { border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .panel-head { padding: 16px 20px 0; }
+  .panel-body { padding: 16px 20px 20px; }
+  h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 500; }
+  .help { margin-top: 2px; font-size: var(--fs-help); line-height: 18px; color: var(--muted); }
+
+  /* ---- the display ---- */
+  .lens { background: var(--display); border-radius: var(--radius-card); overflow: hidden; line-height: 0; }
+  .lens canvas { width: 100%; height: auto; display: block; }
+  .lens-caption { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; font: 400 var(--fs-small)/18px var(--mono); color: var(--muted); }
+
+  /* ---- controls ---- */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field + .field, .field + .switch-row, .switch-row + .field { margin-top: 16px; }
+  .field > span:first-child, .label { font-weight: 500; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .button { display: inline-flex; align-items: center; height: var(--control-height); padding: 0 12px; border: 1px solid var(--control); border-radius: var(--radius-control);
+    background: var(--surface); cursor: pointer; white-space: nowrap; }
+  .button:hover { background: var(--raised); }
+  .button:active { background: var(--active); }
+  .button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .button.primary:hover { background: #333634; }
+  .button:disabled { color: var(--muted); background: var(--raised); cursor: default; }
+  input[type=text], input[type=number], input[type=datetime-local], textarea { height: var(--control-height); padding: 0 10px; border: 1px solid var(--control);
+    border-radius: var(--radius-control); background: var(--surface); }
+  input[type=number] { width: 84px; font-variant-numeric: tabular-nums; }
+  input[type=number].coordinate { width: 132px; }
+  textarea { width: 100%; height: 76px; padding: 8px 10px; resize: vertical; }
+  input::placeholder { color: var(--muted); }
+  input[type=range] { accent-color: var(--primary); width: 180px; }
+  .segmented { display: inline-flex; align-self: flex-start; max-width: 100%; padding: 2px; border-radius: var(--radius-control); background: var(--raised); border: 1px solid var(--border); }
+  .segmented label { cursor: pointer; }
+  .segmented input { position: absolute; opacity: 0; pointer-events: none; }
+  .segmented span { display: block; height: 26px; padding: 0 12px; line-height: 26px; border-radius: 4px; color: var(--muted); }
+  .segmented input:checked + span { background: var(--surface); color: var(--text); font-weight: 500; }
+  .segmented input:focus-visible + span { outline: 2px solid var(--text); }
+  .switch-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .switch-row + .switch-row { margin-top: 14px; }
+  .switch { appearance: none; flex: none; width: 32px; height: 18px; margin: 1px 0 0; border-radius: 9px; background: var(--control);
+    position: relative; cursor: pointer; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  .switch:checked { background: var(--primary); }
+  .switch:checked::after { left: 16px; }
+  .value { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .divider { height: 1px; margin: 20px 0; background: var(--rule); }
+  kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--raised); font: 400 var(--fs-small)/16px var(--mono); }
+
+  /* ---- tabs: underline on a full-width rule ---- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 12px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+  .tabs button { height: 36px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none;
+    color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .tabs button[aria-selected="true"] { color: var(--text); font-weight: 500; border-bottom-color: var(--accent); }
+
+  /* ---- logs ---- */
+  .log { max-height: 264px; overflow: auto; font: 400 var(--fs-help)/20px var(--mono); }
+  .log-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--rule); }
+  .log-row:last-child { border-bottom: 0; }
+  .log-row time { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .log-row .text { overflow-wrap: anywhere; }
+  .pill { display: inline-block; flex: none; height: 18px; padding: 0 6px; margin-right: 8px; border-radius: 4px; font: 500 11px/18px var(--font); white-space: nowrap; }
+  .pill.error { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
+  .pill.warn { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+  .empty { padding: 10px 12px; border: 1px dashed var(--control); border-radius: var(--radius-card); color: var(--muted); font: 400 var(--fs-help)/18px var(--font); }
+  pre { margin: 0; font: 400 var(--fs-small)/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #picture { margin-top: 12px; font-size: 5px; line-height: 5px; white-space: pre; overflow: auto; color: var(--text); }
+  .keyvalue { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; font-variant-numeric: tabular-nums; }
+  .keyvalue dt { color: var(--muted); }
+  .keyvalue dd { margin: 0; text-align: right; }
+  dl { margin: 0; }
+  iframe { width: 100%; height: 220px; border: 1px solid var(--border); border-radius: var(--radius-card); background: #fff; display: block; }
+
+  /* ---- narrower windows ---- */
+  @media (max-width: 1240px) { .work { grid-template-columns: minmax(0, 1fr); } .lens { max-width: 640px; } }
+  @media (max-width: 860px) {
+    .app { display: block; }
+    .side { display: none; }
+    .top { padding: 0 16px; }
+    .top .small-nav { display: flex; }
+    .top .summary { display: none; }
+    .sheet { margin: 0; padding: 16px; border-radius: 0; border-width: 1px 0 0; }
+    .title-row { flex-direction: column; gap: 12px; }
+    .button, input[type=text], input[type=number] { height: 44px; }
+    .segmented span { height: 38px; line-height: 38px; }
+    .panel-head { padding: 16px 16px 0; }
+    .panel-body { padding: 16px; }
+    .tabs { padding: 0 16px; }
+    .tabs button { height: 44px; }
+    input[type=range] { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <svg width="28" height="16" viewBox="0 0 28 16" aria-hidden="true"><rect x="1" y="2" width="10.5" height="12" rx="3" fill="none" stroke="#17683c" stroke-width="2"/><rect x="16.5" y="2" width="10.5" height="12" rx="3" fill="#17683c"/><path d="M11.5 6h5" stroke="#17683c" stroke-width="2"/></svg>
+      <span>Faceclaw SDK</span>
+    </div>
+    <div>
+      <div class="group-label">Example apps</div>
+      <nav class="nav" id="examples" aria-label="Example apps"></nav>
+    </div>
+    <div>
+      <div class="group-label">Faceclaw</div>
+      <nav class="nav" aria-label="Faceclaw">
+        <button id="faceclawMode" aria-current="false" title="Faceclaw's own launcher, window frame and built-in apps, running from the phone app's code">Faceclaw itself</button>
+        <button id="faceclawApp" aria-current="false" title="Run the app you last loaded in a real Faceclaw window, through the phone's own session code">This app inside Faceclaw</button>
+      </nav>
+    </div>
+    <div>
+      <div class="group-label">Your app</div>
+      <div class="nav">
+        <label for="file">Open an .html file…</label>
+      </div>
+    </div>
+    <div class="side-help">
+      <p>This page runs the phone app's own SDK code, so limits, errors and text layout behave as they do on the phone.</p>
+      <p>Glyph edges, brightness and link timing are this browser's. Check those on the glasses.</p>
+      <p><a href="../README.md">SDK guide</a></p>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <div class="small-nav">
+        <strong>Faceclaw SDK</strong>
+        <select class="button" id="exampleSelect" aria-label="Example apps"><option value="">Examples</option></select>
+        <label class="button" for="file">Open file</label>
+      </div>
+      <span class="summary" id="deviceSummary"></span>
+      <span class="summary">Simulator, not the glasses</span>
+    </header>
+    <main class="sheet">
+      <div class="title-row">
+        <div>
+          <h1 id="appTitle">No app loaded</h1>
+          <p class="finding" id="finding">Pick an example, or open your own one-file app, to see it on the display.</p>
+        </div>
+        <div class="actions">
+          <button class="button" id="clearStore" title="Forget everything this app saved with sdk.store">Clear app storage</button>
+          <button class="button primary" id="reload" title="Start the app again; a file you opened is read again from disk">Reload app</button>
+        </div>
+      </div>
+      <input id="file" type="file" accept=".html,.htm,text/html" hidden>
+
+      <div class="work">
+        <div class="column">
+          <section aria-labelledby="displayTitle">
+            <h2 id="displayTitle" hidden>Glasses display</h2>
+            <div class="lens"><canvas id="screen"></canvas></div>
+            <div class="lens-caption" id="caption"></div>
+          </section>
+
+          <section class="panel" aria-labelledby="inputTitle">
+            <div class="panel-head">
+              <h2 id="inputTitle">Input</h2>
+              <p class="help">Each button sends the same event the glasses, ring or watch would. The app sees which device it came from.</p>
+            </div>
+            <div class="panel-body">
+              <div class="field">
+                <span>Device</span>
+                <div class="segmented" id="source" role="radiogroup" aria-label="Device"></div>
+              </div>
+              <div class="field">
+                <span>Gestures</span>
+                <div class="row" id="gestures"></div>
+                <p class="help">Tap then hold is the long press an app receives; a plain long press belongs to the shell.</p>
+              </div>
+              <div class="field">
+                <span>Watch swipes</span>
+                <div class="row" id="swipes"></div>
+                <p class="help">Left and right act as back and select unless the app asked for four-way input.</p>
+              </div>
+              <div class="field">
+                <span>Keyboard</span>
+                <p class="help" id="keyboardHelp"></p>
+              </div>
+              <div class="field">
+                <label class="label" for="typed">Text typed into the app</label>
+                <div class="row">
+                  <input id="typed" type="text" placeholder="From the phone, the watch or voice" size="30">
+                  <button class="button" id="sendText">Send</button>
+                  <button class="button" id="submitText" title="Send the text and mark it as submitted, as pressing Enter would">Send and submit</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="column">
+          <section class="panel" aria-labelledby="logTitle">
+            <div class="panel-head">
+              <h2 id="logTitle">What the app said</h2>
+              <p class="help">The app log is what the assistant reads to find out why an app broke.</p>
+            </div>
+            <div class="tabs" role="tablist" data-tabs="log">
+              <button role="tab" data-tab="appLog" aria-selected="true">App log</button>
+              <button role="tab" data-tab="simLog" aria-selected="false">Simulator</button>
+            </div>
+            <div class="panel-body">
+              <div class="log" id="log" data-pane="appLog"></div>
+              <div class="log" id="events" data-pane="simLog" hidden></div>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="stateTitle">
+            <div class="panel-head">
+              <h2 id="stateTitle">The world around the app</h2>
+              <p class="help">Change what the phone would tell the app, and see how the app reacts.</p>
+            </div>
+            <div class="tabs" role="tablist" data-tabs="world">
+              <button role="tab" data-tab="glasses" aria-selected="true">Glasses</button>
+              <button role="tab" data-tab="motion" aria-selected="false">Motion</button>
+              <button role="tab" data-tab="location" aria-selected="false">Location</button>
+              <button role="tab" data-tab="mic" aria-selected="false">Microphone</button>
+              <button role="tab" data-tab="captions" aria-selected="false">Captions</button>
+              <button role="tab" data-tab="display" aria-selected="false">Display</button>
+              <button role="tab" data-tab="phoneData" aria-selected="false">Phone data</button>
+              <button role="tab" data-tab="world" aria-selected="false">Clock and network</button>
+              <button role="tab" data-tab="model" aria-selected="false">Model</button>
+              <button role="tab" data-tab="assistant" aria-selected="false">Assistant</button>
+              <button role="tab" data-tab="phone" aria-selected="false">Phone screen</button>
+            </div>
+            <div class="panel-body">
+              <div data-pane="glasses">
+                <div class="switch-row"><div><div class="label">Connected</div><p class="help">Off is the Bluetooth link dropping.</p></div><input class="switch" id="connected" type="checkbox" checked aria-label="Connected"></div>
+                <div class="switch-row"><div><div class="label">Worn</div><p class="help">Off is the glasses coming off the face.</p></div><input class="switch" id="worn" type="checkbox" checked aria-label="Worn"></div>
+                <div class="switch-row"><div><div class="label">Charging</div><p class="help">On is the glasses sitting in their case.</p></div><input class="switch" id="charging" type="checkbox" aria-label="Charging"></div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="battery">Battery, percent</label>
+                  <input id="battery" type="number" min="0" max="100" value="80">
+                </div>
+                <div class="field">
+                  <label class="label" for="heading">Compass heading</label>
+                  <div class="row"><input id="heading" type="range" min="0" max="359" value="0"><span class="value"><span id="headingValue">0</span>°</span></div>
+                  <p class="help">Sent to apps that called sdk.compass. 0 is north, 90 is east.</p>
+                </div>
+              </div>
+              <div data-pane="motion" hidden>
+                <div class="switch-row"><div><div class="label">This phone gives apps motion</div><p class="help">Off is a phone where sdk.motion.start is refused. That is iPhone today.</p></div><input class="switch" id="motionAllowed" type="checkbox" checked aria-label="This phone gives apps motion"></div>
+                <p class="help" id="motionState"></p>
+                <div class="switch-row"><div><div class="label">Arrow keys tilt the head</div><p class="help">While the app receives motion, hold an arrow key to lean that way and let go to come back level. Off leaves the arrows as a paired keyboard.</p></div><input class="switch" id="keyTilt" type="checkbox" checked aria-label="Arrow keys tilt the head"></div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="pitch">Head up or down</label>
+                  <div class="row"><input id="pitch" type="range" min="-60" max="60" value="0"><span class="value"><span id="pitchValue">0</span>°</span></div>
+                  <p class="help">Pitch. Looking up is positive.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="roll">Head tilted to a shoulder</label>
+                  <div class="row"><input id="roll" type="range" min="-45" max="45" value="0"><span class="value"><span id="rollValue">0</span>°</span></div>
+                  <p class="help">Roll. Right ear down is positive.</p>
+                </div>
+                <div class="field">
+                  <span>Gestures</span>
+                  <div class="row"><button class="button" id="nod">Nod</button></div>
+                  <p class="help">Plays a dip and return on top of the sliders, as the arrow keys' lean does. There is no shake: the glasses report tilt only.</p>
+                </div>
+              </div>
+              <div data-pane="location" hidden>
+                <div class="switch-row"><div><div class="label">Wearer allows location</div><p class="help">Off is the wearer saying no when the phone asks. Both location calls are refused.</p></div><input class="switch" id="locAllowed" type="checkbox" checked aria-label="Wearer allows location"></div>
+                <div class="switch-row"><div><div class="label">Phone has a position</div><p class="help">Off is indoors or a tunnel: one reading fails, and a watch goes quiet.</p></div><input class="switch" id="locFix" type="checkbox" checked aria-label="Phone has a position"></div>
+                <p class="help" id="locState"></p>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="locPlace">Place</label>
+                  <div class="row"><select class="button" id="locPlace"></select></div>
+                  <div class="row">
+                    <input class="coordinate" id="locLat" type="number" step="any" min="-90" max="90" aria-label="Latitude">
+                    <input class="coordinate" id="locLon" type="number" step="any" min="-180" max="180" aria-label="Longitude">
+                  </div>
+                  <p class="help">Latitude, then longitude, in degrees. The app gets this place while no route is playing.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="locAccuracy">Accuracy, meters</label>
+                  <input id="locAccuracy" type="number" min="0" step="any">
+                  <p class="help">About 5 is a clear sky. A reading from Wi-Fi alone can be hundreds.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="locRoute">Route</label>
+                  <textarea id="locRoute" placeholder="51.5007, -0.1246; 51.5033, -0.1195"></textarea>
+                  <div class="row">
+                    <button class="button" id="locWalk">Play the route</button>
+                    <label class="button" for="locGpx">Open a GPX file</label>
+                    <input id="locGpx" type="file" accept=".gpx,application/gpx+xml,text/xml" hidden>
+                    <label class="label" for="locSpeed">Speed, m/s</label>
+                    <input id="locSpeed" type="number" min="0.1" step="any">
+                  </div>
+                  <p class="help" id="locRouteState"></p>
+                  <p class="help">Points split by a semicolon, or the text of a GPX file. Walking is about 1.4 meters a second, cycling 5, driving 14. The route plays once and stays at its end.</p>
+                </div>
+              </div>
+              <div data-pane="mic" hidden>
+                <div class="switch-row"><div><div class="label">Wearer allows the microphone</div><p class="help">Off is the wearer saying no. sdk.mic.start is refused.</p></div><input class="switch" id="micAllowed" type="checkbox" checked aria-label="Wearer allows the microphone"></div>
+                <p class="help" id="micState"></p>
+                <div class="divider"></div>
+                <div class="field">
+                  <span>Sound the app hears</span>
+                  <div class="segmented" id="micSource" role="radiogroup" aria-label="Sound the app hears"></div>
+                  <p class="help" id="micSourceHelp"></p>
+                </div>
+                <div class="field">
+                  <label class="label" for="micTone">Test tone, Hz</label>
+                  <input id="micTone" type="number" min="50" max="7000" step="1">
+                  <p class="help">A steady note, to check an app's level meter or pitch code without making noise.</p>
+                </div>
+                <div class="field">
+                  <span>Sound file</span>
+                  <div class="row">
+                    <label class="button" for="micFile">Open a sound file</label>
+                    <input id="micFile" type="file" accept="audio/*" hidden>
+                    <button class="button" id="micReplay">Play it again</button>
+                  </div>
+                  <p class="help" id="micFileState"></p>
+                </div>
+                <p class="help">The app gets 16,000 samples a second, one channel, as on the glasses. Audio flows only while the app is in front and the display is on. The size of each piece is a guess.</p>
+              </div>
+              <div data-pane="captions" hidden>
+                <div class="switch-row"><div><div class="label">This phone can transcribe</div><p class="help">Off is a phone with no speech engine set up. sdk.captions.start is refused.</p></div><input class="switch" id="capAllowed" type="checkbox" checked aria-label="This phone can transcribe"></div>
+                <p class="help" id="capState"></p>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="capScript">Conversation to play</label>
+                  <textarea id="capScript" rows="6"></textarea>
+                  <p class="help">One phrase a line. Start a line with "wearer:" for the person wearing the glasses, or "other:" for someone else. The wearer's phrases are played louder, which is what the speaker guess goes by.</p>
+                </div>
+                <div class="row"><button class="button" id="capPlay">Play the conversation</button></div>
+                <p class="help">The words arrive one at a time, as from a speech engine, and go through the phone's own caption code. An app needs a microphone permission, as on the phone. No sound is involved: sdk.mic hears nothing from this tab.</p>
+              </div>
+              <div data-pane="world" hidden>
+                <div class="field">
+                  <label class="label" for="worldTime">Time the app sees</label>
+                  <div class="row"><input id="worldTime" type="datetime-local" step="1"><button class="button" id="worldNow">Back to now</button></div>
+                  <p class="help" id="worldClock"></p>
+                  <p class="help">The app's clock jumps to this and keeps running. Try a minute before midnight, the last day of a month, or the night the clocks change.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="worldZone">Time zone</label>
+                  <div class="row"><select class="button" id="worldZone"></select></div>
+                  <p class="help">Where the phone thinks it is. Hours, dates and the day of the week follow it.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="worldLanguage">Language</label>
+                  <div class="row"><select class="button" id="worldLanguage"></select></div>
+                  <p class="help">The phone's language, which decides how the app's dates and numbers are written if it asks the browser to format them.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Phone is offline</div><p class="help">On is no signal: the app's own requests fail and it hears "offline".</p></div><input class="switch" id="worldOffline" type="checkbox" aria-label="Phone is offline"></div>
+                <div class="field">
+                  <label class="label" for="worldDelay">Network delay, ms</label>
+                  <input id="worldDelay" type="number" min="0" step="100" value="0">
+                  <p class="help">How long each of the app's requests waits before it starts. 2000 feels like a weak signal.</p>
+                </div>
+                <div class="divider"></div>
+                <p class="help">These reach the app's own fetch, XMLHttpRequest and WebSocket calls, its Date and its date and number formatting. A date written as text without a zone, and a date printed with toString, still use this computer's zone.</p>
+              </div>
+              <div data-pane="display" hidden>
+                <div class="switch-row"><div><div class="label">Display on</div><p class="help">Off is the display sleeping. The app hears "hidden", then "visible" when it wakes.</p></div><input class="switch" id="screenOn" type="checkbox" checked aria-label="Display on"></div>
+                <div class="switch-row"><div><div class="label">App in front</div><p class="help">Off is the wearer switching to another app. This app keeps running.</p></div><input class="switch" id="inFront" type="checkbox" checked aria-label="App in front"></div>
+                <div class="divider"></div>
+                <div class="field">
+                  <span>Window</span>
+                  <div class="segmented" id="size" role="radiogroup" aria-label="Window"></div>
+                  <p class="help">The shell gives apps 576 by 452 beside its bar and app switcher, or the whole display in Full Screen mode.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="delay">Link delay, milliseconds</label>
+                  <input id="delay" type="number" min="0" max="2000" step="10" value="0">
+                  <p class="help">How long a frame takes to reach the glasses. Frames drawn meanwhile are skipped. The real delay is not measured yet.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="brightness">Brightness</label>
+                  <div class="row"><input id="brightness" type="range" min="10" max="100" value="100"><span class="value"><span id="brightnessValue">100</span>%</span></div>
+                  <p class="help">Only how this page draws the display. The colour is a guess at the panel's green.</p>
+                </div>
+              </div>
+              <div data-pane="phoneData" hidden>
+                <p class="help">What the phone knows: Faceclaw's own apps show it, and an app reads it with sdk.weather, sdk.calendar, sdk.notifications and sdk.media.</p>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Weather service answers</div><p class="help">Off is a phone that cannot reach it. The weather also needs the position allowed on the Location tab.</p></div><input class="switch" id="wxOn" type="checkbox" checked aria-label="Weather service answers"></div>
+                <div class="field">
+                  <label class="label" for="wxPlace">Weather now</label>
+                  <div class="row">
+                    <input id="wxPlace" type="text" aria-label="Place">
+                    <input id="wxTemp" type="number" aria-label="Temperature in Fahrenheit">
+                    <select class="button" id="wxCondition" aria-label="Sky"></select>
+                  </div>
+                  <div class="row">
+                    <input id="wxWords" type="text" aria-label="In words">
+                    <input id="wxHumidity" type="number" min="0" max="100" aria-label="Humidity in percent">
+                    <input id="wxWind" type="number" min="0" aria-label="Wind in miles an hour">
+                    <input id="wxWindDir" type="text" aria-label="Wind direction">
+                  </div>
+                  <p class="help">Place, degrees Fahrenheit and sky; then the words, humidity in percent, wind in miles an hour and its direction.</p>
+                </div>
+                <div class="switch-row"><div><div class="label">Daytime</div><p class="help">Picks the day or night picture for now.</p></div><input class="switch" id="wxDay" type="checkbox" checked aria-label="Daytime"></div>
+                <div class="field">
+                  <label class="label" for="wxForecast">Forecast</label>
+                  <textarea id="wxForecast" rows="4"></textarea>
+                  <p class="help">One period a line: name | degrees | sky | words. A name with "night" in it is a night.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">Calendar allowed</div><p class="help">Off is the wearer not letting Faceclaw read the phone's calendar.</p></div><input class="switch" id="calOn" type="checkbox" checked aria-label="Calendar allowed"></div>
+                <div class="field">
+                  <label class="label" for="calEvents">Calendar</label>
+                  <textarea id="calEvents" rows="3"></textarea>
+                  <p class="help">One event a line: minutes from now | minutes long | title | place.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="switch-row"><div><div class="label">A music player is open</div><p class="help">Off is a phone with nothing to control.</p></div><input class="switch" id="musicOn" type="checkbox" checked aria-label="A music player is open"></div>
+                <div class="switch-row"><div><div class="label">Playing</div><p class="help">Play and pause on the glasses move this switch. No sound plays.</p></div><input class="switch" id="musicPlaying" type="checkbox" aria-label="Playing"></div>
+                <div class="field">
+                  <label class="label" for="musicQueue">Music queue</label>
+                  <textarea id="musicQueue" rows="3"></textarea>
+                  <p class="help" id="musicState"></p>
+                  <p class="help">One track a line: title | artist | album. Next and previous on the glasses move through it.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="noteList">Notifications on the phone</label>
+                  <textarea id="noteList" rows="3"></textarea>
+                  <p class="help">One a line, newest first: app | title | text. Dismissing one on the glasses removes its line.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="scanCode">QR code the camera sees</label>
+                  <input id="scanCode" type="text">
+                  <p class="help">What sdk.scan gives the app. Empty is the wearer backing out of the scanner.</p>
+                </div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="noteNew">A new notification</label>
+                  <div class="row"><input id="noteNew" type="text"><button class="button" id="notePost">Post it</button></div>
+                  <p class="help">Written the same way. It goes to the top of the list and pops up on the glasses, if Faceclaw's settings say new ones do.</p>
+                </div>
+              </div>
+              <div data-pane="model" hidden>
+                <div class="switch-row"><div><div class="label">The wearer allows the model</div><p class="help">The phone asks once per run. Off is the wearer saying no; sdk.ai.ask is then refused.</p></div><input class="switch" id="allowModel" type="checkbox" checked aria-label="The wearer allows the model"></div>
+                <div class="divider"></div>
+                <div class="field">
+                  <label class="label" for="modelReply">The model's answer</label>
+                  <textarea id="modelReply"></textarea>
+                  <p class="help">There is no model here. sdk.ai.ask returns this text; the length and rate limits are the phone's own.</p>
+                </div>
+              </div>
+              <div data-pane="assistant" hidden>
+                <div class="field">
+                  <span>Check the app as the assistant does</span>
+                  <div class="row">
+                    <button class="button" id="showState">Read state</button>
+                    <button class="button" id="showPicture">Take text screenshot</button>
+                  </div>
+                  <p class="help">The same answers sdk.get_state and sdk.screenshot give the assistant on the phone.</p>
+                </div>
+                <dl class="keyvalue" id="state"></dl>
+                <pre id="picture"></pre>
+                <div class="divider"></div>
+                <div class="field">
+                  <span>Tools the app registered</span>
+                  <div class="row" id="tools"></div>
+                  <label class="help" for="toolArgs">Arguments for the tool, as JSON</label>
+                  <input id="toolArgs" type="text" placeholder='{"minutes": 5}'>
+                </div>
+              </div>
+              <div data-pane="phone" hidden>
+                <p class="help" style="margin: 0 0 12px">The app's own page, as the wearer sees it in the phone app. It keeps running while this tab is closed. When an app asks for a photo, its question appears here: choose a picture file from this computer, or cancel.</p>
+                <iframe id="phone" sandbox="allow-scripts" title="The app's phone screen"></iframe>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+// ---- config ----
+var DEBUG = false;
+var CHANNEL = "faceclawSdk";
+var DISPLAY = { width: 640, height: 480 };             // the G2's panel
+var TOP_BAR_HEIGHT = 28;                               // keep in sync with app/ui/shell/geometry.ts
+var SIDEBAR_WIDTH = 64;                                // keep in sync with app/ui/shell/geometry.ts
+// Where the shell puts an app window. "Window" is the default layout; "Full screen" is the display mode of that name.
+var SIZES = [
+  { label: "Window", width: 576, height: 452, x: SIDEBAR_WIDTH, y: TOP_BAR_HEIGHT },
+  { label: "Full screen", width: 640, height: 480, x: 0, y: 0 }
+];
+var DISPLAY_LEVELS = 16;
+var DISPLAY_COLOR = [70, 255, 110];                    // a guess at the panel's green at full level
+var CHROME_LEVEL = 4;                                  // how bright the stand-in bar and strip are drawn
+var GRAY_PER_LEVEL = 16;                               // keep in sync with nibbleToGray in app/graphics/image.ts
+var PERCENT = 100;
+var NOTICE_MS = 4000;
+var NOTICE_FONT_INDEX = 1;
+var NOTICE = { margin: 12, pad: 8, level: 15, panel: 2 };
+var LOG_PACKAGE = "simulator";
+var MODEL_REPLY = "(simulator) No model here. Type the answer you want the app to get.";
+var MAX_EVENT_LINES = 200;
+var APP_QUERY_PARAM = "app";                           // index.html?app=../examples/hello.html loads that file at start
+var MODE_QUERY_PARAM = "in";
+var MODE_FACECLAW = "faceclaw";
+var STORE_PREFIX = "faceclawSim:store:";
+var BUZZ_VOLUME = 0.05;
+var MS_PER_SECOND = 1000;
+var SOURCES = [["Ring", "ring"], ["Right arm", "right-arm"], ["Left arm", "left-arm"], ["Watch", "watch"]];
+// Buttons, as the input events FaceClaw's shell delivers (app/ui/gestures.ts).
+var GESTURES = [["Tap", "click"], ["Scroll up", "scroll-up"], ["Scroll down", "scroll-down"], ["Double tap", "double-click"],
+  ["Tap then hold", "short-then-long-press"], ["Release", "long-press-release"]];
+var SWIPES = [["Swipe up", "swipe-up"], ["Swipe down", "swipe-down"], ["Swipe left", "swipe-left"], ["Swipe right", "swipe-right"]];
+// What a watch swipe becomes for an app that did not ask for four-way input. Keep in sync with directionalFallback in app/ui/gestures.ts.
+var SWIPE_FALLBACK = { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-right": "click", "swipe-left": "double-click" };
+// The keyboard's built-in navigation. Keep in sync with app/g2/keyboard/bindings.ts.
+var KEY_SWIPES = { ArrowUp: "swipe-up", ArrowDown: "swipe-down", ArrowLeft: "swipe-left", ArrowRight: "swipe-right" };
+var KEY_GESTURES = { Enter: "click", Escape: "double-click" };
+var KEYBOARD_ORIGIN = "watch";
+var KEYBOARD_HELP = {
+  navigating: "Click the display, then use the arrow keys, Enter and Escape as a paired keyboard would. They become scroll, select and back. Space taps with the device chosen above.",
+  taken: "This app is taking keys: every key you press goes to it. Shift+Escape still goes back.",
+  tilting: "This app is receiving motion: the arrow keys tilt the head and Space taps. The Motion tab gives the arrows back."
+};
+// This computer's keys as the wearer's head and finger. The simulator's own: the phone has no such keys.
+// Each arrow leans one of the Motion tab's sliders' axes, in that slider's direction.
+var KEY_TILTS = { ArrowUp: ["pitch", 1], ArrowDown: ["pitch", -1], ArrowLeft: ["roll", -1], ArrowRight: ["roll", 1] };
+var KEY_TILT_DEGREES = 25;                             // the lean a held arrow settles at
+var KEY_TILT_STEP_DEGREES = 5;                         // how far the lean moves per sample, going out and coming back
+var KEY_TAP = " ";
+// Keep in sync with IMU_DATA_REPORT_EVENT in app/apps/evenhub/session.ts.
+var IMU_EVENT_TYPE = 8;
+var MOTION_SAMPLE_MS = 50;                             // a guess: the glasses' real report rate is unmeasured
+// A nod as pitch offsets in degrees, one per sample.
+var NOD_TRACE = [-6, -14, -22, -26, -26, -22, -14, -6, 0];
+var RADIANS_PER_DEGREE = Math.PI / 180;
+var MOTION_STATE = { off: "The app has not asked for motion.", on: "The app is receiving tilt samples.", refused: "The app asked for motion and was refused." };
+// Location. The text handed to the phone's fake-location code is described at the top of app/apps/evenhub/fake-location.ts.
+var LOCATION_PERMISSION = "location";
+var LOCATION_PLACES = [["Westminster Bridge, London", 51.5007, -0.1246], ["Golden Gate Bridge, San Francisco", 37.8199, -122.4783],
+  ["Shibuya Crossing, Tokyo", 35.6595, 139.7005], ["Sydney Opera House", -33.8568, 151.2153]];
+var LOCATION_CUSTOM = "Somewhere else";
+// Keep in sync with the 1000 ms default and MIN_LOCATION_INTERVAL_MS in app/apps/evenhub/session.ts.
+var LOCATION_INTERVAL = { standard: 1000, shortest: 200 };
+var LOCATION_SHOWN_MS = 1000;
+var LOCATION_DIGITS = 5;
+var LOCATION_STATE = { off: "The app has not asked for location.", once: "The app read the position once.", watching: "The app is watching the position.",
+  undeclared: "The app asked for location, but its manifest does not declare the location permission. It was refused.",
+  denied: "The app asked for location and the wearer said no.", noFix: "The app asked for the position and the phone had none." };
+var ROUTE_BUTTON = { play: "Play the route", stop: "Stop the route" };
+// Microphone. Keep the format in sync with MIC_FORMAT in app/apps/evenhub/sdk/shim.ts. frameMs is a guess: the size of the
+// pieces the glasses' audio arrives in is unmeasured.
+var MIC = { sampleRate: 16000, frameMs: 20, sampleMax: 32767, toneHz: 440, toneLevel: 0.3 };
+var MIC_SOURCES = [["Test tone", "tone"], ["Sound file", "file"], ["This computer's microphone", "computer"], ["Silence", "silence"]];
+var MIC_SOURCE_HELP = {
+  tone: "The app hears the test tone below.",
+  file: "The app hears the sound file below once, then silence.",
+  computer: "The app hears this computer's microphone. The browser asks first; if it refuses on a page opened from a file, serve the folder from localhost.",
+  silence: "The app hears nothing, as in a quiet room with the glasses on a table."
+};
+// The Captions tab plays typed phrases as a speech engine would send them: a word every wordMs, a level reading every levelMs.
+var CAPTION = { wordMs: 220, gapMs: 900, levelMs: 50, levels: { wearer: 0.75, other: 0.35 }, speakers: ["wearer", "other"],
+  script: "other: Did you see the launch last night?\nwearer: I missed it. How tall is that rocket?\nother: I think it is about a hundred and twenty meters.\nwearer: That sounds right.",
+  refusal: "this phone has no speech engine set up" };
+var CAPTION_STATE = { off: "The app has not started captions.", on: "The app is reading captions.", playing: "Playing the conversation.", deaf: "Played to nobody: the app has not started captions." };
+// "Faceclaw itself": the phone app's shell, launcher and built-in apps (sdk/simulator/faceclaw/controller.ts).
+var FACECLAW_ENTRY = "sdk/simulator/faceclaw/controller.ts";
+var FACECLAW_TITLE = "Faceclaw";
+var FACECLAW_CAPTION = "Faceclaw's own shell and apps";
+var FACECLAW_STATUS = "Faceclaw's own shell. Pick an app in its launcher with the input buttons.";
+var FACECLAW_APP_CLOSED = "Closed inside Faceclaw. Choose \"This app inside Faceclaw\" to start it again.";
+var FACECLAW_SERIAL = "SIMULATOR";
+var FACECLAW_NO_APP = "Load an example or open a file first; then it can run inside Faceclaw.";
+// The Phone data tab's starting values. The skies are app/native/weather.ts WeatherCondition: keep in sync.
+var PHONE_WEATHER = { place: "Springfield", temperatureF: 58, condition: "partly-cloudy", words: "Partly cloudy", humidityPercent: 70, windSpeedMph: 6, windDirection: "NW",
+  conditions: ["clear", "partly-cloudy", "cloudy", "fog", "wind", "drizzle", "showers", "rain", "thunderstorm", "snow", "sleet"],
+  forecast: "Tonight | 49 | cloudy | Cloudy\nTomorrow | 61 | rain | Rain likely\nTomorrow night | 47 | showers | Showers\nThe day after | 64 | clear | Sunny",
+  fieldSplit: "|", nightWord: "night", inputs: ["wxOn", "wxPlace", "wxTemp", "wxCondition", "wxWords", "wxHumidity", "wxWind", "wxWindDir", "wxDay", "wxForecast"] };
+var PHONE_CALENDAR = { events: "20 | 30 | Standup | Room 2\n180 | 60 | Lunch with Sam | Cafe\n1500 | 45 | Dentist | ", name: "Simulator", inputs: ["calOn", "calEvents"] };
+var PHONE_MUSIC = { appName: "Player", queue: "First Light | The Examples | Demo Tape\nSecond Wind | The Examples | Demo Tape\nThird Rail | Sample Unit | Singles",
+  trackMs: 215000, inputs: ["musicOn", "musicQueue"], idle: "Nothing is current.", current: "Current track: " };
+var PHONE_NOTES = { list: "Messages | Sam | Running ten minutes late\nMail | Weekly report | The numbers are in", fresh: "Messages | Alex | Are you free at three?",
+  packagePrefix: "simulator.", keyPrefix: "sim:" };
+var MINUTE_MS = 60000;
+var DAY_MS = 86400000;
+// Why the phone refuses, for an app running alone. Keep in sync with the messages in app/apps/evenhub/sdk/phone-data.ts and sdk/simulator/faceclaw/native/weather.ts.
+var PHONE_REFUSED = { location: "Location permission is required for local weather.", weather: "Couldn't reach the weather service. Check the phone's connection and retry.",
+  calendar: "the phone has not allowed Faceclaw to read the calendar", scan: "scan: nothing was scanned" };
+var PHONE_SCAN = "https://example.com/hello";
+var PHONE_DOWNLOADS = "/storage/Download/";
+var FACECLAW_NO_TEXT = "The window in front does not take typed text.";
+var MIC_STATE = { off: "The app has not asked for the microphone.", on: "The app is listening.", paused: "The app is listening, but hears nothing while it is hidden.",
+  undeclared: "The app asked for the microphone, but its manifest declares no microphone permission. It was refused.",
+  denied: "The app asked for the microphone and the wearer said no." };
+var MIC_FILE_EMPTY = "No file opened yet.";
+// How much sound the browser hands over at a time from this computer's microphone; must be a power of two.
+var MIC_TAP_SAMPLES = 1024;
+// Clock and network. An empty value means "this computer's own".
+var WORLD_ZONES = [["This computer's", ""], ["UTC", "UTC"], ["Los Angeles", "America/Los_Angeles"], ["New York", "America/New_York"], ["London", "Europe/London"],
+  ["Berlin", "Europe/Berlin"], ["Kolkata", "Asia/Kolkata"], ["Tokyo", "Asia/Tokyo"], ["Sydney", "Australia/Sydney"]];
+var WORLD_LANGUAGES = [["This computer's", ""], ["English (US)", "en-US"], ["English (UK)", "en-GB"], ["German", "de-DE"], ["French", "fr-FR"],
+  ["Spanish", "es-ES"], ["Japanese", "ja-JP"], ["Arabic", "ar-EG"], ["Hindi", "hi-IN"]];
+var WORLD_CLOCK_REAL = "The app sees the real time.";
+var EMPTY_LOG = "No lines yet. What the app prints with console.log, the errors it throws and the SDK calls the phone refuses appear here.";
+var EMPTY_EVENTS = "Nothing yet. What the app asked the phone for, such as a buzz, a model call or a notice, appears here.";
+var EMPTY_TOOLS = "This app registered no tools. sdk.tools([...]) adds actions the voice assistant can run.";
+var SDK_SHIM = /*__FACECLAW_SDK_SHIM__*/;
+// The apps in sdk/examples/, by file name, so they load without a web server.
+var EXAMPLES = /*__FACECLAW_SIM_EXAMPLES__*/;
+
+/*__FACECLAW_SIM_BUNDLE__*/
+
+// ---- the phone's own code ----
+var hostModule = SIM_REQUIRE("app/apps/evenhub/sdk/host.ts");
+var soundModule = SIM_REQUIRE("app/ui/sound-effects.ts");
+var captionsModule = SIM_REQUIRE("app/apps/evenhub/captions.ts");
+var canvasModule = SIM_REQUIRE("app/apps/evenhub/sdk/canvas.ts");
+var logStore = SIM_REQUIRE("app/apps/evenhub/sdk/log-store.ts");
+var fontsModule = SIM_REQUIRE("app/apps/evenhub/fonts.ts");
+var imageModule = SIM_REQUIRE("app/graphics/image.ts");
+var fakeLocation = SIM_REQUIRE("app/apps/evenhub/fake-location.ts");
+var permissionsModule = SIM_REQUIRE("app/apps/evenhub/permissions.ts");
+
+// ---- state ----
+var appHtml = "";
+var appName = "";
+var appFile = null;         // the File the wearer opened, read again on reload
+var exampleName = "";
+var host = null;
+var faceclaw = null;          // the Faceclaw controller, once "Faceclaw itself" has been opened
+var faceclawOn = false;       // the display shows Faceclaw's shell instead of one app
+var faceclawFrame = null;     // its newest picture: { pixels, width, height }
+var faceclawDeviceListeners = [];   // told when the Glasses tab changes
+var faceclawPhoneData = null;  // told when the Phone data tab changes (world.ts simPhoneDataChanged)
+var faceclawVoice = null;      // where the Microphone and Captions tabs send sound and words in this mode (world.ts simVoice)
+var faceclawListens = false;   // Faceclaw's speech-to-text is running
+var faceclawLink = null;      // the one-file app running inside Faceclaw, if any (controller.ts SimAppLink)
+var phone = null;
+var screen2d = null;
+var size = SIZES[0];
+var appTakesKeys = false;
+var paintTimer = null;
+var notice = null;          // { text, until }
+var attention = false;
+var keepScreenOn = false;
+var appClosed = false;
+var closedWhy = "";
+var eventLines = [];
+var frames = 0;
+var audio = null;
+var motionTimer = null;
+var nodLeft = [];
+var keysHeld = {};          // arrow keys down now, while they tilt the head
+var keyTilt = { pitch: 0, roll: 0 };   // the lean those keys have reached, in degrees
+var faceclawMotion = false; // Faceclaw's own motion stream is on (native/imu.ts)
+var locationSource = new fakeLocation.FakeLocationSource();
+var locationTimer = null;   // the app's subscription
+var routePlaying = false;
+var routeShownTimer = null;
+var micTimer = null;        // runs while the app has the microphone open
+var micPhase = 0;           // where the test tone is in its wave, in samples
+var micClip = null;         // Float32Array of the opened sound file at MIC.sampleRate
+var micClipAt = 0;
+var worldClockOffsetMs = 0;  // what the app's clock is ahead of the real one by; the app's frame works it out and reports it
+var micLive = null;         // { context, stream, queue } while this computer's microphone is open
+
+// ---- helpers ----
+function debug() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+function el(id) { return document.getElementById(id); }
+function make(tag, className, text) {
+  var node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function checkedValue(name) { return document.querySelector('input[name="' + name + '"]:checked').value; }
+function appFont(index) { return fontsModule.containerFace({ size: canvasModule.SDK_FONT_SIZES[index] }); }
+function deviceStatus() {
+  return { connectType: el("connected").checked ? "connected" : "disconnected", isWearing: el("worn").checked,
+    batteryLevel: Math.max(0, Math.min(PERCENT, Number(el("battery").value) || 0)), isCharging: el("charging").checked };
+}
+// The Glasses tab as Faceclaw's session reads it (app/apps/evenhub/device-status.ts EvenHubDeviceStatusInput).
+function faceclawDeviceStatus() {
+  var status = deviceStatus();
+  return { serial: FACECLAW_SERIAL, connected: status.connectType === "connected", worn: status.isWearing, battery: status.batteryLevel, charging: status.isCharging };
+}
+function compassReading() {
+  var heading = Number(el("heading").value);
+  return { headingDegrees: heading, magneticHeadingDegrees: heading, wearerCalibrated: true };
+}
+function linkDelay() { return Math.max(0, Number(el("delay").value) || 0); }
+function appVisible() { return el("screenOn").checked && el("inFront").checked; }
+function manifest(html) {
+  var match = /<script\b[^>]*type\s*=\s*["']application\/faceclaw-manifest\+json["'][^>]*>([\s\S]*?)<\/script/i.exec(html);
+  try { return JSON.parse(match[1]) || {}; } catch (error) { return {}; }
+}
+function manifestTitle(html) { return String(manifest(html).title || "App"); }
+function manifestDeclares(html, permission) {
+  return permissionsModule.permissionsInclude(permissionsModule.parsePermissions(manifest(html).permissions || []), permission);
+}
+// The line of text the phone's fake-location code reads: the route while one plays, else the place.
+function locationText() {
+  if (routePlaying) return "speed " + el("locSpeed").value + "; " + el("locRoute").value;
+  return el("locLat").value + ", " + el("locLon").value;
+}
+function locationFixNow() {
+  if (!el("locFix").checked) return null;
+  var fix = locationSource.fix(locationText(), Date.now());
+  var accuracy = Number(el("locAccuracy").value);
+  if (fix && el("locAccuracy").value !== "" && accuracy >= 0) fix.accuracyMeters = accuracy;
+  return fix;
+}
+// The phone's fix as the app gets it. Keep in sync with getAppLocation and toAppLocation in app/apps/evenhub/session.ts:
+// one reading carries no speed or heading; a watched one does when the phone has them.
+function appLocation(fix, watched) {
+  var out = { latitude: fix.latitude, longitude: fix.longitude };
+  if (fix.accuracyMeters != null) out.accuracy = fix.accuracyMeters;
+  if (watched && fix.speedMps != null) out.speed = fix.speedMps;
+  if (watched && fix.bearingDeg != null) out.heading = fix.bearingDeg;
+  out.timestamp = fix.timestampMs;
+  return out;
+}
+function storeKey(key) { return STORE_PREFIX + appName + ":" + key; }
+// localStorage is refused on some file: pages; the store then lasts until the page closes.
+var memoryStore = {};
+function storeGet(key) { try { return localStorage.getItem(storeKey(key)) || ""; } catch (error) { return memoryStore[storeKey(key)] || ""; } }
+function storeSet(key, value) { try { localStorage.setItem(storeKey(key), value); } catch (error) { memoryStore[storeKey(key)] = value; } }
+function storeClear() {
+  var prefix = STORE_PREFIX + appName + ":";
+  Object.keys(memoryStore).forEach(function (key) { if (key.indexOf(prefix) === 0) delete memoryStore[key]; });
+  try {
+    Object.keys(localStorage).forEach(function (key) { if (key.indexOf(prefix) === 0) localStorage.removeItem(key); });
+  } catch (error) { debug("no localStorage", error); }
+}
+
+// ---- what the page says about the app ----
+function logRow(time, level, text) {
+  var row = make("div", "log-row");
+  row.appendChild(make("time", "", time));
+  var body = make("div", "text");
+  if (level === "error" || level === "warn") body.appendChild(make("span", "pill " + level, level === "error" ? "Error" : "Warning"));
+  body.appendChild(document.createTextNode(text));
+  row.appendChild(body);
+  return row;
+}
+function fillLog(box, rows, emptyText) {
+  box.textContent = "";
+  if (!rows.length) { box.appendChild(make("div", "empty", emptyText)); return; }
+  rows.forEach(function (row) { box.appendChild(row); });
+  box.scrollTop = box.scrollHeight;
+}
+function secondsAgo(time) { return "-" + Math.max(0, Math.round((Date.now() - time) / MS_PER_SECOND)) + " s"; }
+// The app's log lines: the page's own host's, or the Faceclaw session's while the app runs inside Faceclaw.
+function appLogLines() { return faceclawOn ? (faceclawLink ? faceclawLink.log() : []) : logStore.readSdkLog(LOG_PACKAGE); }
+function showLog() {
+  fillLog(el("log"), appLogLines().map(function (entry) { return logRow(secondsAgo(entry.time), entry.level, entry.text); }), EMPTY_LOG);
+  showStatus();
+}
+function note(text) {
+  eventLines.push({ time: Date.now(), text: text });
+  if (eventLines.length > MAX_EVENT_LINES) eventLines.shift();
+  fillLog(el("events"), eventLines.map(function (line) { return logRow(secondsAgo(line.time), "info", line.text); }), EMPTY_EVENTS);
+}
+// The line under the title: the one thing to know about the app right now.
+function showStatus() {
+  var finding = el("finding");
+  finding.dataset.state = "";
+  if (faceclawOn && !faceclawLink) { finding.textContent = FACECLAW_STATUS; return; }
+  if (faceclawOn && !faceclawLink.running()) { finding.textContent = FACECLAW_APP_CLOSED; return; }
+  if (!faceclawOn && !host) return;
+  var state = faceclawOn ? (faceclawLink.state() || { frames: 0, error: null }) : host.state();
+  var lines = appLogLines();
+  var errors = lines.filter(function (entry) { return entry.level === "error"; }).length;
+  if (!faceclawOn && appClosed) { finding.textContent = "Closed: " + closedWhy + ". Reload to start it again."; return; }
+  if (state.error !== null) {
+    finding.dataset.state = "error";
+    finding.textContent = "Showing its error screen: " + state.error;
+    return;
+  }
+  if (state.frames === 0) { finding.textContent = "Loaded, and has not drawn on the glasses yet."; return; }
+  finding.textContent = (faceclawOn ? "Running inside Faceclaw. " : "Running. ") + state.frames + (state.frames === 1 ? " frame" : " frames") + " drawn, " +
+    (errors === 0 ? "no errors" : errors + (errors === 1 ? " error" : " errors") + " in the log") + ".";
+}
+function showCaption() {
+  var box = el("caption");
+  box.textContent = "";
+  [DISPLAY.width + " x " + DISPLAY.height + " display", faceclawOn ? FACECLAW_CAPTION : size.width + " x " + size.height + " app window", DISPLAY_LEVELS + " levels",
+    "link " + linkDelay() + " ms"].forEach(function (text) { box.appendChild(make("span", "", text)); });
+}
+function showDeviceSummary() {
+  var status = deviceStatus();
+  el("deviceSummary").textContent = "Glasses " + (status.connectType === "connected" ? "connected" : "disconnected") + ", " +
+    (status.isWearing ? "worn" : "not worn") + ", battery " + status.batteryLevel + "%" + (status.isCharging ? ", charging" : "") +
+    ", display " + (el("screenOn").checked ? "on" : "off");
+}
+function showKeyboardHelp() {
+  el("keyboardHelp").textContent = keysTiltHead() ? KEYBOARD_HELP.tilting : appTakesKeys ? KEYBOARD_HELP.taken : KEYBOARD_HELP.navigating;
+}
+
+// ---- display ----
+// One level of the 16 the panel shows, as a colour at the chosen brightness.
+function levelColor(level, channel) {
+  return Math.round((DISPLAY_COLOR[channel] * level / (DISPLAY_LEVELS - 1)) * Number(el("brightness").value) / PERCENT);
+}
+// The shell's bar and switcher strip are not simulated; these mark where they sit.
+function paintChrome(image) {
+  if (!appName) return;
+  if (size.y > 0) {
+    appFont(NOTICE_FONT_INDEX).drawText(image, size.x + NOTICE.pad, 3, appName + (attention ? "  *" : ""), CHROME_LEVEL * GRAY_PER_LEVEL);
+    image.fillRect(size.x, size.y - 1, size.width, 1, CHROME_LEVEL * GRAY_PER_LEVEL);
+  }
+  if (size.x > 0) image.fillRect(size.x - 1, 0, 1, DISPLAY.height, CHROME_LEVEL * GRAY_PER_LEVEL);
+}
+function paintNotice(image) {
+  if (!notice) return;
+  if (Date.now() >= notice.until) { notice = null; return; }
+  var face = appFont(NOTICE_FONT_INDEX);
+  var width = DISPLAY.width - 2 * NOTICE.margin;
+  var lines = face.wrap(notice.text, width - 2 * NOTICE.pad);
+  var height = lines.length * face.lineHeight + 2 * NOTICE.pad;
+  image.fillRect(NOTICE.margin, NOTICE.margin, width, height, NOTICE.panel * GRAY_PER_LEVEL);
+  lines.forEach(function (line, index) {
+    face.drawText(image, NOTICE.margin + NOTICE.pad, NOTICE.margin + NOTICE.pad + index * face.lineHeight, line, NOTICE.level * GRAY_PER_LEVEL);
+  });
+}
+// What the glasses would show now: the app's window from the real host, inside the display.
+function composeDisplay() {
+  var display = new imageModule.GrayImage(DISPLAY.width, DISPLAY.height, 0);
+  if (!el("screenOn").checked) return display;
+  if (faceclawOn) {
+    if (faceclawFrame) display.pixels.set(faceclawFrame.pixels.subarray(0, display.pixels.length));
+    paintNotice(display);
+    return display.withDrawsBaked();
+  }
+  if (host && !appClosed && el("inFront").checked) {
+    var windowImage = host.paint({ width: size.width, height: size.height }).withDrawsBaked();
+    for (var y = 0; y < size.height; y++) {
+      display.pixels.set(windowImage.pixels.subarray(y * size.width, (y + 1) * size.width), (size.y + y) * DISPLAY.width + size.x);
+    }
+  }
+  paintChrome(display);
+  paintNotice(display);
+  return display.withDrawsBaked();
+}
+function paintNow() {
+  paintTimer = null;
+  var display;
+  try { display = composeDisplay(); } catch (error) { note("paint failed: " + error.message); return; }
+  var pixels = screen2d.createImageData(DISPLAY.width, DISPLAY.height);
+  for (var i = 0; i < display.pixels.length; i++) {
+    var level = imageModule.grayToNibble(display.pixels[i]);
+    pixels.data[4 * i] = levelColor(level, 0);
+    pixels.data[4 * i + 1] = levelColor(level, 1);
+    pixels.data[4 * i + 2] = levelColor(level, 2);
+    pixels.data[4 * i + 3] = 255;
+  }
+  screen2d.putImageData(pixels, 0, 0);
+  frames++;
+  document.body.dataset.frames = String(frames);
+  showLog();
+}
+// A frame reaches the glasses after the link delay; frames asked for meanwhile ride along, so the newest wins.
+function requestPaint() {
+  if (paintTimer !== null) return;
+  paintTimer = setTimeout(paintNow, linkDelay());
+}
+
+// ---- the app's frame ----
+// What the Clock and network tab says, as the app's frame takes it.
+function worldSettings() {
+  return { clockOffsetMs: worldClockOffsetMs, timeZone: el("worldZone").value, language: el("worldLanguage").value,
+    offline: el("worldOffline").checked, networkDelayMs: Math.max(0, Number(el("worldDelay").value) || 0) };
+}
+// Runs first in the app's frame and stands in for the phone's clock, zone, language and network. It is turned into text,
+// so it can use nothing from this page. With every setting empty it changes no answer.
+function frameWorld(settings) {
+  return "(" + function (world) {
+    var RealDate = Date;
+    var RealFormat = Intl.DateTimeFormat;
+    var RealNumberFormat = Intl.NumberFormat;
+    var MS_PER_MINUTE = 60000;
+    var MS_PER_SECOND = 1000;
+    var SOCKET_CLOSED = 3;
+    var SOCKET_ABNORMAL = 1006;
+    // The first field each setter changes, in [year, month, day, hours, minutes, seconds, milliseconds].
+    var SETTERS = { setFullYear: 0, setMonth: 1, setDate: 2, setHours: 3, setMinutes: 4 };
+    var GETTERS = { getFullYear: "getUTCFullYear", getMonth: "getUTCMonth", getDate: "getUTCDate", getDay: "getUTCDay", getHours: "getUTCHours", getMinutes: "getUTCMinutes" };
+    function now() { return RealDate.now() + world.clockOffsetMs; }
+    // Minutes the phone's zone is ahead of UTC at this moment.
+    function zoneOffset(time) {
+      if (!world.timeZone) return -new RealDate(time).getTimezoneOffset();
+      var seen = {};
+      new RealFormat("en-US", { timeZone: world.timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+        hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new RealDate(time)).forEach(function (part) { seen[part.type] = Number(part.value); });
+      var wall = RealDate.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute, seen.second);
+      return Math.round((wall - Math.floor(time / MS_PER_SECOND) * MS_PER_SECOND) / MS_PER_MINUTE);
+    }
+    // A date whose UTC fields read as the phone's wall clock.
+    function wallClock(date) {
+      var time = RealDate.prototype.getTime.call(date);
+      return new RealDate(time + zoneOffset(time) * MS_PER_MINUTE);
+    }
+    // The moment a wall-clock reading in the phone's zone happens. Two passes, so a reading near a clock change lands on the right side.
+    function fromWall(fields) {
+      var guess = RealDate.UTC.apply(null, fields);
+      var first = guess - zoneOffset(guess) * MS_PER_MINUTE;
+      return guess - zoneOffset(first) * MS_PER_MINUTE;
+    }
+    function wallFields(date) {
+      var wall = wallClock(date);
+      return [wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(), wall.getUTCMilliseconds()];
+    }
+    function formatOptions(options) {
+      var out = Object.assign({}, options);
+      if (world.timeZone && !out.timeZone) out.timeZone = world.timeZone;
+      return out;
+    }
+    function locale(locales) { return locales || world.language || undefined; }
+
+    class PhoneDate extends RealDate {
+      constructor() {
+        var given = Array.prototype.slice.call(arguments);
+        if (given.length === 0) super(now());
+        else if (given.length === 1) super(given[0]);
+        else super(fromWall(given));
+      }
+      static now() { return now(); }
+      getTimezoneOffset() { return -zoneOffset(this.getTime()); }
+      toLocaleString(locales, options) { return RealDate.prototype.toLocaleString.call(this, locale(locales), formatOptions(options)); }
+      toLocaleDateString(locales, options) { return RealDate.prototype.toLocaleDateString.call(this, locale(locales), formatOptions(options)); }
+      toLocaleTimeString(locales, options) { return RealDate.prototype.toLocaleTimeString.call(this, locale(locales), formatOptions(options)); }
+    }
+    Object.keys(GETTERS).forEach(function (name) {
+      PhoneDate.prototype[name] = function () { return wallClock(this)[GETTERS[name]](); };
+    });
+    Object.keys(SETTERS).forEach(function (name) {
+      PhoneDate.prototype[name] = function () {
+        var fields = wallFields(this);
+        for (var i = 0; i < arguments.length; i++) fields[SETTERS[name] + i] = arguments[i];
+        return this.setTime(fromWall(fields));
+      };
+    });
+    window.Date = PhoneDate;
+
+    function PhoneFormat(locales, options) {
+      var format = new RealFormat(locale(locales), formatOptions(options));
+      var real = format.format.bind(format);
+      Object.defineProperty(format, "format", { value: function (date) { return real(date === undefined ? now() : date); } });
+      return format;
+    }
+    PhoneFormat.prototype = RealFormat.prototype;
+    PhoneFormat.supportedLocalesOf = RealFormat.supportedLocalesOf.bind(RealFormat);
+    Intl.DateTimeFormat = PhoneFormat;
+    function PhoneNumberFormat(locales, options) { return new RealNumberFormat(locale(locales), options); }
+    PhoneNumberFormat.prototype = RealNumberFormat.prototype;
+    PhoneNumberFormat.supportedLocalesOf = RealNumberFormat.supportedLocalesOf.bind(RealNumberFormat);
+    Intl.NumberFormat = PhoneNumberFormat;
+    var realNumberText = Number.prototype.toLocaleString;
+    Number.prototype.toLocaleString = function (locales, options) { return realNumberText.call(this, locale(locales), options); };
+
+    var realLanguage = navigator.language;
+    var realLanguages = navigator.languages;
+    Object.defineProperty(navigator, "language", { configurable: true, get: function () { return world.language || realLanguage; } });
+    Object.defineProperty(navigator, "languages", { configurable: true, get: function () { return world.language ? [world.language] : realLanguages; } });
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: function () { return !world.offline; } });
+
+    // The network: each request waits out the delay, then fails if the phone is offline.
+    function afterDelay(run) { setTimeout(run, world.networkDelayMs); }
+    var realFetch = window.fetch;
+    window.fetch = function () {
+      var given = arguments;
+      return new Promise(function (resolve, reject) {
+        afterDelay(function () {
+          if (world.offline) reject(new TypeError("Failed to fetch"));
+          else realFetch.apply(window, given).then(resolve, reject);
+        });
+      });
+    };
+    var realSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      var request = this;
+      afterDelay(function () {
+        if (!world.offline) { realSend.call(request, body); return; }
+        request.dispatchEvent(new ProgressEvent("error"));
+        request.dispatchEvent(new ProgressEvent("loadend"));
+      });
+    };
+    var RealSocket = window.WebSocket;
+    window.WebSocket = function (address, protocols) {
+      if (!world.offline) return protocols === undefined ? new RealSocket(address) : new RealSocket(address, protocols);
+      var dead = new EventTarget();
+      dead.url = String(address);
+      dead.readyState = SOCKET_CLOSED;
+      dead.send = function () { throw new DOMException("The socket is closed.", "InvalidStateError"); };
+      dead.close = function () {};
+      afterDelay(function () {
+        [new Event("error"), new CloseEvent("close", { code: SOCKET_ABNORMAL, wasClean: false })].forEach(function (event) {
+          dead.dispatchEvent(event);
+          if (typeof dead["on" + event.type] === "function") dead["on" + event.type](event);
+        });
+      });
+      return dead;
+    };
+    ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (name) { window.WebSocket[name] = RealSocket[name]; });
+    window.WebSocket.prototype = RealSocket.prototype;
+
+    function report() {
+      parent.postMessage({ faceclawSim: true, kind: "worldClock", payload: { offsetMs: world.clockOffsetMs, reads: new PhoneDate().toLocaleString() }, id: 0 }, "*");
+    }
+    window.addEventListener("message", function (event) {
+      var data = event.data;
+      if (!data || !data.faceclawSim || data.kind !== "world") return;
+      var wasOffline = world.offline;
+      // The clock is this frame's to keep: the page's copy of the offset can be a message behind.
+      var offset = world.clockOffsetMs;
+      Object.assign(world, data.settings);
+      world.clockOffsetMs = offset;
+      // wallTime is what the clock should read in the phone's zone: "" is the real time, undefined leaves the clock alone.
+      if (data.wallTime === "") world.clockOffsetMs = 0;
+      else if (data.wallTime !== undefined) {
+        var read = /^(\d+)-(\d+)-(\d+)T(\d+):(\d+)(?::(\d+))?/.exec(data.wallTime);
+        if (read) world.clockOffsetMs = fromWall([Number(read[1]), Number(read[2]) - 1, Number(read[3]), Number(read[4]), Number(read[5]), Number(read[6] || 0)]) - RealDate.now();
+      }
+      if (world.offline !== wasOffline) window.dispatchEvent(new Event(world.offline ? "offline" : "online"));
+      report();
+    });
+    report();
+  } + ")(" + JSON.stringify(settings) + ");\n";
+}
+// The prelude gives the app's page what the phone's WebView would: the SDK
+// channel, the stock EvenHub bridge, the Faceclaw extensions, then the real
+// SDK script. The frame is sandboxed, so every answer comes from this page.
+function framePrelude() {
+  return "(" + function () {
+    var waiting = {};
+    var nextCall = 1;
+    function toSim(kind, payload, wantsReply) {
+      var id = wantsReply ? nextCall++ : 0;
+      parent.postMessage({ faceclawSim: true, kind: kind, payload: payload, id: id }, "*");
+      if (!id) return Promise.resolve(null);
+      return new Promise(function (resolve) { waiting[id] = resolve; });
+    }
+    function lister(name) {
+      var list = [];
+      return {
+        add: function (cb) { list.push(cb); toSim("listen", name, false); return function () { var i = list.indexOf(cb); if (i >= 0) list.splice(i, 1); }; },
+        fire: function (data) { list.slice().forEach(function (cb) { cb(data); }); }
+      };
+    }
+    var listeners = { text: lister("text"), compass: lister("compass"), lifecycle: lister("lifecycle") };
+    var tools = {};
+    window.__faceclawEvenHub = { postMessage: function (handler, argsJson, id) {
+      parent.postMessage({ faceclawSim: true, kind: "sdk", handler: handler, args: JSON.parse(argsJson), id: id }, "*");
+    } };
+    window.flutter_inappwebview = { callHandler: function (name, json) {
+      var message = JSON.parse(json);
+      return toSim("stock", { method: message.method, data: message.data || {} }, true);
+    } };
+    var extensions = {
+      addTextInputListener: listeners.text.add,
+      addCompassListener: listeners.compass.add,
+      addWindowLifecycleListener: listeners.lifecycle.add,
+      startVoiceInput: function () { return toSim("voice", null, true); },
+      setAssistantTools: function (list) {
+        tools = {};
+        (list || []).forEach(function (tool) { tools[tool.name] = tool.handler; });
+        toSim("tools", (list || []).map(function (tool) { return { name: tool.name, description: tool.description, parameters: tool.parameters }; }), false);
+      },
+      playBuzzer: function (steps) { return toSim("buzz", steps || [], true); },
+      setKeepScreenOn: function (keepOn) { toSim("keepScreenOn", !!keepOn, false); },
+      setAttention: function (on) { toSim("attention", !!on, false); },
+      quit: function () { toSim("quit", null, false); }
+    };
+    window.getFaceclawExtensions = function () { return extensions; };
+    window.addEventListener("message", function (event) {
+      var data = event.data;
+      if (!data || !data.faceclawSim) return;
+      if (data.kind === "sdkResolve") window.__fcSdkResolve(data.id, data.ok, data.value);
+      else if (data.kind === "sdkEvent") window.__fcSdkEvent(data.name, data.data);
+      else if (data.kind === "reply") { var done = waiting[data.id]; delete waiting[data.id]; if (done) done(data.value); }
+      else if (data.kind === "extension") listeners[data.name].fire(data.data);
+      else if (data.kind === "stockMessage" && window._listenEvenAppMessage) window._listenEvenAppMessage(data.message);
+      else if (data.kind === "tool") {
+        Promise.resolve().then(function () { return tools[data.name](data.args); }).then(
+          function (result) { toSim("toolResult", { name: data.name, result: String(result) }, false); },
+          function (error) { toSim("toolResult", { name: data.name, result: "failed: " + String((error && error.message) || error) }, false); });
+      }
+    });
+  } + ")();\n" + SDK_SHIM;
+}
+function toFrame(message) {
+  message.faceclawSim = true;
+  if (phone.contentWindow) phone.contentWindow.postMessage(message, "*");
+}
+function pushExtension(name, data) { toFrame({ kind: "extension", name: name, data: data }); }
+
+// ---- the host ----
+function makeHost() {
+  return new hostModule.SdkHost({
+    requestRender: requestPaint,
+    setTallCanvas: function () {},
+    pushEvent: function (name, data) { toFrame({ kind: "sdkEvent", name: name, data: JSON.parse(JSON.stringify(data)) }); },
+    record: function (level, text) { logStore.appendSdkLog(LOG_PACKAGE, level, text, Date.now()); showLog(); },
+    closeApp: function () { closeApp("its window was closed"); },
+    appName: appName,
+    showNotice: function (text) { note("notice shown: " + text); notice = { text: text, until: Date.now() + NOTICE_MS }; setTimeout(requestPaint, NOTICE_MS); requestPaint(); },
+    openApp: function (title) { note("openApp: " + title + " (the simulator has no other apps)"); return false; },
+    declares: function (permission) { return manifestDeclares(appHtml, permission); },
+    showOnPhone: function () { note("the app's page was brought up on the phone"); document.querySelector('[data-tab="phone"]').click(); },
+    startCaptions: function (onLine) {
+      if (!el("capAllowed").checked) { note("captions refused: " + CAPTION.refusal); return CAPTION.refusal; }
+      captionSink = onLine;
+      captionTracker = new captionsModule.CaptionTracker();
+      el("capState").textContent = CAPTION_STATE.on;
+      note("captions on");
+      return null;
+    },
+    stopCaptions: function () { if (captionSink) note("captions off"); captionSink = null; el("capState").textContent = CAPTION_STATE.off; },
+    setAcceptsKeys: function (accept) { appTakesKeys = accept; showKeyboardHelp(); note(accept ? "the app takes keys" : "the app stopped taking keys"); },
+    fonts: appFont,
+    askModel: function (request) {
+      note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
+      return Promise.resolve(el("modelReply").value);
+    },
+    confirmModelUse: function () { return Promise.resolve(el("allowModel").checked); },
+    playSound: function (kind, payload) {
+      if (!appVisible()) return;
+      note("sound: " + (kind === "voice" ? "the robot voice" : "the guide"));
+      playTones(soundModule.payloadSteps(payload));
+    },
+    phoneData: shortcutPhoneData(),
+    phoneActions: {
+      translate: phoneTranslate,
+      openUrl: function (url) { phoneOpenUrl(url); return true; },
+      scanCode: function () { var code = phoneScanResult(); return code === null ? Promise.reject(new Error(PHONE_REFUSED.scan)) : Promise.resolve(code); },
+      saveFile: function (name, text) { note("file saved to Downloads: " + name + " (" + text.length + " characters)"); return PHONE_DOWNLOADS + name; }
+    },
+    mayReach: function (host) {
+      return permissionsModule.networkPermissionAllows(permissionsModule.parsePermissions(manifest(appHtml).permissions || []), host);
+    },
+    now: Date.now
+  });
+}
+function closeApp(why) {
+  appClosed = true;
+  setMotion(false, MOTION_STATE.off);
+  closedWhy = why;
+  phone.srcdoc = "";
+  note("the app closed: " + why);
+  requestPaint();
+}
+function showTools(list) {
+  var box = el("tools");
+  box.textContent = "";
+  if (!list.length) { box.appendChild(make("div", "empty", EMPTY_TOOLS)); return; }
+  list.forEach(function (tool) {
+    var button = make("button", "button", tool.name);
+    button.title = String(tool.description || "");
+    button.onclick = function () {
+      var args = {};
+      try { args = el("toolArgs").value ? JSON.parse(el("toolArgs").value) : {}; } catch (error) { note("tool arguments are not JSON"); return; }
+      toFrame({ kind: "tool", name: tool.name, args: args });
+    };
+    box.appendChild(button);
+  });
+}
+// ---- Faceclaw itself ----
+// Show the phone app's own shell on the display. The controller is made on first use and kept, so its open windows survive a look at an app.
+function openFaceclaw() {
+  if (host && !appClosed) closeApp("Faceclaw itself was opened");
+  faceclawOn = true;
+  exampleName = "";
+  el("appTitle").textContent = FACECLAW_TITLE;
+  el("faceclawMode").setAttribute("aria-current", "true");
+  document.querySelectorAll("#examples button").forEach(function (button) { button.setAttribute("aria-current", "false"); });
+  if (!faceclaw) {
+    try {
+      var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+      // The page's tabs are the world Faceclaw's stand-ins see (sdk/simulator/faceclaw/world.ts).
+      module.simWorld.note = note;
+      module.simWorld.locationAllowed = function () { return el("locAllowed").checked; };
+      module.simWorld.location = locationFixNow;
+      module.simWorld.gravity = motionGravity;
+      module.simWorld.onMotionWanted = function (wanted) { faceclawMotion = wanted; showKeyboardHelp(); };
+      module.simWorld.heading = function () { return Number(el("heading").value); };
+      module.simWorld.canTranscribe = function () { return el("capAllowed").checked; };
+      module.simWorld.onVoiceWanted = faceclawVoiceWanted;
+      faceclawVoice = module.simVoice;
+      module.simWorld.translate = phoneTranslate;
+      module.simWorld.scanResult = phoneScanResult;
+      module.simWorld.openUrl = phoneOpenUrl;
+      module.simWorld.weather = phoneWeather;
+      module.simWorld.calendarAllowed = function () { return el("calOn").checked; };
+      module.simWorld.calendarEvents = phoneCalendar;
+      module.simWorld.media = phoneMedia;
+      module.simWorld.mediaCommand = phoneMediaCommand;
+      module.simWorld.notifications = phoneNotifications;
+      module.simWorld.dismissNotification = phoneDismissNotification;
+      faceclawPhoneData = module.simPhoneDataChanged;
+      module.simWorld.askModel = function (request) {
+        note("ai.ask (" + request.maxTokens + " tokens): " + request.prompt.slice(0, 200));
+        return Promise.resolve(el("modelReply").value);
+      };
+      faceclaw = new module.SimController({
+        deviceStatus: { read: faceclawDeviceStatus, subscribe: function (listener) { faceclawDeviceListeners.push(listener); return function () {
+          faceclawDeviceListeners = faceclawDeviceListeners.filter(function (other) { return other !== listener; }); }; } },
+        apps: module.simApps(),
+        onFrame: function (pixels, width, height) { faceclawFrame = { pixels: pixels, width: width, height: height }; if (faceclawOn) { showFaceclawLifecycle(); requestPaint(); } },
+        onError: function (message) { note("Faceclaw: " + message.split("\n")[0]); },
+        note: note
+      });
+    } catch (error) { note("Faceclaw could not start: " + error.message); }
+  }
+  showCaption();
+  note("showing Faceclaw itself");
+  requestPaint();
+}
+// Run the loaded app in a real Faceclaw window. Its page goes in the same frame, with the scripts the phone's web view injects.
+function openAppInFaceclaw() {
+  if (!appHtml) { note(FACECLAW_NO_APP); return; }
+  openFaceclaw();
+  if (!faceclaw) return;
+  var module = FACECLAW_REQUIRE(FACECLAW_ENTRY);
+  el("faceclawMode").setAttribute("aria-current", "false");
+  el("faceclawApp").setAttribute("aria-current", "true");
+  faceclawLink = null;
+  phone.onload = function () { if (faceclawLink) faceclawLink.loaded(); };
+  var prelude = "<script>" + (frameWorld(worldSettings()) + module.appPageScript()).replace(/<\/script/gi, "<\\/script") + "<\/script>";
+  var head = /<head\b[^>]*>/i.exec(appHtml);
+  var at = head ? head.index + head[0].length : 0;
+  var page = appHtml.slice(0, at) + prelude + appHtml.slice(at);
+  faceclaw.openOneFileApp(appHtml, {
+    evaluateJs: function (js) { if (phone.contentWindow) phone.contentWindow.postMessage({ faceclawSim: "eval", js: js }, "*"); },
+    destroy: function () { phone.srcdoc = ""; faceclawLink = null; note("the app's page was closed"); },
+    showOnPhone: function () { note("the app's page was brought up on the phone"); document.querySelector('[data-tab="phone"]').click(); }
+  }).then(function (link) {
+    faceclawLink = link;
+    el("appTitle").textContent = link.title + " in " + FACECLAW_TITLE;
+    phone.srcdoc = page;
+  }).catch(function (error) { note("could not open the app in Faceclaw: " + error.message); });
+}
+function startApp(html) {
+  if (faceclawLink) faceclawLink.close();
+  phone.onload = null;
+  el("faceclawApp").setAttribute("aria-current", "false");
+  faceclawOn = false;
+  el("faceclawMode").setAttribute("aria-current", "false");
+  appHtml = html;
+  appName = manifestTitle(appHtml);
+  appClosed = false;
+  appTakesKeys = false;
+  attention = false;
+  keepScreenOn = false;
+  notice = null;
+  nodLeft = [];
+  setMotion(false, MOTION_STATE.off);
+  setLocationWatch(0);
+  el("locState").textContent = LOCATION_STATE.off;
+  setMicOpen(false, MIC_STATE.off);
+  stopCaptionPlay();
+  captionSink = null;
+  el("capState").textContent = CAPTION_STATE.off;
+  eventLines = [];
+  logStore.clearSdkLog(LOG_PACKAGE);
+  showTools([]);
+  el("state").textContent = "";
+  el("picture").textContent = "";
+  el("appTitle").textContent = appName;
+  document.querySelectorAll("#examples button").forEach(function (button) {
+    button.setAttribute("aria-current", String(button.dataset.example === exampleName));
+  });
+  host = makeHost();
+  showKeyboardHelp();
+  note("loading " + appName);
+  var prelude = "<script>" + (frameWorld(worldSettings()) + framePrelude()).replace(/<\/script/gi, "<\\/script") + "<\/script>";
+  var head = /<head\b[^>]*>/i.exec(appHtml);
+  var at = head ? head.index + head[0].length : 0;
+  phone.srcdoc = appHtml.slice(0, at) + prelude + appHtml.slice(at);
+  requestPaint();
+}
+function loadExample(name) {
+  exampleName = name;
+  appFile = null;
+  startApp(EXAMPLES[name]);
+}
+function loadFile(file) {
+  return file.text().then(function (text) { exampleName = ""; appFile = file; startApp(text); },
+    function (error) { note("could not read the file: " + error.message); });
+}
+// A file the wearer opened is read again, so an edit shows up without picking it a second time.
+function reloadApp() {
+  if (appFile) return loadFile(appFile);
+  if (appHtml) startApp(appHtml);
+  return null;
+}
+
+// ---- answering the app ----
+// One accelerometer sample for the sliders' tilt, in the phone's axes (app/native/imu-types.ts), sent as the host sends it.
+// Whether the arrow keys lean the head now: the Motion tab allows it and something is reading the tilt.
+function keysTiltHead() { return el("keyTilt").checked && (faceclawOn ? faceclawMotion : motionTimer !== null); }
+// One axis' lean from the arrow keys, moved one step toward what the held keys ask for.
+function keyTiltStep(axis) {
+  var target = 0;
+  Object.keys(KEY_TILTS).forEach(function (key) { if (keysHeld[key] && KEY_TILTS[key][0] === axis) target += KEY_TILTS[key][1] * KEY_TILT_DEGREES; });
+  keyTilt[axis] += Math.max(-KEY_TILT_STEP_DEGREES, Math.min(KEY_TILT_STEP_DEGREES, target - keyTilt[axis]));
+  return keyTilt[axis];
+}
+// Gravity in g for the tilt the sliders show; each call also plays one step of a nod in progress and of the arrow keys' lean.
+function motionGravity() {
+  var pitch = (Number(el("pitch").value) + keyTiltStep("pitch") + (nodLeft.length ? nodLeft.shift() : 0)) * RADIANS_PER_DEGREE;
+  var roll = (Number(el("roll").value) + keyTiltStep("roll")) * RADIANS_PER_DEGREE;
+  return { x: Math.sin(pitch), y: Math.cos(pitch) * Math.sin(roll), z: Math.cos(pitch) * Math.cos(roll) };
+}
+function sendMotionSample() {
+  if (!appVisible()) return;
+  toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "sysEvent", jsonData: { eventType: IMU_EVENT_TYPE,
+    iMUData: motionGravity() } } } });
+}
+function setMotion(on, stateText) {
+  if (motionTimer !== null) clearInterval(motionTimer);
+  motionTimer = on ? setInterval(sendMotionSample, MOTION_SAMPLE_MS) : null;
+  el("motionState").textContent = stateText;
+  showKeyboardHelp();
+}
+function motionControl(data) {
+  if (data.isOpen !== true) { setMotion(false, MOTION_STATE.off); return true; }
+  if (!el("motionAllowed").checked) { setMotion(false, MOTION_STATE.refused); note("motion asked for and refused"); return false; }
+  setMotion(true, MOTION_STATE.on);
+  note("motion stream on, pace code " + data.reportFrq);
+  return true;
+}
+function setLocationWatch(intervalMs) {
+  if (locationTimer !== null) clearInterval(locationTimer);
+  locationTimer = intervalMs ? setInterval(sendLocation, intervalMs) : null;
+}
+function sendLocation() {
+  var fix = locationFixNow();
+  if (fix) toFrame({ kind: "stockMessage", message: { method: "appLocationChanged", data: appLocation(fix, true) } });
+}
+function mayLocate() {
+  var why = !manifestDeclares(appHtml, LOCATION_PERMISSION) ? "undeclared" : !el("locAllowed").checked ? "denied" : "";
+  if (!why) return true;
+  el("locState").textContent = LOCATION_STATE[why];
+  note(why === "denied" ? "location asked for and refused by the wearer" : "location asked for without the location permission in the manifest");
+  return false;
+}
+function locationOnce() {
+  if (!mayLocate()) return null;
+  var fix = locationFixNow();
+  if (locationTimer === null) el("locState").textContent = fix ? LOCATION_STATE.once : LOCATION_STATE.noFix;
+  note(fix ? "position read once" : "position asked for: the phone has none");
+  return fix ? appLocation(fix, false) : null;
+}
+function locationWatch(data) {
+  if (!mayLocate()) return false;
+  if (locationTimer === null) {
+    var asked = Number(data.intervalMs) || LOCATION_INTERVAL.standard;
+    setLocationWatch(Math.max(LOCATION_INTERVAL.shortest, Math.round(asked)));
+    note("position watch on, every " + Math.max(LOCATION_INTERVAL.shortest, Math.round(asked)) + " ms");
+  }
+  el("locState").textContent = LOCATION_STATE.watching;
+  return true;
+}
+function showRoute() {
+  var plan = fakeLocation.parseFakeLocation(locationText());
+  var fix = el("locFix").checked ? locationSource.fix(locationText(), Date.now()) : null;
+  var at = fix ? " Now at " + fix.latitude.toFixed(LOCATION_DIGITS) + ", " + fix.longitude.toFixed(LOCATION_DIGITS) + "." : "";
+  el("locRouteState").textContent = routePlaying ? fakeLocation.describeFakeLocation(plan) + at : "";
+}
+function setRoutePlaying(on) {
+  if (on) {
+    var plan = fakeLocation.parseFakeLocation("speed " + el("locSpeed").value + "; " + el("locRoute").value);
+    if (plan.kind !== "route") {
+      el("locRouteState").textContent = plan.kind === "error" ? plan.message : "A route needs at least two points.";
+      return;
+    }
+  }
+  routePlaying = on;
+  el("locWalk").textContent = on ? ROUTE_BUTTON.stop : ROUTE_BUTTON.play;
+  if (routeShownTimer !== null) clearInterval(routeShownTimer);
+  routeShownTimer = on ? setInterval(showRoute, LOCATION_SHOWN_MS) : null;
+  showRoute();
+  note(on ? "route playing" : "route stopped: back to the fixed place");
+}
+// The next piece of sound from the chosen source, as floats from -1 to 1.
+function micSamples(count) {
+  var out = new Float32Array(count);
+  var source = checkedValue("micSource");
+  var i;
+  if (source === "tone") {
+    var step = 2 * Math.PI * (Number(el("micTone").value) || MIC.toneHz) / MIC.sampleRate;
+    for (i = 0; i < count; i++) out[i] = Math.sin((micPhase + i) * step) * MIC.toneLevel;
+    micPhase += count;
+  } else if (source === "file" && micClip) {
+    out.set(micClip.subarray(micClipAt, micClipAt + count));
+    micClipAt = Math.min(micClip.length, micClipAt + count);
+  } else if (source === "computer" && micLive) {
+    for (i = 0; i < count && micLive.queue.length; i++) out[i] = micLive.queue.shift();
+  }
+  return out;
+}
+// One piece of audio as the host sends it: 16-bit little-endian bytes in an evenHubEvent (deliverAudioPcm in app/apps/evenhub/session.ts).
+function sendMicFrame() {
+  var hidden = !appVisible();
+  el("micState").textContent = hidden ? MIC_STATE.paused : MIC_STATE.on;
+  var samples = micSamples(Math.round(MIC.sampleRate * MIC.frameMs / MS_PER_SECOND));
+  if (hidden) return;
+  var bytes = [];
+  for (var i = 0; i < samples.length; i++) {
+    var value = Math.round(Math.max(-1, Math.min(1, samples[i])) * MIC.sampleMax);
+    bytes.push(value & 0xff, (value >> 8) & 0xff);
+  }
+  if (faceclawOn) { faceclawVoice.feedPcm(new Uint8Array(bytes)); return; }
+  toFrame({ kind: "stockMessage", message: { method: "evenHubEvent", data: { type: "audioEvent", jsonData: { audioPcm: bytes, direction: null, speakerRole: "unknown" } } } });
+}
+// ---- phone data ----
+// The weather the Phone data tab describes, or null when its service is switched off.
+function phoneWeather() {
+  if (!el("wxOn").checked) return null;
+  return {
+    place: el("wxPlace").value, temperatureF: Number(el("wxTemp").value), condition: el("wxCondition").value, description: el("wxWords").value,
+    humidityPercent: Number(el("wxHumidity").value), windSpeedMph: Number(el("wxWind").value), windDirection: el("wxWindDir").value, daytime: el("wxDay").checked,
+    forecast: el("wxForecast").value.split("\n").map(function (line) {
+      var parts = phoneFields(line);
+      return { name: parts[0], temperatureF: Number(parts[1]), condition: PHONE_WEATHER.conditions.indexOf(parts[2]) >= 0 ? parts[2] : PHONE_WEATHER.condition,
+        description: parts[3] || "", daytime: parts[0].toLowerCase().indexOf(PHONE_WEATHER.nightWord) < 0 };
+    }).filter(function (period) { return period.name; })
+  };
+}
+function phoneFields(line) { return line.split(PHONE_WEATHER.fieldSplit).map(function (part) { return part.trim(); }); }
+function phoneLines(id) { return el(id).value.split("\n").filter(function (line) { return line.trim(); }); }
+function phoneChanged(kind) { if (faceclawPhoneData) faceclawPhoneData[kind](); }
+// The calendar's events, timed from the moment they are asked for.
+function phoneCalendar() {
+  var nowMs = Date.now();
+  return phoneLines("calEvents").map(function (line, index) {
+    var parts = phoneFields(line);
+    var startMs = nowMs + Number(parts[0]) * MINUTE_MS;
+    return { id: index, title: parts[2] || "", startMs: startMs, endMs: startMs + Number(parts[1]) * MINUTE_MS, allDay: false, location: parts[3] || "", calendarName: PHONE_CALENDAR.name };
+  }).filter(function (event) { return event.title && isFinite(event.startMs) && isFinite(event.endMs); });
+}
+// The music player: which track of the queue is current, and how far in it was when it last started, stopped or changed.
+var music = { current: 0, positionMs: 0, sinceMs: 0 };
+function musicQueue() {
+  return phoneLines("musicQueue").map(function (line) { var parts = phoneFields(line); return { title: parts[0], artist: parts[1] || "", album: parts[2] || "" }; });
+}
+function musicPosition() {
+  var playedMs = el("musicPlaying").checked ? Date.now() - music.sinceMs : 0;
+  return Math.min(PHONE_MUSIC.trackMs, music.positionMs + playedMs);
+}
+function phoneMedia() {
+  if (!el("musicOn").checked) return null;
+  var queue = musicQueue();
+  return { appName: PHONE_MUSIC.appName, playing: el("musicPlaying").checked, queue: queue, current: Math.min(music.current, queue.length - 1),
+    positionMs: musicPosition(), durationMs: PHONE_MUSIC.trackMs };
+}
+function musicMoved(index) {
+  music.current = Math.max(0, Math.min(index, musicQueue().length - 1));
+  music.positionMs = 0;
+  music.sinceMs = Date.now();
+}
+function showMusic() {
+  var track = el("musicOn").checked && musicQueue()[music.current];
+  el("musicState").textContent = track ? PHONE_MUSIC.current + track.title : PHONE_MUSIC.idle;
+}
+// A transport button pressed on the glasses (native/media-controller.ts).
+function phoneMediaCommand(command) {
+  if (command.kind === "playPause") {
+    music.positionMs = musicPosition();
+    music.sinceMs = Date.now();
+    el("musicPlaying").checked = !el("musicPlaying").checked;
+  } else if (command.kind === "jump") musicMoved(command.index);
+  else musicMoved(music.current + (command.kind === "next" ? 1 : -1));
+  note("music: " + command.kind);
+  showMusic();
+  phoneChanged("media");
+}
+// The phone's notifications. A line is its own key, so one keeps its place on the glasses while the others change.
+function phoneNotifications() {
+  var nowMs = Date.now();
+  return phoneLines("noteList").map(function (line) {
+    var parts = phoneFields(line);
+    return { key: PHONE_NOTES.keyPrefix + line.trim(), packageName: PHONE_NOTES.packagePrefix + parts[0].toLowerCase(), appName: parts[0], title: parts[1] || "", text: parts[2] || "",
+      bigText: "", subText: "", infoText: "", summaryText: "", category: "", lines: [], postTime: nowMs, when: nowMs, actions: [] };
+  });
+}
+function phoneDismissNotification(key) {
+  el("noteList").value = phoneLines("noteList").filter(function (line) { return PHONE_NOTES.keyPrefix + line.trim() !== key; }).join("\n");
+  note("notification dismissed on the glasses");
+}
+function postNotification() {
+  var line = el("noteNew").value.trim();
+  if (!line) return;
+  el("noteList").value = [line].concat(phoneLines("noteList").filter(function (other) { return other.trim() !== line; })).join("\n");
+  note("notification posted: " + line);
+  if (faceclawPhoneData) faceclawPhoneData.notifications(PHONE_NOTES.keyPrefix + line);
+}
+// A translation is the Model tab's answer, as any model call here is.
+function phoneTranslate(text, language) {
+  note("translate" + (language ? " from " + language : "") + ": " + text.slice(0, 200));
+  return Promise.resolve(el("modelReply").value);
+}
+// What the camera sees when an app asks for a scan: the box's text, or nothing when it is empty.
+function phoneScanResult() { var code = el("scanCode").value.trim(); return code ? code : null; }
+function phoneOpenUrl(url) { note("asked to open on the phone: " + url); }
+// The same tab for an app running alone: the shapes app/apps/evenhub/sdk/phone-data.ts makes from Faceclaw's own readers
+// (keep in sync), made here straight from the tab.
+function shortcutPhoneData() {
+  function refuse(message) { return Promise.reject(new Error(message)); }
+  return {
+    weather: function () {
+      var weather = phoneWeather();
+      if (!el("locAllowed").checked) return refuse("weather: " + PHONE_REFUSED.location);
+      if (!weather) return refuse("weather: " + PHONE_REFUSED.weather);
+      var nowMs = Date.now();
+      return Promise.resolve({ place: weather.place, temperatureF: weather.temperatureF, description: weather.description, condition: weather.condition,
+        humidityPercent: weather.humidityPercent, windSpeedMph: weather.windSpeedMph, windDirection: weather.windDirection, daytime: weather.daytime, updatedMs: nowMs,
+        forecast: weather.forecast.map(function (period) {
+          return { name: period.name, startMs: nowMs, temperatureF: period.temperatureF, description: period.description, condition: period.condition, precipitationPercent: null, daytime: period.daytime };
+        }) });
+    },
+    calendar: function (maxEvents, days) {
+      if (!el("calOn").checked) return refuse("calendar: " + PHONE_REFUSED.calendar);
+      var untilMs = Date.now() + days * DAY_MS;
+      return Promise.resolve(phoneCalendar().filter(function (event) { return event.startMs < untilMs; }).sort(function (a, b) { return a.startMs - b.startMs; }).slice(0, maxEvents)
+        .map(function (event) { return { title: event.title, startMs: event.startMs, endMs: event.endMs, allDay: event.allDay, location: event.location, calendar: event.calendarName }; }));
+    },
+    notifications: function (max) {
+      return Promise.resolve(phoneNotifications().slice(0, max).map(function (item) { return { app: item.appName, title: item.title, text: item.text, postedMs: item.postTime }; }));
+    },
+    media: function () {
+      var media = phoneMedia();
+      var track = media && media.queue[media.current];
+      if (!track) return Promise.resolve({ available: false, app: "", state: "idle", title: "", artist: "", album: "", positionMs: -1, durationMs: -1 });
+      return Promise.resolve({ available: true, app: media.appName, state: media.playing ? "playing" : "paused", title: track.title, artist: track.artist, album: track.album,
+        positionMs: media.positionMs, durationMs: media.durationMs });
+    },
+    mediaCommand: function (command) { phoneMediaCommand({ kind: command }); return Promise.resolve(); }
+  };
+}
+function initPhoneData() {
+  el("calEvents").value = PHONE_CALENDAR.events;
+  PHONE_CALENDAR.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("calendar"); }); });
+  el("musicQueue").value = PHONE_MUSIC.queue;
+  PHONE_MUSIC.inputs.forEach(function (id) { el(id).addEventListener("change", function () { musicMoved(music.current); showMusic(); phoneChanged("media"); }); });
+  el("musicPlaying").addEventListener("change", function () {
+    // The switch has already moved: the time played so far is what the other position would have counted.
+    music.positionMs = el("musicPlaying").checked ? music.positionMs : Math.min(PHONE_MUSIC.trackMs, music.positionMs + Date.now() - music.sinceMs);
+    music.sinceMs = Date.now();
+    phoneChanged("media");
+  });
+  showMusic();
+  el("noteList").value = PHONE_NOTES.list;
+  el("noteNew").value = PHONE_NOTES.fresh;
+  el("scanCode").value = PHONE_SCAN;
+  el("noteList").addEventListener("change", function () { phoneChanged("notifications"); });
+  el("notePost").onclick = postNotification;
+  PHONE_WEATHER.conditions.forEach(function (name) { el("wxCondition").appendChild(make("option", "", name)); });
+  el("wxPlace").value = PHONE_WEATHER.place;
+  el("wxTemp").value = PHONE_WEATHER.temperatureF;
+  el("wxCondition").value = PHONE_WEATHER.condition;
+  el("wxWords").value = PHONE_WEATHER.words;
+  el("wxHumidity").value = PHONE_WEATHER.humidityPercent;
+  el("wxWind").value = PHONE_WEATHER.windSpeedMph;
+  el("wxWindDir").value = PHONE_WEATHER.windDirection;
+  el("wxForecast").value = PHONE_WEATHER.forecast;
+  PHONE_WEATHER.inputs.forEach(function (id) { el(id).addEventListener("change", function () { phoneChanged("weather"); }); });
+}
+// Faceclaw's speech stand-in says what it wants: raw sound opens the Microphone tab's feed, speech-to-text arms the Captions tab.
+function faceclawVoiceWanted(wanted) {
+  if (!faceclawOn) return;
+  setMicOpen(wanted.raw, wanted.raw ? MIC_STATE.on : MIC_STATE.off);
+  if (wanted.transcript !== faceclawListens) note(wanted.transcript ? "Faceclaw is listening for speech" : "Faceclaw stopped listening for speech");
+  faceclawListens = wanted.transcript;
+  el("capState").textContent = faceclawListens ? CAPTION_STATE.on : CAPTION_STATE.off;
+}
+function setMicOpen(open, stateText) {
+  if (micTimer !== null) clearInterval(micTimer);
+  micTimer = open ? setInterval(sendMicFrame, MIC.frameMs) : null;
+  el("micState").textContent = stateText;
+}
+// ---- captions ----
+var captionSink = null;       // the app's listener while it reads captions
+var captionTracker = null;
+var captionTimers = [];
+function captionPhrases() {
+  return el("capScript").value.split("\n").map(function (line) {
+    var at = line.indexOf(":");
+    var who = at > 0 ? line.slice(0, at).trim().toLowerCase() : "";
+    var known = CAPTION.speakers.indexOf(who) >= 0;
+    return { speaker: known ? who : CAPTION.speakers[1], words: (known ? line.slice(at + 1) : line).trim().split(/\s+/).filter(Boolean) };
+  }).filter(function (phrase) { return phrase.words.length; });
+}
+function stopCaptionPlay() { captionTimers.forEach(clearTimeout); captionTimers = []; }
+// One word of one phrase: its share of level readings, then the phrase so far.
+function sayCaptionWord(phrase, count) {
+  if (faceclawOn) {
+    // Inside Faceclaw the words and loudness go in at the speech engine's end, and the phone's own caption code makes the lines.
+    for (var reading = 0; reading < CAPTION.wordMs / CAPTION.levelMs; reading++) faceclawVoice.feedLevel(CAPTION.levels[phrase.speaker]);
+    var done = count === phrase.words.length;
+    faceclawVoice.feedTranscript({ text: phrase.words.slice(0, count).join(" "), isFinal: done, paragraphBreakAfter: done });
+    return;
+  }
+  if (!captionSink) return;
+  for (var i = 0; i < CAPTION.wordMs / CAPTION.levelMs; i++) captionTracker.level(CAPTION.levels[phrase.speaker]);
+  var last = count === phrase.words.length;
+  var line = captionTracker.transcript({ text: phrase.words.slice(0, count).join(" "), isFinal: last, paragraphBreakAfter: last });
+  if (line) captionSink(line);
+}
+function playCaptions() {
+  stopCaptionPlay();
+  if (faceclawOn ? !faceclawListens : !captionSink) { el("capState").textContent = CAPTION_STATE.deaf; return; }
+  var at = 0;
+  captionPhrases().forEach(function (phrase) {
+    phrase.words.forEach(function (word, index) {
+      at += CAPTION.wordMs;
+      captionTimers.push(setTimeout(function () { sayCaptionWord(phrase, index + 1); }, at));
+    });
+    at += CAPTION.gapMs;
+  });
+  el("capState").textContent = CAPTION_STATE.playing;
+  captionTimers.push(setTimeout(function () { el("capState").textContent = (faceclawOn ? faceclawListens : captionSink) ? CAPTION_STATE.on : CAPTION_STATE.off; }, at));
+  note("conversation playing");
+}
+function micControl(data) {
+  if (data.isOpen !== true) { setMicOpen(false, MIC_STATE.off); note("microphone closed"); return true; }
+  var why = !permissionsModule.permissionsIncludeMicrophone(permissionsModule.parsePermissions(manifest(appHtml).permissions || [])) ? "undeclared"
+    : !el("micAllowed").checked ? "denied" : "";
+  if (why) {
+    setMicOpen(false, MIC_STATE[why]);
+    note(why === "denied" ? "microphone asked for and refused by the wearer" : "microphone asked for without a microphone permission in the manifest");
+    return false;
+  }
+  setMicOpen(true, MIC_STATE.on);
+  note("microphone open");
+  return true;
+}
+function micContext() { return new (window.AudioContext || window.webkitAudioContext)({ sampleRate: MIC.sampleRate }); }
+function closeComputerMic() {
+  if (!micLive) return;
+  micLive.stream.getTracks().forEach(function (track) { track.stop(); });
+  micLive.context.close();
+  micLive = null;
+}
+function openComputerMic() {
+  if (micLive) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { el("micSourceHelp").textContent = "This browser gives this page no microphone."; return; }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    var context = micContext();
+    var tap = context.createScriptProcessor(MIC_TAP_SAMPLES, 1, 1);
+    micLive = { context: context, stream: stream, queue: [] };
+    tap.onaudioprocess = function (event) {
+      var heard = event.inputBuffer.getChannelData(0);
+      // Keep at most a second waiting, so a closed app does not pile sound up.
+      if (micLive && micLive.queue.length < MIC.sampleRate) for (var i = 0; i < heard.length; i++) micLive.queue.push(heard[i]);
+    };
+    context.createMediaStreamSource(stream).connect(tap);
+    tap.connect(context.destination);
+    note("this computer's microphone is open");
+  }).catch(function (error) { el("micSourceHelp").textContent = "The browser refused the microphone: " + error.message; });
+}
+function micSourceChanged() {
+  var source = checkedValue("micSource");
+  el("micSourceHelp").textContent = MIC_SOURCE_HELP[source];
+  if (source === "computer") openComputerMic(); else closeComputerMic();
+  if (source === "file") micClipAt = 0;
+}
+function openMicFile(file) {
+  var context = micContext();
+  file.arrayBuffer().then(function (bytes) { return context.decodeAudioData(bytes); }).then(function (sound) {
+    micClip = sound.getChannelData(0).slice();
+    micClipAt = 0;
+    el("micFileState").textContent = file.name + ": " + (micClip.length / MIC.sampleRate).toFixed(1) + " seconds.";
+    document.querySelector('input[name="micSource"][value="file"]').click();
+  }).catch(function (error) { el("micFileState").textContent = "Could not read that as sound: " + error.message; })
+    .then(function () { context.close(); });
+}
+function answerStock(request) {
+  var data = request.data || {};
+  if (request.method === "getAppLocation") return locationOnce();
+  if (request.method === "startAppLocationUpdates") return locationWatch(data);
+  if (request.method === "stopAppLocationUpdates") { setLocationWatch(0); el("locState").textContent = LOCATION_STATE.off; note("position watch off"); return true; }
+  if (request.method === "imuControl") return motionControl(data);
+  if (request.method === "setLocalStorage") { storeSet(String(data.key), String(data.value)); return true; }
+  if (request.method === "getLocalStorage") return storeGet(String(data.key));
+  if (request.method === "getGlassesInfo") return { status: deviceStatus() };
+  if (request.method === "audioControl") return micControl(data);
+  note("stock call not simulated: " + request.method);
+  return null;
+}
+function playBuzz(steps) {
+  note("buzz: " + steps.map(function (step) { return step.freq + " Hz " + step.ms + " ms"; }).join(", "));
+  playTones(steps);
+}
+function playTones(steps) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    var at = audio.currentTime;
+    steps.forEach(function (step) {
+      var length = (Number(step.ms) || 0) / MS_PER_SECOND;
+      if (Number(step.freq) > 0 && step.duty !== 0) {
+        var tone = audio.createOscillator();
+        var gain = audio.createGain();
+        tone.type = "square";
+        tone.frequency.value = Number(step.freq);
+        gain.gain.value = BUZZ_VOLUME;
+        tone.connect(gain).connect(audio.destination);
+        tone.start(at);
+        tone.stop(at + length);
+      }
+      at += length;
+    });
+  } catch (error) { debug("no audio", error); }
+}
+function onFrameMessage(event) {
+  var message = event.data;
+  if (!message || !message.faceclawSim || event.source !== phone.contentWindow) return;
+  // An app running inside Faceclaw talks to the phone's own session code, not to this page's stand-ins.
+  if (message.faceclawSim === "call") { if (faceclawLink) faceclawLink.call(message.name, message.args, message.id); return; }
+  debug("from app", message);
+  var reply = function (value) { if (message.id) toFrame({ kind: "reply", id: message.id, value: value }); };
+  if (message.kind === "sdk") {
+    if (message.handler !== CHANNEL || !host) return;
+    // The real host answers every SDK call, refusals included.
+    Promise.resolve().then(function () { return host.call(String(message.args[0]), message.args.slice(1)); }).then(
+      function (value) { if (message.id) toFrame({ kind: "sdkResolve", id: message.id, ok: true, value: value === undefined ? null : value }); },
+      function (error) {
+        logStore.appendSdkLog(LOG_PACKAGE, "warn", "SDK call refused: " + error.message, Date.now());
+        showLog();
+        if (message.id) toFrame({ kind: "sdkResolve", id: message.id, ok: false, value: error.message });
+      });
+  } else if (message.kind === "stock") reply(answerStock(message.payload));
+  else if (message.kind === "voice") {
+    var spoken = window.prompt("Voice input: what did the wearer say?", "");
+    reply(spoken !== null);
+    if (spoken !== null) pushExtension("text", { text: spoken });
+  } else if (message.kind === "buzz") { playBuzz(message.payload); reply(null); }
+  else if (message.kind === "tools") showTools(message.payload);
+  else if (message.kind === "toolResult") note("tool " + message.payload.name + " -> " + message.payload.result);
+  else if (message.kind === "worldClock") {
+    worldClockOffsetMs = message.payload.offsetMs;
+    el("worldClock").textContent = worldClockOffsetMs ? "The app's clock reads " + message.payload.reads + " and is running." : WORLD_CLOCK_REAL;
+  }
+  else if (message.kind === "attention") { attention = message.payload; requestPaint(); }
+  else if (message.kind === "keepScreenOn") { keepScreenOn = message.payload; note("keep screen on: " + keepScreenOn); }
+  else if (message.kind === "quit") closeApp("it asked to quit");
+  else if (message.kind === "listen" && message.payload === "compass") pushExtension("compass", compassReading());
+}
+
+// ---- input ----
+function gesture(type, source) {
+  if (faceclawOn) { faceclaw.gesture(type, source); return; }
+  if (!host || appClosed) return;
+  if (!appVisible()) { note("ignored " + type + ": the app is not on the display"); return; }
+  // As the app's window does (app/apps/evenhub/evenhub-window.ts): swipes stay swipes only for an app that asked.
+  if (SWIPE_FALLBACK[type] && !host.wantsDirectional) type = SWIPE_FALLBACK[type];
+  host.handleGesture({ type: type, source: source, timestampMs: Date.now() });
+}
+function releaseHeadKeys() { keysHeld = {}; }
+// The simulator's own keys: arrows lean the head while the tilt is being read, and Space taps with the chosen device.
+// An app that takes keys keeps Space unless the arrows are leaning the head. True when the key was used here.
+function onHeadKey(event, down) {
+  var tilting = keysTiltHead();
+  if (KEY_TILTS[event.key] && (tilting || keysHeld[event.key])) keysHeld[event.key] = down && tilting;
+  else if (event.key === KEY_TAP && (tilting || faceclawOn || !appTakesKeys)) { if (down && !event.repeat) gesture("click", checkedValue("source")); }
+  else return false;
+  event.preventDefault();
+  return true;
+}
+function onKey(event, down) {
+  var tag = event.target && event.target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+  if (onHeadKey(event, down)) return;
+  if (!host || appClosed || !appVisible()) return;
+  var modified = event.shiftKey || event.ctrlKey || event.altKey;
+  // Escape with a modifier goes back even from an app that takes keys.
+  if (event.key === "Escape" && modified) { if (down) gesture("double-click", KEYBOARD_ORIGIN); event.preventDefault(); return; }
+  if (appTakesKeys) {
+    host.handleKey({ phase: down ? "down" : "up", key: event.key, code: event.code, repeat: !!event.repeat, timestampMs: Date.now(),
+      text: down && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey ? event.key : undefined,
+      modifiers: { shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey } });
+    event.preventDefault();
+    return;
+  }
+  var type = KEY_SWIPES[event.key] || KEY_GESTURES[event.key];
+  if (!type) return;
+  if (down) gesture(type, KEYBOARD_ORIGIN);
+  event.preventDefault();
+}
+function sendText(submit) {
+  var text = el("typed").value;
+  if (!text) return;
+  if (faceclawOn) {
+    // Inside Faceclaw the text goes to the window in front, as text typed on the phone does; a window may not take any.
+    if (!faceclaw.acceptsText()) { note(FACECLAW_NO_TEXT); return; }
+    faceclaw.typeText(text, submit);
+  } else pushExtension("text", submit ? { text: text, submit: true } : { text: text });
+  note("text sent to the app: " + text + (submit ? " (submitted)" : ""));
+  el("typed").value = "";
+}
+function lifecycleChanged(wasVisible, wasFront) {
+  var visible = appVisible();
+  var front = el("inFront").checked;
+  if (visible !== wasVisible) pushExtension("lifecycle", { type: visible ? "visible" : "hidden" });
+  if (front !== wasFront) pushExtension("lifecycle", { type: front ? "focused" : "blurred" });
+  showDeviceSummary();
+  requestPaint();
+}
+// Inside Faceclaw the two switches drive the shell itself: its sleep and wake, and which window is in front.
+function faceclawLifecycle(id) {
+  if (id === "screenOn") faceclaw.setScreenOn(el("screenOn").checked);
+  else if (faceclawLink) faceclaw.setOneFileAppInFront(el("inFront").checked);
+  showDeviceSummary();
+}
+// The shell changes both by itself too (a gesture wakes the display, the switcher changes the window): show what it has.
+function showFaceclawLifecycle() {
+  el("screenOn").checked = faceclaw.screenOn();
+  if (faceclawLink) el("inFront").checked = faceclaw.oneFileAppInFront();
+  showDeviceSummary();
+}
+function showState() {
+  var box = el("state");
+  box.textContent = "";
+  if (faceclawOn) {
+    // Inside Faceclaw the state is the shell's: which windows are open, and the app's own counts when one runs.
+    var appState = faceclawLink && faceclawLink.state();
+    faceclaw.windows().map(function (open) { return [open.foreground ? "Window in front" : "Window", open.title]; })
+      .concat(appState ? [["Frames drawn", String(appState.frames)], ["Error", appState.error === null ? "none" : appState.error]] : [])
+      .forEach(function (pair) { box.appendChild(make("dt", "", pair[0])); box.appendChild(make("dd", "", pair[1])); });
+    return;
+  }
+  if (!host) return;
+  var state = host.state();
+  [["Canvas", state.canvas.width + " x " + state.canvas.height], ["Frames drawn", String(state.frames)], ["Error", state.error === null ? "none" : state.error]]
+    .forEach(function (pair) { box.appendChild(make("dt", "", pair[0])); box.appendChild(make("dd", "", pair[1])); });
+}
+
+// ---- init ----
+function buttons(boxId, list, source) {
+  list.forEach(function (entry) {
+    var button = make("button", "button", entry[0]);
+    button.onclick = function () { gesture(entry[1], source()); };
+    el(boxId).appendChild(button);
+  });
+}
+function segmented(boxId, name, options, onChange) {
+  options.forEach(function (option, index) {
+    var label = make("label");
+    var input = make("input");
+    input.type = "radio";
+    input.name = name;
+    input.value = option[1];
+    input.checked = index === 0;
+    input.onchange = onChange;
+    label.appendChild(input);
+    label.appendChild(make("span", "", option[0]));
+    el(boxId).appendChild(label);
+  });
+}
+function tabs() {
+  document.querySelectorAll(".tabs").forEach(function (list) {
+    var body = list.nextElementSibling;
+    list.querySelectorAll("button").forEach(function (tab) {
+      tab.onclick = function () {
+        list.querySelectorAll("button").forEach(function (other) { other.setAttribute("aria-selected", String(other === tab)); });
+        body.querySelectorAll("[data-pane]").forEach(function (pane) { pane.hidden = pane.dataset.pane !== tab.dataset.tab; });
+      };
+    });
+  });
+}
+function init() {
+  var screen = el("screen");
+  screen.width = DISPLAY.width;
+  screen.height = DISPLAY.height;
+  screen2d = screen.getContext("2d");
+  phone = el("phone");
+  el("modelReply").value = MODEL_REPLY;
+  Object.keys(EXAMPLES).forEach(function (name) {
+    var button = make("button", "", manifestTitle(EXAMPLES[name]));
+    button.dataset.example = name;
+    button.title = "sdk/examples/" + name;
+    button.onclick = function () { loadExample(name); };
+    el("examples").appendChild(button);
+    el("exampleSelect").add(new Option(button.textContent, name));
+  });
+  el("exampleSelect").onchange = function () { if (el("exampleSelect").value) loadExample(el("exampleSelect").value); };
+  segmented("source", "source", SOURCES, function () {});
+  segmented("size", "size", SIZES.map(function (entry, index) { return [entry.label, String(index)]; }), function () {
+    size = SIZES[Number(checkedValue("size"))];
+    showCaption();
+    requestPaint();
+  });
+  buttons("gestures", GESTURES, function () { return checkedValue("source"); });
+  buttons("swipes", SWIPES, function () { return "watch"; });
+  tabs();
+  el("file").onchange = function (event) { if (event.target.files[0]) loadFile(event.target.files[0]); };
+  el("reload").onclick = reloadApp;
+  el("clearStore").onclick = function () { storeClear(); note("storage cleared for " + (appName || "this app")); };
+  el("sendText").onclick = function () { sendText(false); };
+  el("submitText").onclick = function () { sendText(true); };
+  el("brightness").oninput = function () { el("brightnessValue").textContent = el("brightness").value; requestPaint(); };
+  el("delay").onchange = showCaption;
+  var wasVisible = appVisible();
+  var wasFront = el("inFront").checked;
+  ["screenOn", "inFront"].forEach(function (id) {
+    el(id).onchange = function () {
+      if (faceclawOn) faceclawLifecycle(id);
+      else lifecycleChanged(wasVisible, wasFront);
+      wasVisible = appVisible(); wasFront = el("inFront").checked;
+    };
+  });
+  ["connected", "worn", "charging", "battery"].forEach(function (id) {
+    el(id).onchange = function () {
+      showDeviceSummary();
+      toFrame({ kind: "stockMessage", message: { method: "deviceStatusChanged", data: deviceStatus() } });
+      faceclawDeviceListeners.forEach(function (listener) { listener(); });
+    };
+  });
+  el("heading").oninput = function () { el("headingValue").textContent = el("heading").value; pushExtension("compass", compassReading()); };
+  ["pitch", "roll"].forEach(function (id) { el(id).oninput = function () { el(id + "Value").textContent = el(id).value; }; });
+  el("nod").onclick = function () { nodLeft = NOD_TRACE.slice(); };
+  el("keyTilt").onchange = function () { releaseHeadKeys(); showKeyboardHelp(); };
+  el("motionState").textContent = MOTION_STATE.off;
+  LOCATION_PLACES.concat([[LOCATION_CUSTOM]]).forEach(function (place) { el("locPlace").appendChild(make("option", "", place[0])); });
+  el("locPlace").onchange = function () {
+    var place = LOCATION_PLACES[el("locPlace").selectedIndex];
+    if (place) { el("locLat").value = place[1]; el("locLon").value = place[2]; }
+  };
+  ["locLat", "locLon"].forEach(function (id) { el(id).oninput = function () { el("locPlace").selectedIndex = LOCATION_PLACES.length; }; });
+  el("locPlace").onchange();
+  el("locAccuracy").value = fakeLocation.FAKE_LOCATION.accuracyMeters;
+  el("locSpeed").value = fakeLocation.FAKE_LOCATION.defaultSpeedMps;
+  el("locState").textContent = LOCATION_STATE.off;
+  el("locWalk").onclick = function () { setRoutePlaying(!routePlaying); };
+  el("locGpx").onchange = function (event) {
+    var file = event.target.files[0];
+    if (!file) return;
+    file.text().then(function (text) { el("locRoute").value = text.replace(/\s+/g, " ").trim(); setRoutePlaying(true); })
+      .catch(function (error) { el("locRouteState").textContent = "Could not read the file: " + error.message; });
+  };
+  [["worldZone", WORLD_ZONES], ["worldLanguage", WORLD_LANGUAGES]].forEach(function (list) {
+    list[1].forEach(function (option) { var node = make("option", "", option[0]); node.value = option[1]; el(list[0]).appendChild(node); });
+  });
+  el("worldClock").textContent = WORLD_CLOCK_REAL;
+  // A change of zone keeps the time the developer typed, read in the new zone.
+  function sendWorld(wallTime) {
+    toFrame({ kind: "world", settings: worldSettings(), wallTime: wallTime });
+    note("clock and network changed for the app");
+  }
+  el("worldTime").onchange = function () { sendWorld(el("worldTime").value); };
+  el("worldNow").onclick = function () { el("worldTime").value = ""; sendWorld(""); };
+  el("worldZone").onchange = function () { sendWorld(el("worldTime").value || undefined); };
+  ["worldLanguage", "worldOffline", "worldDelay"].forEach(function (id) { el(id).onchange = function () { sendWorld(undefined); }; });
+  el("faceclawMode").onclick = function () { el("faceclawApp").setAttribute("aria-current", "false"); openFaceclaw(); };
+  el("faceclawApp").onclick = openAppInFaceclaw;
+  initPhoneData();
+  el("capScript").value = CAPTION.script;
+  el("capState").textContent = CAPTION_STATE.off;
+  el("capPlay").onclick = playCaptions;
+  segmented("micSource", "micSource", MIC_SOURCES, micSourceChanged);
+  el("micTone").value = MIC.toneHz;
+  el("micState").textContent = MIC_STATE.off;
+  el("micSourceHelp").textContent = MIC_SOURCE_HELP[checkedValue("micSource")];
+  el("micFileState").textContent = MIC_FILE_EMPTY;
+  el("micFile").onchange = function (event) { if (event.target.files[0]) openMicFile(event.target.files[0]); };
+  el("micReplay").onclick = function () { micClipAt = 0; };
+  el("showState").onclick = showState;
+  el("showPicture").onclick = function () {
+    var picture = faceclawOn ? (faceclawLink && faceclawLink.screenshotText()) : (host && host.screenshotText());
+    el("picture").textContent = picture || "Nothing painted yet.";
+  };
+  window.addEventListener("message", onFrameMessage);
+  window.addEventListener("keydown", function (event) { onKey(event, true); });
+  window.addEventListener("keyup", function (event) { onKey(event, false); });
+  // A key let go while another window had the keyboard never says so.
+  window.addEventListener("blur", releaseHeadKeys);
+  showCaption();
+  showDeviceSummary();
+  showKeyboardHelp();
+  showTools([]);
+  fillLog(el("log"), [], EMPTY_LOG);
+  fillLog(el("events"), [], EMPTY_EVENTS);
+  loadSimFont().then(function () {
+    document.body.dataset.ready = "1";
+    requestPaint();
+    var query = new URLSearchParams(location.search);
+    var preset = query.get(APP_QUERY_PARAM);
+    // index.html?in=faceclaw opens Faceclaw's own shell at once, and with app= runs that app inside it.
+    var inside = query.get(MODE_QUERY_PARAM) === MODE_FACECLAW;
+    if (!preset) { if (inside) openFaceclaw(); return null; }
+    var name = preset.slice(preset.lastIndexOf("/") + 1);
+    if (EXAMPLES.hasOwnProperty(name)) { loadExample(name); if (inside) openAppInFaceclaw(); return null; }
+    return fetch(preset).then(function (response) {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.text();
+    }).then(function (text) { exampleName = ""; appFile = null; startApp(text); if (inside) openAppInFaceclaw(); });
+  }).catch(function (error) { note("start-up failed: " + error.message); });
+}
+init();
+</script>
+</body>
+</html>

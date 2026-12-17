@@ -1,0 +1,117 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Where", "sdk": 1, "permissions": [{ "name": "location" }] }</script>
+  <title>Where</title>
+</head>
+<body>
+  <main>
+    <h1>Where</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var WATCH_INTERVAL_MS = 1000;
+    var MARGIN = 20;
+    var ROW = { top: 40, step: 42, height: 38 };
+    var GRAY = { title: 9, value: 15, label: 9, hint: 9 };
+    var COORDINATE_DIGITS = 5;
+    var KMH_PER_MPS = 3.6;
+    var COMPASS_POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    var FULL_TURN = 360;
+    var TEXT = { waiting: "Waiting for a position...", none: "none", still: "standing still",
+      hint: "Tap to read once · Tap and hold to stop or start" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var fix = null;
+    var message = TEXT.waiting;
+    var stopWatch = null;
+    var readings = 0;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function compassPoint(degrees) {
+      return COMPASS_POINTS[Math.round(degrees / (FULL_TURN / COMPASS_POINTS.length)) % COMPASS_POINTS.length];
+    }
+    function rows() {
+      if (!fix) return [];
+      return [
+        ["Latitude", fix.latitude.toFixed(COORDINATE_DIGITS)],
+        ["Longitude", fix.longitude.toFixed(COORDINATE_DIGITS)],
+        ["Accuracy", fix.accuracy === null ? TEXT.none : Math.round(fix.accuracy) + " m"],
+        ["Speed", fix.speed === null ? TEXT.none : fix.speed === 0 ? TEXT.still : (fix.speed * KMH_PER_MPS).toFixed(1) + " km/h"],
+        ["Heading", fix.heading === null ? TEXT.none : Math.round(fix.heading) + " " + compassPoint(fix.heading)]
+      ];
+    }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas;
+      var width = canvas.width - 2 * MARGIN;
+      var half = width / 2;
+      sdk.begin();
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, (stopWatch ? "Watching" : "Stopped") + " · " + readings + " readings");
+      rows().forEach(function (row, index) {
+        var y = ROW.top + index * ROW.step;
+        sdk.text(MARGIN, y, half, ROW.height, GRAY.label, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, row[0]);
+        sdk.text(MARGIN + half, y, half, ROW.height, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.RIGHT, 0, row[1]);
+      });
+      if (message) sdk.text(MARGIN, ROW.top + 5 * ROW.step + 8, width, 60, GRAY.value, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, message);
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
+      sdk.present();
+    }
+    function show(next) {
+      fix = next;
+      readings++;
+      message = "";
+      draw();
+    }
+    function fail(error) {
+      message = String(error && error.message || error).replace("faceclawSdk: ", "");
+      log("location failed", message);
+      draw();
+    }
+
+    // ---- location ----
+    function startWatch() {
+      return sdk.location.watch(show, { intervalMs: WATCH_INTERVAL_MS }).then(function (stop) {
+        stopWatch = stop;
+        if (!fix) message = TEXT.waiting;
+        draw();
+      }, fail);
+    }
+    function toggleWatch() {
+      if (!stopWatch) return startWatch();
+      stopWatch();
+      stopWatch = null;
+      draw();
+      return null;
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.onResize(draw);
+          draw();
+          startWatch();
+        },
+        event: function (event) {
+          if (event === sdk.EVENT.TAP) sdk.location.get().then(show, fail);
+          else if (event === sdk.EVENT.LONG_PRESS) toggleWatch();
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

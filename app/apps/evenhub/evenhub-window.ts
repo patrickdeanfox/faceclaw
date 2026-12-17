@@ -13,6 +13,7 @@ import {
   type InProcessWindow,
 } from "../../ui/shell/in-process-window";
 import { shell } from "../../ui/shell/shell";
+import { voiceControlBridge } from "../../native/voice-control";
 import { makeImageWindowIcon, windowIcon } from "../../ui/shell/chrome-layer";
 import { EvenHubSession } from "./session";
 import { renderInstalledEvenHubIcon } from "./installed-apps";
@@ -49,9 +50,17 @@ class EvenHubAppLayer implements Layer {
     // menu intercepts tap-then-hold), which is the guaranteed way out since
     // EvenHub apps own double-click. Tap-then-hold is still reported to the
     // app as LONG_PRESS_EVENT — see the handleInput wrapper below.
+    // An SDK app that asked for four-way input gets the swipes as they are.
+    if (isDirectionalInput(event) && this.session.sdkWantsDirectional()) {
+      this.session.handleGesture(event);
+      return;
+    }
     this.session.handleGesture(isDirectionalInput(event) ? ({ ...directionalFallback(event), source: "watch" } as InputEvent) : event);
   }
 }
+
+/** Continuous-capture client ids for one-file apps' captions are this plus the window id. */
+const CAPTIONS_CLIENT_PREFIX = "evenhub-captions:";
 
 export function createEvenHubWindow(
   windowId: string,
@@ -60,6 +69,7 @@ export function createEvenHubWindow(
   options: InProcessAppOptions,
   onShowPhone: () => void,
   requestShellRender: () => void,
+  launchInstalledPackage?: (packageId: string) => boolean,
 ): InProcessWindow {
   const fallbackIcon = windowIcon("package", session.manifest.name.charAt(0).toUpperCase() || "E");
   const created = createInProcessWindow({
@@ -119,9 +129,30 @@ export function createEvenHubWindow(
     setAcceptsTextInput: (accept) => {
       created.window.receiveTextInput = accept ? (text, textOptions) => session.deliverTextInput(text, textOptions) : undefined;
     },
+    // Only while an SDK app listens for keys: a window that takes keys loses
+    // the keyboard's built-in navigation (app/g2/keyboard/bindings.ts).
+    setAcceptsKeys: (accept) => {
+      created.window.handleKeyEvent = accept ? (event) => session.deliverKey(event) : undefined;
+    },
+    showOnPhone: onShowPhone,
+    // App SDK captions: one continuous-capture client per window, sharing the
+    // stream with Transcribe and the rest (LayerActions.startContinuousVoiceCapture).
+    startCaptions: (onTranscript, onLevel) => {
+      const client = `${CAPTIONS_CLIENT_PREFIX}${windowId}`;
+      const offTranscript = voiceControlBridge.onTranscript(onTranscript);
+      const offLevel = voiceControlBridge.onMicLevel(onLevel);
+      void options.actions.startContinuousVoiceCapture(client);
+      return () => {
+        offTranscript();
+        offLevel();
+        void options.actions.stopContinuousVoiceCapture(client);
+      };
+    },
     startVoiceInput: () => shell.foregroundWindow()?.windowId === windowId && shell.startVoiceInput(),
     iconChanged: requestShellRender,
     windowId,
+    showAlert: (text) => shell.showAlert(text),
+    launchInstalledPackage,
   });
 
   // LONG_PRESS_EVENT / LONG_PRESS_RELEASE_EVENT (SDK 0.0.14): the app hears

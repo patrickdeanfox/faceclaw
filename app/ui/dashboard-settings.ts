@@ -1,5 +1,6 @@
 import { normalizeNightscoutThreshold, type NightscoutThresholds } from "../apps/nightscout/nightscout-alerts";
-import { GESTURE_DOUBLE_CLICK, InputEvent } from "./gestures";
+import { normalizeNavidromeCredential, normalizeNavidromeUrl } from "../native/navidrome-model";
+import { GESTURE_DOUBLE_CLICK, InputEvent, gestureHints } from "./gestures";
 import { DEFAULT_BRIGHTNESS_CURVE, G1_BRIGHTNESS_CURVE, RAYNEO_IO_BRIGHTNESS_CURVE, normalizeBrightnessCurve, brightnessCurveError } from "../g2/brightness-curve";
 import {
   getBooleanSetting,
@@ -22,7 +23,11 @@ import { shouldShowNotificationOnGlasses } from "../native/notification-sources"
 import { normalizeWhisperServerUrl } from "../native/whisper-server-stt";
 import { normalizeOpenAiCompatibleUrl } from "../native/openai-chat";
 import { isValidSpotifyClientId, SPOTIFY_CLIENT_ID_KEY } from "../native/spotify-auth";
-import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, openModalMenu } from "./menu";
+import { drawRightValueMenuItem, drawToggleMenuItem, MenuItem, menuRowTextValue, openModalMenu } from "./menu";
+import { haloFont, haloStyle, HALO_DIM } from "./halo/halo";
+
+/** Halo: what the picker names the current value by. */
+const CURRENT_VALUE_LABEL = "Current";
 import { ANIMATION_SPEEDS, animationSpeedLabel, scaleAnimationDuration, type AnimationSpeed } from "./animation-speed";
 import { MENU_ANIMATION_KEY } from "./menu-animation-pref";
 import { LIST_ROW_TEXT_INSET, lineStep } from "./metrics";
@@ -386,11 +391,12 @@ export const distanceUnitSetting = new ConfigSettingEnum<DistanceUnit>({
 });
 
 /**
- * Where the app switcher (the open-window icons) sits: a strip along the
- * left or right edge of the display, a row under the window, or a popup box
- * over the middle of the window that shows only while it has focus.
+ * Where the app switcher (the open-window icons) sits: Halo's wheel on the
+ * right edge (ui/halo/halo.ts), a strip along the left or right edge of the
+ * display, a row under the window, or a popup box over the middle of the
+ * window that shows only while it has focus.
  */
-export type AppSwitcherPosition = "left" | "right" | "bottom" | "popup";
+export type AppSwitcherPosition = "halo" | "left" | "right" | "bottom" | "popup";
 
 /** Which glasses the saved addresses belong to (set by pairing; see g2/device-addresses.ts). */
 export type GlassesType = "g2" | "rayneo-io" | "g1";
@@ -420,6 +426,7 @@ export function glassesModelName(): string {
 }
 
 const APP_SWITCHER_POSITION_LABELS: Record<AppSwitcherPosition, string> = {
+  halo: "Halo wheel",
   left: "Left",
   right: "Right",
   bottom: "Bottom",
@@ -430,13 +437,13 @@ export const appSwitcherPositionSetting = new ConfigSettingEnum<AppSwitcherPosit
   id: "app-switcher-position",
   label: "App switcher position",
   storageKey: "display.appSwitcherPosition",
-  defaultValue: "bottom",
-  values: ["left", "right", "bottom", "popup"],
+  defaultValue: "halo",
+  values: ["halo", "left", "right", "bottom", "popup"],
   // The RayNeo iO's 220 rows can't spare a bottom row: a side strip by default there.
   dynamicDefault: () => (glassesTypeSetting.get() === "rayneo-io" ? "left" : undefined),
   formatValue: (value) => APP_SWITCHER_POSITION_LABELS[value] ?? value,
   description:
-    "Where the open-app icons go. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
+    "Where the open-app icons go. Halo wheel turns them on an arc at the right edge, with the clock and batteries in a thin row on top. Left and right take a column beside windows; bottom puts a row beneath the window, which makes full-height windows a little shorter; popup shows them only while you're in the app switcher, in a box over the dimmed window. Bottom and popup leave room at the sides to set the display's depth. Open apps reopen at their new size when a change resizes windows.",
 });
 
 /**
@@ -750,6 +757,14 @@ export const newNotificationDisplaySetting = new ConfigSettingEnum<NewNotificati
   description:
     "Pop up new phone notifications on the glasses. A timed popup closes once left untouched that long; " +
     "the notification stays on the phone and in the status bar.",
+});
+
+export const notificationSoundsSetting = new ConfigSettingBoolean({
+  id: "notification-sounds",
+  label: "Notification sounds",
+  storageKey: "notifications.sounds",
+  defaultValue: false,
+  description: "A short sound on the glasses with each notification that pops up: one for messages, one for calls, an alert for alarms and errors, and one for the rest.",
 });
 
 /** Whether a newly posted phone notification from this app pops up on the glasses (the global setting, then the app's filter toggle). */
@@ -1125,6 +1140,37 @@ export const assistantSkipConfirmationSetting = new ConfigSettingBoolean({
   description: "After a wakeword utterance, send the transcript straight to the assistant instead of stopping at the Send/Type confirmation menu.",
 });
 
+export const assistantListenForAnswersSetting = new ConfigSettingBoolean({
+  id: "assistant-listen-for-answers",
+  label: "Listen after a question",
+  storageKey: "assistant.listenForAnswers",
+  defaultValue: true,
+  description: "When the assistant asks something, listen for the answer without a tap, for up to half a minute. Needs Send to assistant without confirming.",
+});
+
+/** How much of the assistant's robot voice to play (ui/assistant-voice.ts). */
+export type AssistantSounds = "off" | "few" | "all";
+
+const assistantSoundsLabels: Record<AssistantSounds, string> = { off: "Off", few: "Few", all: "All" };
+
+export const assistantSoundsSetting = new ConfigSettingEnum<AssistantSounds>({
+  id: "assistant-sounds",
+  label: "Assistant sounds",
+  storageKey: "assistant.sounds",
+  defaultValue: "few",
+  values: ["off", "few", "all"],
+  formatValue: (value) => assistantSoundsLabels[value] ?? value,
+  description: "Chirps on the glasses when the assistant listens, answers or fails. All adds quiet ones while you wait and it works.",
+});
+
+export const assistantCompanionSetting = new ConfigSettingBoolean({
+  id: "assistant-companion",
+  label: "Companion",
+  storageKey: "assistant.companion",
+  defaultValue: true,
+  description: "A little creature that listens, thinks and is pleased along with the assistant. It also shows in AI Chat, Transcribe, Translate and Timers, and can live on the Glanceboard. Halo's style only.",
+});
+
 export type AssistantBackendKind = "direct" | "external";
 
 const assistantBackendLabels: Record<AssistantBackendKind, string> = {
@@ -1463,6 +1509,21 @@ export const developerAppUrlSetting = new ConfigSettingString({
   normalize: (value) => (value ?? "").replace(/[\x00-\x1f]+/g, "").trim(),
 });
 
+/**
+ * A made-up place or route that web apps get instead of the phone's GPS, for
+ * trying a location app at a desk; empty is off. The text format is at the top
+ * of app/apps/evenhub/fake-location.ts. Deliberately not listed in the Settings app.
+ */
+export const developerFakeLocationSetting = new ConfigSettingString({
+  id: "developer-fake-location",
+  label: "Fake location",
+  storageKey: "developer.fakeLocation",
+  defaultValue: "",
+  editorTitle: "Latitude, longitude (several, split by ; make a route), or GPX text",
+  glassesEditTitle: "Fake location",
+  normalize: (value) => (value ?? "").replace(/[\x00-\x1f]+/g, " ").trim(),
+});
+
 export const terminalLaunchPresetsSetting = new ConfigSettingString({
   id: "terminal-launch-presets",
   label: "Launch presets",
@@ -1538,6 +1599,43 @@ export const nightscoutApiTokenSetting = new ConfigSettingString({
   normalize: normalizeNightscoutApiToken,
   formatValue: maskToken,
   description: "Access token for the Nightscout site's API.",
+});
+
+export const navidromeUrlSetting = new ConfigSettingString({
+  id: "navidrome-url",
+  label: "Server URL",
+  storageKey: "integrations.navidrome.url",
+  defaultValue: "",
+  editorTitle: "Navidrome server URL",
+  glassesEditTitle: "Edit Navidrome URL",
+  normalize: normalizeNavidromeUrl,
+  formatValue: emptySettingDisplay,
+  description: "Address of your Navidrome server, for browsing its music library from the Music app.",
+});
+
+export const navidromeUserSetting = new ConfigSettingString({
+  id: "navidrome-user",
+  label: "User",
+  storageKey: "integrations.navidrome.user",
+  defaultValue: "",
+  editorTitle: "Navidrome user name",
+  glassesEditTitle: "Edit user name",
+  normalize: normalizeNavidromeCredential,
+  formatValue: emptySettingDisplay,
+  description: "The Navidrome user to sign in as.",
+});
+
+export const navidromePasswordSetting = new ConfigSettingString({
+  id: "navidrome-password",
+  label: "Password",
+  storageKey: "integrations.navidrome.password",
+  defaultValue: "",
+  inputKind: "password",
+  editorTitle: "Navidrome password",
+  glassesEditTitle: "Edit password",
+  normalize: normalizeNavidromeCredential,
+  formatValue: (value) => (value ? "(set)" : "(not set)"),
+  description: "The Navidrome user's password. Requests send a salted hash of it, never the password itself.",
 });
 
 function nightscoutThresholdSetting(id: string, label: string, unit: string, description: string): ConfigSettingString {
@@ -1822,13 +1920,25 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       const items = setting.values.map((value): MenuItem => ({
         label: setting.displayValue(value),
         disabled: () => setting.isDisabled(value),
+        marked: () => setting.get() === value,
         onSelect: () => {
           const oldValue = setting.get();
           setting.set(value);
           opts?.onChange?.(ctx, value, oldValue);
           ctx.stack.pop();
         },
-        render: ({ image, x, y, disabled }) => {
+        render: ({ image, x, y, width, disabled }) => {
+          // Halo outlines the current value (MenuItem.marked) and names it on the right.
+          if (haloStyle()) {
+            const font = getDefaultSmallFont();
+            image.drawText(font, x, y + LIST_ROW_TEXT_INSET, setting.displayValue(value), menuRowTextValue(false, disabled));
+            if (setting.get() === value) {
+              const caption = haloFont("caption");
+              image.drawText(caption, x + width - Math.ceil(caption.measureText(CURRENT_VALUE_LABEL)), y + LIST_ROW_TEXT_INSET + font.ascent - caption.ascent,
+                CURRENT_VALUE_LABEL, HALO_DIM);
+            }
+            return;
+          }
           const selected = setting.get() === value ? " *" : "";
           image.drawText(
             getDefaultSmallFont(),
@@ -1841,6 +1951,7 @@ export function enumSettingMenuItem<TValue extends string, TId extends string = 
       }));
       const footer = opts?.pickerFooter;
       openModalMenu(ctx, label, items, Math.max(0, setting.values.indexOf(current)), {
+        help: setting.description,
         footer: footer?.text,
         onClosed: footer?.open(() => ctx.actions.requestRender()),
       });
@@ -1912,7 +2023,9 @@ export class EditTextSettingLayer implements Layer {
       image.drawText(font, x, messageTop + index * step, message[index]!, 200);
     }
     const valueY = messageTop + (message.length + 2) * step;
-    image.drawText(font, x, valueY, truncateSetting(this.setting.get(), 52), 220);
+    const value = this.setting.get();
+    const preview = this.setting.inputKind === "password" ? (value ? "(set)" : "(not set)") : value;
+    image.drawText(font, x, valueY, truncateSetting(preview, 52), 220);
     const error = this.setting.validationError();
     const errorLines = error ? wrapText(font, error, textWidth) : [];
     errorLines.forEach((line, index) =>
@@ -1921,7 +2034,7 @@ export class EditTextSettingLayer implements Layer {
     // leaves it no room under the value and error.
     const contentBottom = errorLines.length ? messageTop + (message.length + 4 + errorLines.length) * step : valueY + step;
     const hintY = height - padding.bottom - font.lineHeight;
-    if (hintY >= contentBottom) image.drawText(font, x, hintY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+    if (hintY >= contentBottom) image.drawText(font, x, hintY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
     return image;
   }
 

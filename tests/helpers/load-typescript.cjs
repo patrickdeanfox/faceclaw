@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
+const { haloOff, isHaloModule } = require('./halo-off.cjs');
 
 // Execute production TypeScript with only the native boundary and clock stubbed.
 exports.loader = (globals = {}, mocks = {}) => {
@@ -18,6 +19,7 @@ exports.loader = (globals = {}, mocks = {}) => {
       exports: output, console, Uint8Array, ...globals,
       require(name) {
         if (name in mocks) return mocks[name];
+        if (isHaloModule(name)) return haloOff;
         if (!name.startsWith('.')) throw new Error(`Unmocked module: ${name}`);
         return load(path.resolve(path.dirname(file), name + '.ts'));
       },

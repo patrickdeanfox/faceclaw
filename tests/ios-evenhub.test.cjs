@@ -29,18 +29,20 @@ test('EHPK entrypoints and extraction paths cannot escape their package director
 });
 
 test('Files on iOS exposes Run app for EHPKs and passes the selected local path', () => {
-  let browserOptions, actions, opened, installed;
+  let browserOptions, actions, opened, installed, sdkHtml;
   const load = loader({ global: { isIOS: true } }, {
-    '../../native/file-access': {}, '../../native/font-files': { isFontFile: () => false },
+    '../../native/file-access': { readTextFile: path => (path.endsWith('app.html') ? '<manifest>' : '<p>') }, '../../native/font-files': { isFontFile: () => false },
     '../../graphics/installed-fonts': {}, '../../native/image-files': { isDecodableImageFile: () => false },
     '../../native/video-player': { isPlayableVideoFile: () => true },
     '../evenhub/installed-apps': { readEvenHubPackageManifest: () => null }, '../evenhub/permission-dialog': {},
+    '../evenhub/sdk/single-file': { looksLikeSingleFileApp: html => html.includes('manifest'), parseSingleFileApp: () => ({ title: 'T', permissions: [] }) },
     './file-browser': { FileBrowserLayer: class { constructor(options) { browserOptions = options; } } },
     './file-info-dialog': { FileInfoDialogLayer: class { constructor(entry, value) { actions = value; } } },
     './font-previewer': {}, './image-viewer': {}, './text-viewer': {},
     '../../ui/shell/in-process-window': { createInProcessWindow: () => ({}) }, '../../ui/shell/shell': {},
   });
-  load('app/apps/files/files-app.ts').createFilesAppWindow({ openEhpkApp: path => { opened = path; }, installEhpkApp: path => { installed = path; } });
+  load('app/apps/files/files-app.ts').createFilesAppWindow({ openEhpkApp: path => { opened = path; }, installEhpkApp: path => { installed = path; },
+    installSdkApp: html => { sdkHtml = html; } });
   assert.equal(browserOptions.isSupportedFile('test.EHPK'), true);
   // Video playback is Android-only for now.
   assert.equal(browserOptions.isSupportedFile('clip.mp4'), false);
@@ -49,6 +51,13 @@ test('Files on iOS exposes Run app for EHPKs and passes the selected local path'
   assert.deepEqual(Array.from(actions, a => a.label), ['Run app', 'Install']);
   actions[0].onSelect(ctx); assert.equal(opened, '/Documents/test.ehpk');
   actions[1].onSelect(ctx); assert.equal(installed, '/Documents/test.ehpk');
+  // A one-file SDK app offers Install app and hands over the page text; other pages offer nothing.
+  assert.equal(browserOptions.isSupportedFile('app.html'), true);
+  browserOptions.onFilePicked({ name: 'app.html', path: '/Documents/app.html' }, ctx);
+  assert.deepEqual(Array.from(actions, a => a.label), ['Install app']);
+  actions[0].onSelect(ctx); assert.equal(sdkHtml, '<manifest>');
+  browserOptions.onFilePicked({ name: 'page.html', path: '/Documents/page.html' }, ctx);
+  assert.equal(actions.length, 0);
 });
 
 test('local package runtimes unpack independently and clean up after closing or a failed launch', async () => {
@@ -85,7 +94,7 @@ function sessionHarness(overrides = {}, playBuzzer = () => {}, { packageId = 'te
     '@nativescript/core': { ApplicationSettings: { getString: (k, d) => settings.get(k) ?? d, setString: (k, v) => settings.set(k, v) } },
     'upng-js': require('upng-js'),
     '../../graphics/evenhub-font': { EvenHubFont: { get: () => ({ drawText() {}, drawTextWrapped() {}, lineHeight: 20 }) } },
-    '../../ui/dashboard-settings': {}, '../../ui/sound-effects': {}, './api-key-dialog': {},
+    '../../ui/dashboard-settings': { developerFakeLocationSetting: { get: () => '' } }, '../../ui/sound-effects': {}, './api-key-dialog': {}, './sdk/ai': {},
     './mic-router': { evenHubMicRouter: {} }, './imu-router': { evenHubImuRouter: {} },
     './compass-router': { evenHubCompassRouter: {} }, '../../assistant/tool-registry': {},
     '../../native/location': {}, '../../native/location-tracker': {}, '../../native/location-permissions': {},
@@ -131,11 +140,12 @@ test('iOS webview adapter defers loading until handles attach and destroys a not
   const load = loader({ FaceclawEvenHubWebView: { new: () => native },
     setTimeout: fn => { timers.set(1, fn); return 1; }, clearTimeout: id => timers.delete(id) }, {
     './session': { EVENHUB_BRIDGE_INJECT_SCRIPT: 'BRIDGE', buildFaceclawExtensionsScript: () => 'EXT' }, '../../version': { FACECLAW_VERSION: 'test' },
+    './sdk/shim': { FACECLAW_SDK_SCRIPT: 'SDK' },
   });
   const { createEvenHubWebView } = load('app/apps/evenhub/webview.ios.ts');
   const session = { manifest: { name: 'Probe', entrypoint: 'index.html' }, distDir: '/app/dist' };
   const host = createEvenHubWebView(session); assert.equal(calls.length, 0);
-  timers.get(1)(); assert.equal(calls[0][0], '/app/dist'); assert.match(calls[0][2], /postMessage/); assert.match(calls[0][2], /BRIDGEEXT$/);
+  timers.get(1)(); assert.equal(calls[0][0], '/app/dist'); assert.match(calls[0][2], /postMessage/); assert.match(calls[0][2], /BRIDGEEXTSDK$/);
   host.destroy(); assert.equal(timers.size, 0); assert.equal(calls.at(-1), 'destroy');
   const remote = createEvenHubWebView({ ...session, remoteUrl: 'https://example.test' });
   timers.get(1)(); assert.equal(calls.at(-1)[0], 'https://example.test');

@@ -2,7 +2,7 @@ import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { truncateText } from "../../graphics/textwrap";
 import { GrayImage } from "../../graphics/image";
 import { loadImageFileAsGray, PHOTO_TONE } from "../../native/image-files";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 
 /** From the title's top to the image area's. */
@@ -47,7 +47,7 @@ export class ImageViewerLayer implements Layer {
     }
     if (!this.image) {
       out.drawText(font, padding.left, bodyTop + 16, "(could not load image)", 160);
-      out.drawText(font, padding.left, height - padding.bottom - font.lineHeight, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      out.drawText(font, padding.left, height - padding.bottom - font.lineHeight, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return out;
     }
     out.bitBlt(

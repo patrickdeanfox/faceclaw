@@ -1,6 +1,6 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { micSession, type MicSessionState } from "./mic-session";
 import { dotBrightness } from "./radar-dots";
@@ -170,7 +170,7 @@ export class RadarLayer implements Layer {
       font,
       padding.left,
       footerY,
-      `${GESTURE_SCROLL} aim   ${GESTURE_CLICK} lock   ${GESTURE_DOUBLE_CLICK} back`,
+      gestureHints([[GESTURE_SCROLL, "aim"], [GESTURE_CLICK, "lock"], [GESTURE_DOUBLE_CLICK, "back"]]),
       110,
     );
     return image;

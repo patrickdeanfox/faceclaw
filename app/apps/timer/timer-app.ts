@@ -14,12 +14,14 @@
  * All state lives in the engine (timer-engine.ts); this file only paints it
  * and turns gestures into engine calls.
  */
+import { drawHaloTimeLine, fillHaloPill, haloFont, haloStyle, HALO_BRIGHT, HALO_CARD_LINE, HALO_DIM, HALO_FAINT, outlineHaloPill } from "../../ui/halo/halo";
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { getFont } from "../../graphics/bdffont";
 import { ensurePreinstalledFonts, installedFontPath } from "../../graphics/installed-fonts";
 import { truncateText } from "../../graphics/textwrap";
 import { TtfFont } from "../../graphics/ttf-font";
 import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
+import { Companion } from "../../ui/companion/companion";
 import { timeFormatSetting } from "../../ui/dashboard-settings";
 import {
   GESTURE_CLICK,
@@ -107,6 +109,8 @@ const LIST_DIVIDER_GAP = 7;
 const STAGE_LIST_GAP = 18;
 /** How far the stage's small-font content is indented from its title, and ends short of the stage's right edge. */
 const STAGE_BODY_INSET = 2;
+/** The companion, at the right of the stage, standing on its buttons. */
+const COMPANION_SIZE = 64;
 /** Brightness factor for the list while a picker owns the stage. */
 const LIST_DIM = 0.4;
 /** Big-digit sizes tried largest first until the text fits the stage. */
@@ -223,6 +227,16 @@ export class TimersLayer implements Layer {
   private initialised = false;
   /** Feedback shown on the stage after a picker refuses (e.g. zero duration). */
   private notice = "";
+  /** It is there while something rings. */
+  private readonly companion: Companion;
+
+  constructor(requestRender: () => void) {
+    this.companion = new Companion(requestRender);
+  }
+
+  onRemoved(): void {
+    this.companion.stop();
+  }
 
   // -------------------------------------------------------------------------
   // Rows
@@ -895,7 +909,8 @@ export class TimersLayer implements Layer {
     const picking = this.mode.kind !== "list";
 
     this.paintList(image, rows, selectedIndex, viewport, ctx.stack.isFocused(), picking ? LIST_DIM : 1, now);
-    image.drawLine(dividerX, padding.top, dividerX, height - padding.bottom, picking ? 20 : 40);
+    // Halo keeps the middle clear of lines.
+    if (!haloStyle()) image.drawLine(dividerX, padding.top, dividerX, height - padding.bottom, picking ? 20 : 40);
 
     switch (this.mode.kind) {
       case "dial":
@@ -1002,6 +1017,8 @@ export class TimersLayer implements Layer {
   }
 
   private paintStage(image: GrayImage, stage: StageRect, row: Row, now: number, focused: boolean): void {
+    if (row.timer?.rungAtMs != null || row.alarm?.ringingSinceMs != null) this.companion.feel("surprised");
+    else this.companion.stop();
     switch (row.kind) {
       case "timer":
         this.paintTimerStage(image, stage, row.timer!, now, focused);
@@ -1042,6 +1059,7 @@ export class TimersLayer implements Layer {
       block.title(image, "Time's up", flash ? 255 : 170);
       block.digits(image, `+${formatCountdown(now - timer.rungAtMs!)}`, 200);
       block.line(image, `${timerDisplayName(timer)} · rang at ${formatClockAt(timer.rungAtMs!, twelveHour())}`, 150);
+      block.companion(image, this.companion);
       block.buttons(image, ["Dismiss", "Again"], this.ringButton, focused);
       block.hints(image, [[GESTURE_SCROLL, "choose"], [GESTURE_CLICK, "select"]]);
       return;
@@ -1092,6 +1110,7 @@ export class TimersLayer implements Layer {
     block.digits(image, twelveHour() ? formatTimeOfDay(alarm.hour, alarm.minute, true).replace(/ [AP]M$/, "") : time, alarm.enabled ? 250 : 130, suffix);
     block.days(image, alarm.days, alarm.enabled ? 230 : 110);
     if (ringing) {
+      block.companion(image, this.companion);
       block.buttons(image, ["Dismiss", `Snooze ${timersSnoozeSetting.get()}m`], this.ringButton, focused);
       block.hints(image, [[GESTURE_SCROLL, "choose"], [GESTURE_CLICK, "select"]]);
       return;
@@ -1188,6 +1207,13 @@ class StageBlock {
   }
 
   title(image: GrayImage, text: string, value: number): void {
+    // Halo: a small dim label over the readout.
+    if (haloStyle()) {
+      const font = haloFont("caption");
+      image.drawText(font, this.rect.x, this.cursorY, truncateText(font, text, this.rect.width), Math.min(value, HALO_DIM));
+      this.cursorY += font.lineHeight + 2;
+      return;
+    }
     const font = mediumFont();
     image.drawText(font, this.rect.x, this.cursorY, truncateText(font, text, this.rect.width), value);
     this.cursorY += font.lineHeight + 10;
@@ -1195,6 +1221,18 @@ class StageBlock {
 
   /** The big number, centred; `suffix` (AM/PM) sits beside it in the medium font. */
   digits(image: GrayImage, text: string, value: number, suffix = ""): void {
+    // Halo: the readout, left-aligned in the readout type where it fits.
+    if (haloStyle()) {
+      const suffixFont = haloFont("lead");
+      const suffixWidth = suffix ? suffixFont.measureText(suffix) + 10 : 0;
+      const readout = haloFont("readout");
+      const font = readout.measureText(text) + suffixWidth <= this.rect.width ? readout : fittingDigitFont(text, this.rect.width - suffixWidth);
+      const textWidth = font.measureText(text);
+      image.drawText(font, this.rect.x, this.cursorY, text, value >= HALO_DIM ? HALO_BRIGHT : HALO_DIM);
+      if (suffix) image.drawText(suffixFont, this.rect.x + textWidth + 10, this.cursorY + font.ascent - suffixFont.ascent, suffix, HALO_DIM);
+      this.cursorY += font.lineHeight + 4;
+      return;
+    }
     const suffixFont = mediumFont();
     const suffixWidth = suffix ? suffixFont.measureText(suffix) + 10 : 0;
     const font = fittingDigitFont(text, this.rect.width - suffixWidth);
@@ -1208,6 +1246,11 @@ class StageBlock {
   }
 
   progress(image: GrayImage, fraction: number, value: number): void {
+    if (haloStyle()) {
+      drawHaloTimeLine(image, this.rect.x, this.cursorY, this.rect.width, 1 - clamp(fraction, 0, 1));
+      this.cursorY += HALO_CARD_LINE + 8;
+      return;
+    }
     const x = this.bodyX;
     const width = this.bodyWidth;
     image.fillRoundedRect(x, this.cursorY, width, 6, 40, 3);
@@ -1218,6 +1261,13 @@ class StageBlock {
 
   line(image: GrayImage, text: string, value: number): void {
     if (!text) return;
+    // Halo: one line of meaning under the readout.
+    if (haloStyle()) {
+      const font = haloFont("lead");
+      image.drawText(font, this.rect.x, this.cursorY, truncateText(font, text, this.rect.width), HALO_DIM);
+      this.cursorY += font.lineHeight + 2;
+      return;
+    }
     const font = smallFont();
     image.drawText(font, this.bodyX, this.cursorY, truncateText(font, text, this.bodyWidth), value);
     this.cursorY += lineStep(font);
@@ -1297,15 +1347,36 @@ class StageBlock {
   }
 
   /** A row of buttons; the highlighted one is filled, the rest outlined. */
+  /** Where the buttons' row starts, at the bottom of the stage unless there is too much above it. */
+  private get buttonsTop(): number {
+    return Math.max(this.cursorY + 4, this.hintsTop - 10 - this.buttonHeight);
+  }
+
+  private get buttonHeight(): number {
+    return smallFont().lineHeight + 14;
+  }
+
+  companion(image: GrayImage, companion: Companion): void {
+    companion.paint(image, this.rect.x + this.rect.width - COMPANION_SIZE, this.buttonsTop - COMPANION_SIZE, COMPANION_SIZE);
+  }
+
   buttons(image: GrayImage, labels: string[], selected: number, focused: boolean): void {
     const font = smallFont();
     const gap = 12;
-    const height = font.lineHeight + 14;
+    const height = this.buttonHeight;
     const width = Math.floor((this.bodyWidth - gap * (labels.length - 1)) / labels.length);
-    const y = Math.max(this.cursorY + 4, this.hintsTop - 10 - height);
+    const y = this.buttonsTop;
     for (let index = 0; index < labels.length; index++) {
       const x = this.bodyX + index * (width + gap);
       const active = index === selected;
+      // Halo: pill buttons; the chosen one filled, the other outlined faintly.
+      if (haloStyle()) {
+        const label = labels[index]!;
+        image.drawText(font, x + Math.floor((width - font.measureText(label)) / 2), y + 7, label, HALO_BRIGHT);
+        if (active && focused) fillHaloPill(image, x, y, width, height);
+        else outlineHaloPill(image, x, y, width, height, active ? HALO_BRIGHT : HALO_FAINT);
+        continue;
+      }
       if (active) {
         image.fillRoundedRect(x, y, width, height, focused ? 40 : 15, 8);
         image.drawRoundedRect(x, y, width, height, 150, 8);
@@ -1319,6 +1390,11 @@ class StageBlock {
   }
 
   hints(image: GrayImage, pairs: Array<[string, string]>): void {
+    if (haloStyle()) {
+      const font = haloFont("caption");
+      image.drawText(font, this.rect.x, this.rect.y + this.rect.height - font.lineHeight, truncateText(font, gestureHints(pairs), this.rect.width), HALO_DIM);
+      return;
+    }
     image.drawText(smallFont(), this.bodyX, this.hintsTop, gestureHints(pairs), 110);
   }
 }
@@ -1366,7 +1442,7 @@ function pad2(value: number): string {
 let windowLayer: TimersLayer | null = null;
 
 export function createTimerAppWindow(options: InProcessAppOptions): InProcessWindow {
-  const layer = new TimersLayer();
+  const layer = new TimersLayer(() => { if (visible()) app.requestRender(); });
   windowLayer = layer;
   let tick: ReturnType<typeof setInterval> | null = null;
   let unsubscribe: (() => void) | null = null;

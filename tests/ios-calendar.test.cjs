@@ -1,3 +1,4 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,6 +9,7 @@ const { bordered, unbordered } = require('./helpers/viewport.cjs');
 
 function load(file, modules = {}, globals = {}) {
   const sandbox = { exports: {}, require: id => {
+    if (isHaloModule(id) && !(id in modules)) return haloOff;
     if (!(id in modules)) throw new Error(`Unstubbed import: ${id}`);
     return modules[id];
   }, ...globals };
@@ -162,7 +164,7 @@ function screenFixture() {
     'graphics/image': { GrayImage: Image }, 'graphics/ui-fonts': { getDefaultSmallFont: () => font, getDefaultMediumFont: () => font },
     'graphics/textwrap': { truncateText: (_font, text) => text, wrapText: (_font, text) => [text] },
     'native/calendar': f.api, 'native/calendar-permissions': f.permissions, 'ui/metrics': { lineStep: () => 14 },
-    'ui/dashboard-settings': { timeFormatSetting: { get: () => '24h' } }, 'ui/gestures': { GESTURE_CLICK: 'Tap' },
+    'ui/dashboard-settings': { timeFormatSetting: { get: () => '24h' } }, 'ui/gestures': { GESTURE_CLICK: 'Tap', gestureHints: (pairs) => pairs.map(([glyph, action]) => `${glyph} ${action}`).join('   ') },
     'util/numeric-util': { clamp: (n, min, max) => Math.max(min, Math.min(max, n)) }, 'util/date-util': dateUtil,
   };
   const modules = depth => Object.fromEntries(Object.entries(common).map(([key, value]) => [depth + key, value]));

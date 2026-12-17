@@ -21,6 +21,7 @@ import { Layer, LayerActions, LayerContext, LayerStack, noopLayerActions } from 
 import { CONTEXT_MENU_DIM, MenuLayer, type MenuItem } from "../menu";
 import { VoiceInputLayer, type VoiceInputLayerOptions, type VoiceSendTarget } from "./voice-input";
 import { KeyboardInputLayer, type KeyboardInputSession, type KeyboardInputVisibility } from "./keyboard-input";
+import { soundDesk } from "../sound-desk";
 import { voiceActivity } from "./voice-activity";
 import { AssistantLayer } from "./assistant";
 import { AssistantSession, type AssistantBackendConfig } from "../../assistant/session";
@@ -41,6 +42,7 @@ import {
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
+  assistantListenForAnswersSetting,
   assistantSkipConfirmationSetting,
   veniceWebSearchSetting,
   batteryIndicatorSettingsKey,
@@ -80,7 +82,9 @@ import {
   type ShellChromeState,
   type ShellChromeWindow,
   type StatusItem,
+  type HaloWheelState,
 } from "./chrome-layer";
+import { HaloAlertLayer } from "./halo-alert";
 import { ShellModalLayer } from "./modal-layer";
 import { NotificationModalQueue } from "./notification-modal-queue";
 import { NotificationPopupTimeout } from "./notification-popup-timeout";
@@ -98,6 +102,7 @@ import {
   switcherRowHeight,
   uiDepth,
   windowBandHeight,
+  haloChrome,
   windowFramed,
   windowTop,
   type WindowHeightMode,
@@ -105,6 +110,7 @@ import {
   screenWidth,
 } from "./geometry";
 import type { AppSwitcherPosition } from "../dashboard-settings";
+import { getHiddenApps } from "../hidden-apps";
 import type { Viewport } from "../viewport";
 
 /**
@@ -133,6 +139,8 @@ import type { Viewport } from "../viewport";
 
 export type ShellWindow = {
   appId: string;
+  /** Launcher entry that controls this window's switcher visibility, if different from appId. */
+  launcherAppId?: string;
   windowId: string;
   title: string;
   /** Compositor surface this window renders to; configured at connect / launch. */
@@ -223,6 +231,19 @@ export type ShellWindow = {
   /** Foreground state changed: this window's surface is (not) the visible one. */
   setForeground?: (foreground: boolean) => void;
   /**
+   * Halo (geometry.ts haloChrome): a wheel this window shows in the
+   * switcher's strip while it has focus, its names over the window (the
+   * launcher's app picker), or null for the usual one. Call
+   * shell.refreshChrome when it changes.
+   */
+  haloWheel?: () => HaloWheelState | null;
+  /**
+   * Halo's top row: where you are in this window, such as "Settings ·
+   * Display · Screen timeout". Default: the title. Re-read on every shell
+   * paint; call shell.refreshChrome when it changes.
+   */
+  where?: () => string;
+  /**
    * Input focus moved into this window. `lastInput` is the most recent input
    * event the shell received — for a focus that a click or swipe caused, the
    * event that caused it. A programmatic focus (a worker's focus-window
@@ -259,6 +280,13 @@ export type ShellConfig = {
    * when RECORD_AUDIO isn't granted yet (the phone mic is the source there).
    */
   prepareVoiceCapture?: () => Promise<boolean>;
+  /**
+   * A finished utterance in the voice dialog, offered before its menu or the
+   * assistant: how to run it when it is a quick voice command
+   * (app/ui/voice-commands.ts), else null. `dictating`: the words were going
+   * to be typed into the app in front.
+   */
+  quickVoiceCommand?: (text: string, dictating: boolean) => (() => void) | null;
   /**
    * The keyboard dialog opened (with the session the phone types into) or
    * closed (null) by any path; the phone UI shows/hides its typing panel.
@@ -302,7 +330,7 @@ export type TrayWidget = {
  * A new-notification popup: the shell modal, and the notification view inside
  * it (null for an app notification, which brings its own layer).
  */
-type NotificationPopup = { modal: ShellModalLayer; content: SingleNotificationLayer | null };
+type NotificationPopup = { modal: Layer; content: SingleNotificationLayer | null };
 
 /**
  * The app switcher's selection while it is on a status bar item rather than
@@ -332,15 +360,27 @@ type StatusSelection = {
 export type ShellInputOutcome = { shell: boolean; window: boolean };
 
 /**
- * Assistant overlay activity, for mirrors outside the glasses (the watch).
+ * Assistant activity, for mirrors outside the glasses (the watch) and the
+ * robot voice (ui/assistant-voice.ts). "listening" comes just before the
+ * microphone opens for a request; "working" names the tool that started;
  * "streaming" carries the reply so far (replace semantics); "done" the final
- * reply; "error" the message; "closed" fires when the overlay leaves the
- * stack by any path.
+ * reply, whether it came with answers to pick, and whether the microphone
+ * opens for the answer now; "error" the message; "closed"
+ * fires when the overlay leaves the stack by any path.
  */
 export type AssistantActivityEvent = {
-  phase: "thinking" | "streaming" | "done" | "error" | "closed";
+  phase: "listening" | "thinking" | "working" | "streaming" | "done" | "error" | "closed";
   text: string;
+  asks?: boolean;
+  listens?: boolean;
 };
+
+/** An answer is listened for this long, and for as long as it takes to read what was asked, up to the most. */
+const LISTEN_MS = 8_000;
+const LISTEN_MS_PER_CHARACTER = 65;
+const LISTEN_MOST_MS = 30_000;
+/** With less than this left it is not worth opening the microphone again. */
+const LISTEN_LEAST_MS = 1_000;
 
 export type FocusKind = "sidebar" | "window";
 
@@ -476,6 +516,7 @@ const SWITCHER_SWIPES: Record<
 > = {
   left: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-right": "click" },
   right: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
+  halo: { "swipe-up": "scroll-up", "swipe-down": "scroll-down", "swipe-left": "click" },
   bottom: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click" },
   popup: { "swipe-left": "scroll-up", "swipe-right": "scroll-down", "swipe-up": "click", "swipe-down": "click" },
 };
@@ -563,6 +604,7 @@ class Shell {
   private assistantLayer: AssistantLayer | null = null;
   private readonly assistantActivityListeners = new Set<(event: AssistantActivityEvent) => void>();
   private readonly alertListeners = new Set<(text: string) => void>();
+  private readonly notificationShownListeners = new Set<(notificationKey: string) => void>();
   /** Running while a window has yet to answer the context-menu gesture (see CONTEXT_MENU_FALLBACK_MS). */
   private contextMenuFallback: { windowId: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly actions: LayerActions = { ...noopActions };
@@ -947,6 +989,7 @@ class Shell {
   openNotificationModal(notificationKey: string, wokeScreen: boolean): void {
     if (!this.screenOn) return;
     this.notificationModals.post(notificationKey, wokeScreen);
+    for (const listener of Array.from(this.notificationShownListeners)) listener(notificationKey);
     this.config.requestShellRender();
   }
 
@@ -994,20 +1037,39 @@ class Shell {
         else timeout.restart();
       },
     );
+    // Swapping Halo's card for the full view is not the popup going away.
+    let swapping = false;
+    const hooks = {
+      removed: () => {
+        if (swapping) return;
+        timeout.stop();
+        this.appNotifications.delete(notificationKey);
+        this.notificationModals.removed(popup, this.screenOn);
+      },
+      input: () => timeout.restart(),
+    };
+    const fullView = () => new ShellModalLayer(appNotification ? appNotification.createLayer(close) : content!, this.config.actions, hooks);
+    // Halo shows a phone notification as a small card first; a tap opens it in full.
+    const halo = haloChrome() && content !== null;
     const popup: NotificationPopup = {
       content,
-      modal: new ShellModalLayer(
-        appNotification ? appNotification.createLayer(close) : content!,
-        this.config.actions,
-        {
-          removed: () => {
-            timeout.stop();
-            this.appNotifications.delete(notificationKey);
-            this.notificationModals.removed(popup, this.screenOn);
+      modal: halo
+        ? new HaloAlertLayer({
+          notificationKey,
+          timeoutMs: newNotificationDisplayTimeoutMs(newNotificationDisplaySetting.get()),
+          open: () => {
+            swapping = true;
+            this.stack.remove(popup.modal);
+            swapping = false;
+            popup.modal = fullView();
+            this.stack.push(popup.modal);
+            this.config.requestShellRender();
           },
-          input: () => timeout.restart(),
-        },
-      ),
+          dismiss: close,
+          requestRender: () => this.config.requestShellRender(),
+          input: hooks.input,
+        })
+        : fullView(),
     };
     this.stack.push(popup.modal);
     timeout.restart();
@@ -1339,6 +1401,11 @@ class Shell {
     return this.windows[this.selectedIndex] ?? this.windows[0];
   }
 
+  /** Whether the voice dialog is open or about to open: the wearer is speaking, so head motion is not input. */
+  isVoiceDialogOpen(): boolean {
+    return this.activeVoiceLayer !== null || this.voiceDialogPending;
+  }
+
   /**
    * Screen rect actually occupied by content, for cropping screenshots: the
    * foreground window's band (full height for a max-height window, the
@@ -1353,7 +1420,7 @@ class Shell {
     const viewport = appViewportRect(heightMode, appId);
     let left = viewport.x, right = viewport.x + viewport.width;
     if (sidebarWidth(appId) > 0) {
-      const strip = sidebarContentSpan(this.windows.length);
+      const strip = sidebarContentSpan(this.switcherWindows().length);
       left = Math.min(left, strip.left);
       right = Math.max(right, strip.right);
     }
@@ -1451,7 +1518,10 @@ class Shell {
     const items = this.selectableStatusItems();
     const count = windows.length + items.length;
     if (!count) return;
-    let current = this.selectedIndex;
+    // A selected window the user hid has no icon: stepping starts from just
+    // outside the row, so forward lands on the first icon and back on the last.
+    let current = this.switcherIndex(windows);
+    if (current < 0) current = delta > 0 ? -1 : 0;
     const selected = this.selectedStatus;
     if (selected) {
       // Once its item has gone, the selection stands between the
@@ -1467,13 +1537,21 @@ class Shell {
     }
   }
 
+  /** The selected window's place among the switcher's icons, or -1 when it has none. */
+  private switcherIndex(windows: readonly ShellWindow[]): number {
+    const selected = this.windows[this.selectedIndex];
+    return selected ? windows.indexOf(selected) : -1;
+  }
+
   /**
    * Windows with an icon in the switcher: all of them, except a window
-   * opened just to show a selected status bar item.
+   * opened just to show a selected status bar item, and the apps the user
+   * hid (their windows stay open and can still be in front).
    */
   private switcherWindows(): ShellWindow[] {
     const hidden = this.selectedStatus?.transient ? this.selectedStatus.host : null;
-    return hidden ? this.windows.filter((window) => window !== hidden) : this.windows;
+    const hiddenApps = getHiddenApps();
+    return this.windows.filter((window) => window !== hidden && !hiddenApps.has(window.launcherAppId ?? window.appId));
   }
 
   /**
@@ -1695,11 +1773,13 @@ class Shell {
       heldPress: options.heldPress ?? false,
       releaseEndsCapture: options.releaseEndsCapture,
       autoSend,
+      quickCommand: (text) => this.config.quickVoiceCommand?.(text, targets[defaultIndex]?.id === "app") ?? null,
     });
     this.activeVoiceLayer = layer;
+    if (targets[defaultIndex]?.id === "assistant") this.emitAssistantActivity({ phase: "listening", text: "" });
     voiceActivity.setActive(true);
     this.stack.push(layer);
-    layer.startCapture();
+    layer.startCapture(soundDesk.voiceEndsInMs());
   }
 
   /**
@@ -1876,6 +1956,14 @@ class Shell {
     };
   }
 
+  /** Observe notifications as they pop up, or join the queue to (ui/notification-sounds.ts). */
+  onNotificationShown(listener: (notificationKey: string) => void): () => void {
+    this.notificationShownListeners.add(listener);
+    return () => {
+      this.notificationShownListeners.delete(listener);
+    };
+  }
+
   /** Observe showAlert popups (mirrored to the watch). */
   onAlertShown(listener: (text: string) => void): () => void {
     this.alertListeners.add(listener);
@@ -1968,12 +2056,17 @@ class Shell {
     if (!layer) {
       const created = new AssistantLayer(this.config.actions, {
         onFollowUp: () => this.startAssistantFollowUp(),
+        onPick: (choice) => {
+          const current = this.assistantSession;
+          if (current) this.runAssistantTurn(current, created, choice, true);
+        },
         onCancel: () => this.assistantSession?.cancel(),
         onClose: () => this.closeAssistantLayer(),
         onRemoved: () => {
           // Removed by any path (Done, or the screen sleeping mid-conversation):
           // stop the turn and drop the overlay reference; keep shared history.
           this.assistantSession?.cancel();
+          this.assistantSession?.closed();
           if (this.assistantLayer === created) this.assistantLayer = null;
           this.emitAssistantActivity({ phase: "closed", text: "" });
         },
@@ -1986,7 +2079,7 @@ class Shell {
     this.config.requestShellRender();
   }
 
-  private runAssistantTurn(session: AssistantSession, layer: AssistantLayer | null, text: string): void {
+  private runAssistantTurn(session: AssistantSession, layer: AssistantLayer | null, text: string, picked = false): void {
     if (session.isTurnActive()) return;
     layer?.startTurn();
     let replySoFar = "";
@@ -1997,16 +2090,21 @@ class Shell {
         layer?.onTextDelta(delta, textSoFar);
         this.emitAssistantActivity({ phase: "streaming", text: textSoFar });
       },
-      onToolActivity: (label) => layer?.onToolActivity(label),
-      onTurnDone: () => {
-        layer?.onTurnDone();
-        this.emitAssistantActivity({ phase: "done", text: replySoFar });
+      onToolActivity: (label) => {
+        layer?.onToolActivity(label);
+        this.emitAssistantActivity({ phase: "working", text: label });
+      },
+      onTurnDone: (result) => {
+        layer?.onTurnDone(result);
+        const listens = layer !== null && layer.expectsAnswer && this.canListenForAnswer(layer);
+        this.emitAssistantActivity({ phase: "done", text: replySoFar, asks: Boolean(result.choices?.length), listens });
+        if (listens) this.listenForAnswer(Date.now() + Math.min(LISTEN_MOST_MS, LISTEN_MS + replySoFar.length * LISTEN_MS_PER_CHARACTER));
       },
       onError: (message) => {
         layer?.onError(message);
         this.emitAssistantActivity({ phase: "error", text: message });
       },
-    });
+    }, picked);
   }
 
   /**
@@ -2015,6 +2113,24 @@ class Shell {
    * (the Follow-up menu button) a click ends the utterance.
    */
   private startAssistantFollowUp(handsFree = false): void {
+    this.openFollowUp(handsFree);
+  }
+
+  private canListenForAnswer(layer: AssistantLayer): boolean {
+    return this.screenOn && this.config.voiceInputEnabled !== false && assistantSkipConfirmationSetting.get() &&
+      assistantListenForAnswersSetting.get() && this.stack.topMatches((top) => top === layer);
+  }
+
+  /**
+   * Open the microphone for the answer to what the assistant has just asked,
+   * with the question and its menu still in view and in reach of the ring.
+   */
+  private listenForAnswer(until: number): void {
+    const layer = this.assistantLayer;
+    if (layer && until - Date.now() >= LISTEN_LEAST_MS && this.canListenForAnswer(layer)) this.openFollowUp(true, until);
+  }
+
+  private openFollowUp(handsFree: boolean, quietUntil?: number): void {
     const layer = this.assistantLayer;
     const session = this.assistantSession;
     if (!layer || !session || this.activeVoiceLayer || this.activeKeyboardLayer) return;
@@ -2024,12 +2140,16 @@ class Shell {
         if (this.activeVoiceLayer === voice) {
           this.activeVoiceLayer = null;
           voiceActivity.setActive(false);
+          layer.setListening(false);
           this.noteUserActivity();
         }
       },
       dismiss: () => {
         this.stack.popIfTop((top) => top === voice);
       },
+      quietUntil,
+      onQuietInput: (event, ctx) => layer.handleInput(event, ctx),
+      onUnheard: () => this.listenForAnswer(quietUntil ?? Date.now() + LISTEN_MS),
       sendTargets: [
         { id: "assistant", label: "Send", onSend: (text) => this.runAssistantTurn(session, layer, text) },
       ],
@@ -2038,9 +2158,11 @@ class Shell {
       autoSend: handsFree && assistantSkipConfirmationSetting.get(),
     });
     this.activeVoiceLayer = voice;
+    if (quietUntil === undefined) this.emitAssistantActivity({ phase: "listening", text: "" });
+    else layer.setListening(true);
     voiceActivity.setActive(true);
     this.stack.push(voice);
-    voice.startCapture();
+    voice.startCapture(soundDesk.voiceEndsInMs());
     this.config.requestShellRender();
   }
 
@@ -2054,6 +2176,23 @@ class Shell {
     this.noteUserActivity();
     this.config.requestShellRender();
     return closed;
+  }
+
+  /**
+   * Show a layer in a shell modal over the app viewport, waking the screen for
+   * it: for a question nothing on screen asked (the assistant installing an
+   * app). `removed` runs when the modal leaves the stack, however it went; the
+   * returned function takes it down.
+   */
+  openModal(content: Layer, removed: () => void): () => void {
+    if (!this.screenOn) this.wake("sidebar");
+    const modal = new ShellModalLayer(content, this.config.actions, { removed });
+    this.stack.push(modal);
+    this.config.requestShellRender();
+    return () => {
+      this.stack.remove(modal);
+      this.config.requestShellRender();
+    };
   }
 
   /** Show a brief text popup on the lenses (assistant show_alert / notices). */
@@ -2195,14 +2334,15 @@ class Shell {
   }
 
   private chromeState(): ShellChromeState {
+    const switcherWindows = this.switcherWindows();
     return {
-      windows: this.switcherWindows().map((window) => ({
+      windows: switcherWindows.map((window) => ({
         windowId: window.windowId,
         title: window.title,
         attention: Boolean(this.attention.get(window.windowId)),
         drawIcon: window.drawIcon,
       })),
-      selectedIndex: this.selectedStatus ? -1 : this.selectedIndex,
+      selectedIndex: this.selectedStatus ? -1 : this.switcherIndex(switcherWindows),
       selectedStatusItem: this.selectedStatus?.item ?? null,
       focus: this.focus,
       foregroundHeightMode: this.foregroundWindow()?.heightMode ?? "min",
@@ -2211,7 +2351,16 @@ class Shell {
       trayIcons: Array.from(this.trayIcons.keys())
         .sort()
         .map((ownerId) => ({ ownerId, icon: this.trayIcons.get(ownerId)!.icon })),
+      atRest: this.foregroundWindow()?.closeable === false,
+      listening: this.activeVoiceLayer !== null && this.stack.topMatches((layer) => layer === this.activeVoiceLayer),
+      foregroundTitle: this.foregroundWindow()?.where?.() ?? this.foregroundWindow()?.title,
+      foregroundWheel: this.focus === "window" && this.stack.isAtBase() ? this.foregroundWindow()?.haloWheel?.() ?? null : null,
     };
+  }
+
+  /** Repaint the shell's chrome: a window's Halo wheel or title changed. */
+  refreshChrome(): void {
+    this.config.requestShellRender();
   }
 }
 

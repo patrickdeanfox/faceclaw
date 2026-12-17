@@ -1,3 +1,4 @@
+import { haloStyle } from "../../ui/halo/halo";
 import { GrayImage } from "../../graphics/image";
 import { truncateText, wrapText } from "../../graphics/textwrap";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
@@ -176,10 +177,12 @@ class GlanceboardHomeLayer implements Layer {
     const menuX = padding.left;
     const titleX = menuX + HOME_ROW_TEXT_X;
     const titleY = padding.top + TITLE_OFFSET_Y;
-    image.drawText(font, titleX, titleY, "Glanceboard", 220);
+    // Halo's top row already says Glanceboard: the paragraph starts at the top.
+    const halo = haloStyle();
+    if (!halo) image.drawText(font, titleX, titleY, "Glanceboard", 220);
     const step = lineStep(font);
-    const paragraphX = titleX + PARAGRAPH_INDENT;
-    let y = titleY + step + 6;
+    const paragraphX = halo ? titleX : titleX + PARAGRAPH_INDENT;
+    let y = halo ? titleY : titleY + step + 6;
     for (const line of wrapText(font, INTRO, half - PARAGRAPH_RIGHT_GAP - paragraphX)) {
       image.drawText(font, paragraphX, y, line, 160);
       y += step;

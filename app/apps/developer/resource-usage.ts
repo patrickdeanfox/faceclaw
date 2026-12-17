@@ -1,7 +1,7 @@
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage } from "../../graphics/image";
 import { clamp } from "../../util/numeric-util";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { shell } from "../../ui/shell/shell";
 import {
@@ -77,7 +77,7 @@ export class ResourceUsageLayer implements Layer {
     image.drawText(font, left, top, "Resource usage — last minute", 230);
     if (!latest) {
       image.drawText(font, left, top + 25, this.sampleError || "Waiting for first sample…", 170);
-      image.drawText(font, left, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, left, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
 

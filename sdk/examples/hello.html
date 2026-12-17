@@ -1,0 +1,90 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Hello", "sdk": 1 }</script>
+  <title>Hello</title>
+</head>
+<body>
+  <main>
+    <h1>Hello</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var CLOCK_INTERVAL_MS = 1000;
+    // Halo's look: a 20 px margin, three grays, the count as the big readout.
+    var LOOK = { margin: 20, bright: 15, dim: 9, faint: 4, labelHeight: 22, readoutHeight: 84, lineHeight: 28, hintHeight: 24 };
+    var DOT = { radius: 5, gap: 18, max: 8 };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var count = 0;
+    var lastClock = "";
+    var dirty = true;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function clockText() {
+      var now = new Date();
+      var minutes = now.getMinutes();
+      return now.getHours() + ":" + (minutes < 10 ? "0" : "") + minutes;
+    }
+
+    // ---- drawing ----
+    function draw(canvas) {
+      var width = canvas.width - 2 * LOOK.margin;
+      var y = LOOK.margin;
+      sdk.begin();
+      sdk.text(LOOK.margin, y, width, LOOK.labelHeight, LOOK.dim, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "Taps");
+      y += LOOK.labelHeight;
+      sdk.text(LOOK.margin, y, width, LOOK.readoutHeight, LOOK.bright, sdk.FONTS.READOUT, sdk.ALIGN.LEFT, 0, String(count));
+      y += LOOK.readoutHeight;
+      sdk.text(LOOK.margin, y, width, LOOK.lineHeight, LOOK.dim, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, "Hello · " + lastClock);
+      y += LOOK.lineHeight + DOT.radius + 8;
+      var shown = Math.min(count, DOT.max);
+      for (var i = 0; i < DOT.max; i++) {
+        sdk.fillCircle(LOOK.margin + DOT.radius + i * DOT.gap, y, DOT.radius, i < shown ? LOOK.bright : LOOK.faint);
+      }
+      sdk.text(LOOK.margin, canvas.height - LOOK.hintHeight, width, LOOK.hintHeight, LOOK.dim, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0,
+        "Tap to count · Swipe to change · Double tap to reset");
+      sdk.present();
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      sdk.run({
+        init: function (canvas) {
+          document.getElementById("status").textContent = "Running on a " + canvas.width + " x " + canvas.height + " canvas.";
+          sdk.setInterval(CLOCK_INTERVAL_MS);
+          sdk.onResize(function () { dirty = true; });
+          lastClock = clockText();
+          draw(canvas);
+        },
+        render: function () {
+          var clock = clockText();
+          if (clock !== lastClock) { lastClock = clock; dirty = true; }
+          if (!dirty) return;
+          dirty = false;
+          draw(sdk.canvas);
+        },
+        event: function (event, source) {
+          log("event", event, source);
+          if (event === sdk.EVENT.TAP || event === sdk.EVENT.NEXT) count++;
+          else if (event === sdk.EVENT.PREVIOUS) count = Math.max(0, count - 1);
+          else if (event === sdk.EVENT.DOUBLE_TAP) count = 0;
+          else return;
+          draw(sdk.canvas);
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

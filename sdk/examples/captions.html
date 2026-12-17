@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Captions", "sdk": 1, "permissions": [{ "name": "g2-microphone" }] }</script>
+  <title>Captions</title>
+</head>
+<body>
+  <main>
+    <h1>Captions</h1>
+    <p id="state">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 16;
+    var HEADER = { top: 8, height: 28 };
+    var ROWS = { top: 44, step: 30 };
+    var MAX_LINES = 30;
+    var DRAW_INTERVAL_MS = 200;
+    var GRAY = { state: 9, wearer: 15, other: 9, unknown: 15, unfinished: 9 };
+    // What each line starts with, by who the phone guesses spoke.
+    var TAG = { wearer: "Me: ", other: "Them: ", unknown: "" };
+    var TEXT = { off: "Tap to listen.", on: "Listening. Tap to stop." };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var listening = false;
+    var stateText = TEXT.off;
+    var lines = [];          // finished phrases: { speaker, text, rows }
+    var current = null;      // the phrase being spoken
+    var dirty = true;
+    var wrapping = false;
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function reason(error) { return String((error && error.message) || error).replace("faceclawSdk: ", ""); }
+    function who(line) { return line.speaker || "unknown"; }
+    function setState(text) { stateText = text; document.getElementById("state").textContent = text; dirty = true; }
+
+    // ---- drawing ----
+    function draw() {
+      var width = sdk.canvas.width - 2 * MARGIN;
+      var room = Math.floor((sdk.canvas.height - ROWS.top - MARGIN) / ROWS.step);
+      var rows = [];
+      lines.concat(current ? [current] : []).forEach(function (line) {
+        (line.rows || []).forEach(function (row) { rows.push({ text: row, gray: line === current ? GRAY.unfinished : GRAY[who(line)] }); });
+      });
+      sdk.begin();
+      sdk.text(MARGIN, HEADER.top, width, HEADER.height, GRAY.state, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, stateText);
+      rows.slice(-room).forEach(function (row, index) {
+        sdk.text(MARGIN, ROWS.top + index * ROWS.step, width, ROWS.step, row.gray, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, row.text);
+      });
+      sdk.present();
+    }
+    // Wrap the lines that changed, then draw.
+    function refresh() {
+      if (wrapping) return;
+      wrapping = true;
+      dirty = false;
+      var width = sdk.canvas.width - 2 * MARGIN;
+      var jobs = lines.concat(current ? [current] : []).filter(function (line) { return !line.rows; }).map(function (line) {
+        return sdk.wrapText(TAG[who(line)] + line.text, sdk.FONTS.BODY, width).then(function (rows) { line.rows = rows; });
+      });
+      Promise.all(jobs).catch(log).then(function () { wrapping = false; draw(); });
+    }
+
+    // ---- captions ----
+    function onLine(line) {
+      current = { speaker: line.speaker, text: line.text, rows: null };
+      if (line.final) {
+        lines.push(current);
+        if (lines.length > MAX_LINES) lines.shift();
+        current = null;
+      }
+      dirty = true;
+    }
+    function toggle() {
+      if (listening) {
+        listening = false;
+        current = null;
+        sdk.captions.stop().catch(log);
+        setState(TEXT.off);
+        return;
+      }
+      sdk.captions.start().then(function () {
+        listening = true;
+        setState(TEXT.on);
+      }, function (error) { setState(reason(error)); });
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("state").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      if (!sdk.supports("captions")) stateText = "This Faceclaw has no captions for apps.";
+      sdk.captions && sdk.captions.onLine(onLine);
+      sdk.run({
+        init: function () {
+          sdk.setInterval(DRAW_INTERVAL_MS);
+          sdk.onResize(function () { lines.forEach(function (line) { line.rows = null; }); dirty = true; });
+        },
+        render: function () { if (dirty) refresh(); },
+        event: function (event) { if (event === sdk.EVENT.TAP && sdk.supports("captions")) toggle(); }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

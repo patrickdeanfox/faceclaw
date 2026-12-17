@@ -1,5 +1,6 @@
 import { type GlanceWidgetDefinition, type GlanceWidgetId } from "../widget";
 import { CalendarWidget } from "./calendar-widget";
+import { CompanionWidget } from "./companion-widget";
 import { CompassWidget } from "./compass-widget";
 import { evenCardWidgetDefinition } from "./even-card-widget";
 import { MusicWidget, musicSettingsMenuItems } from "./music-widget";
@@ -8,6 +9,7 @@ import { SystemCardWidget, systemCardSettingsMenuItems } from "./system-card";
 import { T3CodeWidget } from "./t3code-widget";
 import { TerminalWidget } from "./terminal-widget";
 import { HealthWidget } from "./health-widget";
+import { HomeAssistantWidget } from "./home-assistant-widget";
 
 /** The Glanceboard's own widgets. An installed EvenHub app's card is a widget too, found by findGlanceWidget. */
 export const GLANCE_WIDGETS: readonly GlanceWidgetDefinition[] = [
@@ -19,6 +21,8 @@ export const GLANCE_WIDGETS: readonly GlanceWidgetDefinition[] = [
   { id: "compass", label: "Compass", create: () => new CompassWidget() },
   { id: "music", label: "Music", settingsMenuItems: musicSettingsMenuItems, create: () => new MusicWidget() },
   { id: "health", label: "Health", create: () => new HealthWidget() },
+  { id: "home-assistant", label: "Home", create: () => new HomeAssistantWidget() },
+  { id: "companion", label: "Companion", tall: true, create: () => new CompanionWidget() },
 ];
 
 export function findGlanceWidget(id: GlanceWidgetId | (string & {})): GlanceWidgetDefinition | null {

@@ -22,7 +22,7 @@
 
 import { GrayImage, type UiFont } from "../graphics/image";
 import { lineStep } from "../ui/metrics";
-import { GESTURE_SCROLL } from "../ui/gestures";
+import { GESTURE_SCROLL, gestureHints } from "../ui/gestures";
 import type { Edges } from "../ui/viewport";
 import {
   drawSleepLanes,
@@ -290,7 +290,7 @@ function drawOverview(
   }
 
   void large;
-  drawFooter(image, size, fonts, `${GESTURE_SCROLL} detail`);
+  drawFooter(image, size, fonts, gestureHints([[GESTURE_SCROLL, "detail"]]));
 }
 
 type ColumnLayout = {
@@ -450,7 +450,7 @@ function drawMetricDetail(
     );
   }
 
-  drawFooter(image, size, fonts, `${GESTURE_SCROLL} ${pageHint(metric)}`);
+  drawFooter(image, size, fonts, gestureHints([[GESTURE_SCROLL, pageHint(metric)]]));
 }
 
 function summaryFor(metric: SampleMetric, summary: DailySummary | null): MetricSummary {
@@ -514,7 +514,7 @@ function drawSleepDetail(
 
   if (!sleep) {
     image.drawText(small, frame.left, y, "No sleep record", INK.dim);
-    drawFooter(image, size, fonts, `${GESTURE_SCROLL} Calories · Summary`);
+    drawFooter(image, size, fonts, gestureHints([[GESTURE_SCROLL, "Calories · Summary"]]));
     return;
   }
 
@@ -550,5 +550,5 @@ function drawSleepDetail(
   }
 
   image.drawText(small, frame.left, y, hypnogramCaptionShort(), INK.faint);
-  drawFooter(image, size, fonts, `${GESTURE_SCROLL} Calories · Summary`);
+  drawFooter(image, size, fonts, gestureHints([[GESTURE_SCROLL, "Calories · Summary"]]));
 }

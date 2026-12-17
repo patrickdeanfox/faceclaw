@@ -2,6 +2,8 @@ import { type GrayImage } from "../../graphics/image";
 import { voiceControlBridge, type VoiceTranscriptEvent } from "../../native/voice-control";
 import { refineDictation, type AnthropicStreamHandle } from "../../native/anthropic";
 import { anthropicApiKeySetting } from "../dashboard-settings";
+import { Companion } from "../companion/companion";
+import type { CompanionMood } from "../companion/poses";
 import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, gestureHints, type InputEvent } from "../gestures";
 import { Layer, type LayerActions, type LayerContext } from "../layers";
 import { type Menu } from "../menu-core";
@@ -59,7 +61,26 @@ export type VoiceInputLayerOptions = {
   releaseEndsCapture?: boolean;
   /** Skip the menu: on capture end, send straight to the default target. */
   autoSend?: boolean;
+  /**
+   * Offered the finished utterance before the menu or an auto-send: how to
+   * run it when it is a quick voice command (app/ui/voice-commands.ts), else
+   * null. The dialog then closes and runs it, and nothing is sent.
+   */
+  quickCommand?: (text: string) => (() => void) | null;
+  /**
+   * Listen for an answer to what is on screen until this time (Date.now()):
+   * nothing is drawn over it until words come, and the ring works it as if
+   * nobody listened, which ends the listening.
+   */
+  quietUntil?: number;
+  /** Takes the ring's inputs meanwhile. */
+  onQuietInput?: (event: InputEvent, ctx: LayerContext) => void;
+  /** An utterance to auto-send had no words in it; the dialog has closed. */
+  onUnheard?: () => void;
 };
+
+/** What works the screen below while the dialog listens quietly; a hold is for speaking. */
+const QUIET_INPUTS: readonly InputEvent["type"][] = ["click", "double-click", "scroll-up", "scroll-down"];
 
 /**
  * Push-to-talk voice dialog, drawn on top of whatever is already on screen.
@@ -80,6 +101,9 @@ export type VoiceInputLayerOptions = {
  * A wake gesture set to voice input (Settings > Gestures) opens it in
  * whichever of those ways its Listen until setting names: a press still held
  * (heldPress), endpoint detection, or a click.
+ *
+ * However it ends, an utterance that is a quick command ("open weather",
+ * "next") runs at once instead of reaching the menu or the assistant.
  */
 export class VoiceInputLayer implements Layer {
   private phase: VoicePhase = "capturing";
@@ -102,6 +126,8 @@ export class VoiceInputLayer implements Layer {
   /** Continuation stopped; waiting for the trailing final transcript. */
   private followupFinalizeTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingFollowup = false;
+  /** The microphone opens when this runs out; null once it has, or was never to. */
+  private microphoneTimer: ReturnType<typeof setTimeout> | null = null;
   private stoppingCapture = false;
   private stopGeneration = 0;
   private acceptingTranscript = true;
@@ -110,11 +136,15 @@ export class VoiceInputLayer implements Layer {
   private readonly menu: Menu<VoiceMenuRow>;
   /** Auto-send (wakeword skip-confirmation) is waiting to fire. */
   private pendingAutoSend = false;
-  private autoSendTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The finished utterance is waiting for its final transcript to be checked for a quick command. */
+  private pendingQuickCommand = false;
+  /** Fallback for the trailing final transcript that a pending auto-send or quick command waits on. */
+  private utteranceTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeTranscript: (() => void) | null = null;
   private unsubscribeStatus: (() => void) | null = null;
   private unsubscribeSpeechEnd: (() => void) | null = null;
 
+  private readonly companion: Companion;
   private readonly actions: LayerActions;
   private readonly onClosed: () => void;
   private readonly dismiss: () => void;
@@ -125,9 +155,16 @@ export class VoiceInputLayer implements Layer {
   private readonly heldPress: boolean;
   private readonly releaseEndsCapture: boolean;
   private readonly autoSend: boolean;
+  private readonly quickCommand: ((text: string) => (() => void) | null) | null;
+  private readonly quietUntil: number | null;
+  private readonly onQuietInput: ((event: InputEvent, ctx: LayerContext) => void) | null;
+  private readonly onUnheard: (() => void) | null;
+  /** Ends a quiet listening that nobody answered. */
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: VoiceInputLayerOptions) {
     this.actions = options.actions;
+    this.companion = new Companion(() => this.actions.requestRender());
     this.onClosed = options.onClosed;
     this.dismiss = options.dismiss;
     this.sendTargets = options.sendTargets;
@@ -136,12 +173,17 @@ export class VoiceInputLayer implements Layer {
     this.heldPress = options.heldPress ?? false;
     this.releaseEndsCapture = options.releaseEndsCapture ?? true;
     this.autoSend = options.autoSend ?? false;
+    this.quickCommand = options.quickCommand ?? null;
+    this.quietUntil = options.quietUntil ?? null;
+    this.onQuietInput = options.onQuietInput ?? null;
+    this.onUnheard = options.onUnheard ?? null;
     const defaultIndex = options.defaultTargetIndex ?? 0;
     this.defaultTargetIndex = Math.min(Math.max(0, defaultIndex), Math.max(0, this.sendTargets.length - 1));
     this.menu = createInputDialogMenu(this.menuRows(), this.defaultTargetIndex);
   }
 
-  startCapture(): void {
+  /** `afterMs` holds the microphone back until a sound on the glasses has ended, so that it does not hear it. */
+  startCapture(afterMs = 0): void {
     if (this.capturing) return;
     this.unsubscribeTranscript = voiceControlBridge.onTranscript((event) => this.onTranscript(event));
     this.unsubscribeStatus = voiceControlBridge.onStatus((state) => {
@@ -162,7 +204,20 @@ export class VoiceInputLayer implements Layer {
       });
     }
     this.capturing = true;
-    void this.actions.startVoiceCapture(this.handsFree);
+    if (this.quietUntil !== null) {
+      this.quietTimer = setTimeout(() => {
+        this.quietTimer = null;
+        if (this.quiet) this.dismiss();
+      }, this.quietUntil - Date.now());
+    }
+    if (afterMs > 0) {
+      this.microphoneTimer = setTimeout(() => {
+        this.microphoneTimer = null;
+        void this.actions.startVoiceCapture(this.handsFree);
+      }, afterMs);
+    } else {
+      void this.actions.startVoiceCapture(this.handsFree);
+    }
     this.actions.requestRender();
   }
 
@@ -175,6 +230,11 @@ export class VoiceInputLayer implements Layer {
    */
   private get clickEndsCapture(): boolean {
     return this.finishOnClick || this.handsFree || this.heldPress;
+  }
+
+  /** Listening for an answer, and no word of it yet. */
+  private get quiet(): boolean {
+    return this.quietUntil !== null && !this.displayText();
   }
 
   /** A long-press was released: it ends the utterance unless this dialog is not listening for it. */
@@ -191,6 +251,7 @@ export class VoiceInputLayer implements Layer {
     }
     this.capturing = false;
     this.phase = "menu";
+    this.pendingQuickCommand = this.quickCommand !== null;
     if (this.autoSend && this.sendTargets.length) {
       // Skip-confirmation (wakeword): send to the default target as soon as the
       // transcript finalizes, or after a short wait for the trailing final.
@@ -202,8 +263,8 @@ export class VoiceInputLayer implements Layer {
       this.status = "Send, continue, or discard?";
     }
     this.stopCapture(() => {
-      if (this.pendingAutoSend) {
-        this.autoSendTimer = setTimeout(() => this.performAutoSend(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
+      if (this.pendingAutoSend || this.pendingQuickCommand) {
+        this.utteranceTimer = setTimeout(() => this.settleUtterance(), FOLLOWUP_FINALIZE_TIMEOUT_MS);
       }
     });
     this.actions.requestRender();
@@ -219,7 +280,7 @@ export class VoiceInputLayer implements Layer {
       onStopped();
       this.actions.requestRender();
     };
-    const stopped = this.actions.stopVoiceCapture();
+    const stopped = this.stopMicrophone();
     if (!stopped) {
       afterStop();
       return;
@@ -228,17 +289,48 @@ export class VoiceInputLayer implements Layer {
       if (generation !== this.stopGeneration) return;
       this.stoppingCapture = false;
       this.pendingAutoSend = false;
+      this.pendingQuickCommand = false;
       this.acceptingTranscript = false;
       this.backToMenu(this.phase === "continuing" ? this.baseText : this.displayText(), String(error));
     });
   }
 
+  /** Stop the microphone, or keep it from opening when it has not yet. */
+  private stopMicrophone(): ReturnType<LayerActions["stopVoiceCapture"]> {
+    if (this.microphoneTimer === null) return this.actions.stopVoiceCapture();
+    clearTimeout(this.microphoneTimer);
+    this.microphoneTimer = null;
+  }
+
+  /**
+   * The utterance finalized, or the wait for its final ran out: run it as a
+   * quick command if it is one, otherwise fire a queued auto-send.
+   */
+  private settleUtterance(): void {
+    this.clearUtteranceTimer();
+    if (this.pendingQuickCommand) {
+      this.pendingQuickCommand = false;
+      const run = this.quickCommand?.(this.displayText().trim());
+      if (run) {
+        this.pendingAutoSend = false;
+        this.dismiss();
+        run();
+        return;
+      }
+    }
+    if (this.pendingAutoSend) this.performAutoSend();
+    else this.actions.requestRender();
+  }
+
+  private clearUtteranceTimer(): void {
+    if (this.utteranceTimer !== null) {
+      clearTimeout(this.utteranceTimer);
+      this.utteranceTimer = null;
+    }
+  }
+
   /** Fire the queued skip-confirmation send (or fall back to the menu). */
   private performAutoSend(): void {
-    if (this.autoSendTimer !== null) {
-      clearTimeout(this.autoSendTimer);
-      this.autoSendTimer = null;
-    }
     if (!this.pendingAutoSend) return;
     this.pendingAutoSend = false;
     const text = this.displayText().trim();
@@ -246,6 +338,9 @@ export class VoiceInputLayer implements Layer {
     if (text && target) {
       this.dismiss();
       target.onSend(text);
+    } else if (this.onUnheard) {
+      this.dismiss();
+      this.onUnheard();
     } else {
       // Nothing heard; fall back to the menu so the user can retry or discard.
       this.status = "Send, continue, or discard?";
@@ -286,19 +381,28 @@ export class VoiceInputLayer implements Layer {
 
   paint(_ctx: LayerContext, paintBelow: () => GrayImage): GrayImage {
     const image = paintBelow();
+    if (this.quiet) return image;
     const inMenu = this.phase === "menu";
     if (inMenu) this.menu.setItems(this.menuRows());
+    this.companion.feel(this.companionMood());
     paintInputDialog(image, {
       title: this.capturing && this.listening ? "Voice ●" : "Voice",
       status: this.stoppingCapture ? "Finishing transcription..." : this.status,
       text: this.displayText() || this.placeholderText(),
       menu: inMenu ? this.menu : null,
       hint: inMenu ? undefined : this.hintText(),
+      companion: this.companion,
     });
     return image;
   }
 
-  handleInput(event: InputEvent, _ctx: LayerContext): void {
+  handleInput(event: InputEvent, ctx: LayerContext): void {
+    if (this.quiet) {
+      if (!QUIET_INPUTS.includes(event.type)) return;
+      this.dismiss();
+      this.onQuietInput?.(event, ctx);
+      return;
+    }
     switch (this.phase) {
       case "capturing":
         if (event.type === "double-click") {
@@ -350,6 +454,9 @@ export class VoiceInputLayer implements Layer {
   /** Keep the message aside and record a follow-up. */
   private startContinuation(held: boolean): void {
     if (this.continuationStatus !== "ready") return;
+    // Saying more means the first utterance was no quick command.
+    this.pendingQuickCommand = false;
+    this.clearUtteranceTimer();
     this.continuationHeld = held;
     this.acceptingTranscript = true;
     this.baseText = this.displayText().trim();
@@ -440,6 +547,7 @@ export class VoiceInputLayer implements Layer {
 
   onRemoved(): void {
     ++this.stopGeneration;
+    this.companion.stop();
     this.acceptingTranscript = false;
     this.pendingFollowup = false;
     this.unsubscribeTranscript?.();
@@ -452,16 +560,18 @@ export class VoiceInputLayer implements Layer {
       clearTimeout(this.followupFinalizeTimer);
       this.followupFinalizeTimer = null;
     }
-    if (this.autoSendTimer !== null) {
-      clearTimeout(this.autoSendTimer);
-      this.autoSendTimer = null;
+    if (this.quietTimer !== null) {
+      clearTimeout(this.quietTimer);
+      this.quietTimer = null;
     }
+    this.clearUtteranceTimer();
     this.pendingAutoSend = false;
+    this.pendingQuickCommand = false;
     this.refineHandle?.cancel();
     this.refineHandle = null;
     if (this.capturing) {
       this.capturing = false;
-      void this.actions.stopVoiceCapture();
+      void this.stopMicrophone();
     }
     if (global.isIOS) voiceControlBridge.cancelPushToTalk();
     this.onClosed();
@@ -488,20 +598,27 @@ export class VoiceInputLayer implements Layer {
     }
   }
 
+  private companionMood(): CompanionMood {
+    // The words may still be settling after the microphone closed.
+    if (this.phase === "refining" || this.stoppingCapture || this.pendingAutoSend || this.pendingQuickCommand) return "thinking";
+    if (this.phase === "menu") return this.displayText() ? "resting" : "unsure";
+    return "listening";
+  }
+
   private hintText(): string {
     switch (this.phase) {
       case "capturing":
         if (this.heldPress) return HELD_PRESS_HINT;
         return this.clickEndsCapture
           ? gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "close"]])
-          : `${GESTURE_DOUBLE_CLICK} close`;
+          : gestureHints([[GESTURE_DOUBLE_CLICK, "close"]]);
       case "continuing":
-        if (!this.capturing) return `${GESTURE_DOUBLE_CLICK} cancel`;
+        if (!this.capturing) return gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]);
         if (this.continuationHeld) return HELD_PRESS_HINT;
         return gestureHints([[GESTURE_CLICK, "done"], [GESTURE_DOUBLE_CLICK, "cancel"]]);
       case "refining":
       default:
-        return `${GESTURE_DOUBLE_CLICK} cancel`;
+        return gestureHints([[GESTURE_DOUBLE_CLICK, "cancel"]]);
     }
   }
 
@@ -520,10 +637,10 @@ export class VoiceInputLayer implements Layer {
         this.beginRefine();
         return;
       }
-      if (this.pendingAutoSend) {
-        // The utterance finalized; skip-confirmation can fire without waiting
-        // out the fallback timer.
-        this.performAutoSend();
+      if (this.pendingAutoSend || this.pendingQuickCommand) {
+        // The utterance finalized; the quick-command check and
+        // skip-confirmation can go ahead without waiting out the fallback timer.
+        this.settleUtterance();
         return;
       }
     } else {

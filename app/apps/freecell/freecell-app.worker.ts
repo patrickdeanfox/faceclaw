@@ -34,7 +34,7 @@ import { WindowMenu } from "../../ui/window-menu";
 import type { MenuItem } from "../../ui/menu";
 import type { WorkerAppMessage, WorkerAppReply } from "../../ui/shell/worker-window";
 import type { Viewport } from "../../ui/viewport";
-import { directionalFallback, GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_LONG_PRESS, type InputEvent } from "../../ui/gestures";
+import { directionalFallback, GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_LONG_PRESS, type InputEvent, gestureHints } from "../../ui/gestures";
 
 declare const global: any;
 
@@ -921,8 +921,8 @@ function paintWinOverlay(image: GrayImage, window: FreecellWindow): void {
   image.drawRoundedRect(x, y, width, height, 200, 8);
   drawCenteredIn(image, largeFont, x, width, y + 14, "You win!", 255);
   drawCenteredIn(image, smallFont, x, width, y + 56, `${window.moves} moves`, 170);
-  drawCenteredIn(image, smallFont, x, width, y + 80, `${GESTURE_CLICK} new game   ${GESTURE_DOUBLE_CLICK} leave`, 150);
-  drawCenteredIn(image, smallFont, x, width, y + 98, `${GESTURE_LONG_PRESS} menu`, 150);
+  drawCenteredIn(image, smallFont, x, width, y + 80, gestureHints([[GESTURE_CLICK, "new game"], [GESTURE_DOUBLE_CLICK, "leave"]]), 150);
+  drawCenteredIn(image, smallFont, x, width, y + 98, gestureHints([[GESTURE_LONG_PRESS, "menu"]]), 150);
 }
 
 function drawCenteredIn(

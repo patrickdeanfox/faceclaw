@@ -132,7 +132,7 @@ test('Full Screen is offered only with a bottom or popup app switcher', () => {
 test('a RayNeo iO defaults the app switcher to the left, and keeps a chosen position', () => {
   const store = new Map();
   const api = settingsFixture(store);
-  assert.equal(api.appSwitcherPositionSetting.get(), 'bottom');
+  assert.equal(api.appSwitcherPositionSetting.get(), 'halo');
   api.glassesTypeSetting.set('rayneo-io');
   assert.equal(api.appSwitcherPositionSetting.get(), 'left');
   assert.equal(store.has('display.appSwitcherPosition'), false);
@@ -142,7 +142,7 @@ test('a RayNeo iO defaults the app switcher to the left, and keeps a chosen posi
   api.glassesTypeSetting.set('g2');
   assert.equal(api.appSwitcherPositionSetting.get(), 'right');
   store.delete('display.appSwitcherPosition');
-  assert.equal(api.appSwitcherPositionSetting.get(), 'bottom');
+  assert.equal(api.appSwitcherPositionSetting.get(), 'halo');
   // An unknown stored value falls back to the glasses' default.
   store.set('display.appSwitcherPosition', 'sideways');
   api.glassesTypeSetting.set('rayneo-io');
@@ -178,10 +178,13 @@ test('a screen with no rows to spare round a band has no Band modes: a RayNeo iO
   const api = settingsFixture(store);
   const offered = (setting) => Array.from(setting.values.filter((value) => !setting.isDisabled(value)));
   const bands = ['band-top', 'band-high', 'band-middle', 'band-low', 'band-bottom'];
-  // A G2: every band, and Full Screen with the default bottom switcher.
+  // A G2: every band and Tall beside the default Halo wheel (a side strip), and Full Screen with a bottom switcher.
   assert.equal(api.bandModesAvailable(), true);
   assert.equal(api.displayLayoutSetting.get(), 'band-middle');
+  assert.deepEqual(offered(api.displayLayoutSetting), [...bands, 'tall']);
+  api.appSwitcherPositionSetting.set('bottom');
   assert.deepEqual(offered(api.displayLayoutSetting), [...bands, 'tall', 'fullscreen']);
+  store.delete('display.appSwitcherPosition');
 
   // A RayNeo iO's 220 rows are fewer than the band's 288: unset, the mode is Tall, which is what a band is there.
   api.glassesTypeSetting.set('rayneo-io');

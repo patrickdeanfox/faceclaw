@@ -11,6 +11,7 @@ import { MicrophonesMonitorLayer } from "./microphones-monitor";
 import { ResourceUsageLayer } from "./resource-usage";
 import { RingStatusLayer } from "./ring-status";
 import { LoadAppFromQrLayer, LoadAppFromUrlLayer } from "./load-app";
+import { FakeLocationLayer } from "./fake-location";
 import { unicodeTestMenu } from "./unicode-test";
 import { type AppContext } from "../app-definition";
 import {
@@ -116,6 +117,15 @@ export function createDeveloperAppWindow(appContext: AppContext, options: InProc
         label: "Load app from QR code",
         onSelect: (ctx) => {
           const layer = new LoadAppFromQrLayer(appContext);
+          ctx.stack.push(layer);
+          layer.open(ctx);
+        },
+      },
+      {
+        // Web apps get this place or route instead of the phone's GPS.
+        label: "Fake location",
+        onSelect: (ctx) => {
+          const layer = new FakeLocationLayer(appContext);
           ctx.stack.push(layer);
           layer.open(ctx);
         },

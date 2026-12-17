@@ -5,6 +5,7 @@ import {
   installedEvenHubAppId,
 } from "../evenhub/installed-apps";
 import { closeRunningPackage } from "../evenhub/manager";
+import { installSingleFileApp } from "../evenhub/sdk/install";
 import {
   createFilesAppWindow,
   createFontDocumentWindow,
@@ -88,6 +89,17 @@ const filesApp: AppDefinition = {
             await ctx.launchApp(installedEvenHubAppId(installed.packageId));
           } catch (error) {
             ctx.appendLog(`evenhub install failed: ${error}`);
+          }
+        },
+        installSdkApp: async (html) => {
+          try {
+            const installed = installSingleFileApp(html);
+            ctx.appendLog(`sdk: installed ${installed.packageId} ${installed.version}`);
+            closeRunningPackage(installed.packageId);
+            await ctx.launchApp(installedEvenHubAppId(installed.packageId));
+          } catch (error) {
+            ctx.appendLog(`sdk install failed: ${error}`);
+            openTextDocumentWindow(ctx, "Could not install app", error instanceof Error ? error.message : String(error));
           }
         },
         openFontWindow: (title, path) => openFontDocumentWindow(ctx, title, path),

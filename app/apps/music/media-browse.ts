@@ -1,6 +1,6 @@
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent, gestureHints } from "../../ui/gestures";
 import { MenuLayer, drawSubmenuIndicator } from "../../ui/menu";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, lineStep, tightRowHeight } from "../../ui/metrics";
@@ -60,6 +60,7 @@ type BrowsePhase = "idle" | "connecting" | "ready" | "failed";
 export class MediaBrowseLayer implements Layer {
   private phase: BrowsePhase = "idle";
   private connectError = "";
+  private playError = "";
   private levels: BrowseLevel[] = [];
   private removed = false;
 
@@ -87,13 +88,13 @@ export class MediaBrowseLayer implements Layer {
 
     if (this.phase === "connecting" || this.phase === "idle") {
       image.drawText(font, messageX, messageY, `Starting ${this.options.app.appName}...`, 150);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
     if (this.phase === "failed") {
       image.drawText(font, messageX, messageY, "Could not connect:", 180);
       image.drawText(font, messageX, messageY + lineStep(font), truncateRight(font, this.connectError, textWidth - 2 * MESSAGE_INDENT), 140);
-      image.drawText(font, textX, footerY, `${GESTURE_CLICK} retry   ${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_CLICK, "retry"], [GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
 
@@ -103,14 +104,14 @@ export class MediaBrowseLayer implements Layer {
 
     if (!level || level.items === null) {
       image.drawText(font, messageX, messageY, level?.error ? level.error : "Loading...", level?.error ? 140 : 150);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} up / back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "up / back"]]), 110);
       return image;
     }
 
     const items = level.items;
     if (!items.length) {
       image.drawText(font, messageX, messageY, "(empty)", 120);
-      image.drawText(font, textX, footerY, `${GESTURE_DOUBLE_CLICK} up / back`, 110);
+      image.drawText(font, textX, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "up / back"]]), 110);
       return image;
     }
 
@@ -132,13 +133,14 @@ export class MediaBrowseLayer implements Layer {
       font,
       textX,
       footerY,
-      `${GESTURE_SCROLL} select   ${GESTURE_CLICK} open/play   ${GESTURE_DOUBLE_CLICK} up / back`,
+      this.playError || gestureHints([[GESTURE_SCROLL, "select"], [GESTURE_CLICK, "open/play"], [GESTURE_DOUBLE_CLICK, "up / back"]]),
       110,
     );
     return image;
   }
 
   async handleInput(event: InputEvent, ctx: LayerContext): Promise<void> {
+    this.playError = "";
     if (this.phase === "failed") {
       if (event.type === "click") {
         this.phase = "idle";
@@ -174,7 +176,7 @@ export class MediaBrowseLayer implements Layer {
                 label: "Play",
                 onSelect: (menuCtx) => {
                   menuCtx.stack.pop();
-                  this.play(menuCtx, item);
+                  return this.play(menuCtx, item);
                 },
               },
               {
@@ -189,7 +191,7 @@ export class MediaBrowseLayer implements Layer {
         } else if (item.browsable) {
           this.descendInto(ctx, item);
         } else if (item.playable) {
-          this.play(ctx, item);
+          await this.play(ctx, item);
         }
         return;
       }
@@ -211,8 +213,18 @@ export class MediaBrowseLayer implements Layer {
     this.options.onLeave(ctx);
   }
 
-  private play(ctx: LayerContext, item: MediaBrowseItem): void {
-    mediaBrowserBridge.playFromMediaId(item.mediaId);
+  private async play(ctx: LayerContext, item: MediaBrowseItem): Promise<void> {
+    const level = this.currentLevel();
+    const result = mediaBrowserBridge.playFromMediaId(item.mediaId);
+    if (result) {
+      const opened = await result;
+      if (this.removed || this.currentLevel() !== level) return;
+      if (!opened) {
+        this.playError = "Could not open player. Click to retry.";
+        ctx.actions.requestRender();
+        return;
+      }
+    }
     this.options.onPlayed(ctx);
   }
 

@@ -24,7 +24,7 @@ import { DatePickerLayer } from "../../ui/date-picker";
 import type { WorkerAppMessage, WorkerAppReply } from "../../ui/shell/worker-window";
 import type { Viewport } from "../../ui/viewport";
 import type { ToolResult, ToolSpec } from "../../assistant/tool-registry";
-import { GESTURE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import {
   roamApiTokenSetting,
   roamGraphNameSetting,
@@ -706,7 +706,7 @@ function paintSettingEdit(win: RoamWindow, setting: ConfigSettingString): GrayIm
   const valueY = messageY + (lines.length + 1) * step;
   image.drawText(smallFont, text.x, valueY, truncateText(smallFont, value || "(empty)", text.width), value ? 225 : 130);
   // The hint line rests on the padding suggested for the window's bottom edge.
-  image.drawText(smallFont, text.x, height - padding.bottom - smallFont.lineHeight, `${GESTURE_CLICK} done`, 110);
+  image.drawText(smallFont, text.x, height - padding.bottom - smallFont.lineHeight, gestureHints([[GESTURE_CLICK, "done"]]), 110);
   return image;
 }
 

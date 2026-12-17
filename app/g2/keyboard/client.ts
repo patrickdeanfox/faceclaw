@@ -15,10 +15,13 @@ import {
   parseReportMap,
   reportHasKeys,
   reportHasPointer,
+  reportHasTouch,
   reportPointer,
+  reportTouch,
   type HidKeyEvent,
   type HidPointerSample,
   type HidReport,
+  type HidTouchSample,
 } from "./hid";
 import {
   KEYBOARD_ADDRESS_TYPES,
@@ -65,6 +68,8 @@ export type KeyboardClientEvents = {
    * last one. Also sent with everything zero when a gap forces a release.
    */
   pointer?(sample: HidPointerSample): void;
+  /** One report from a touch surface (a remote ring that presents itself as a touchscreen). */
+  touch?(sample: HidTouchSample): void;
   advert?(advert: KeyboardAdvert): void;
   status?(status: KeyboardStatus): void;
   /** The stream may have lost records; held keys were released. */
@@ -101,7 +106,7 @@ export type KeyboardConfiguration = {
   epoch: number;
   /** Every report found, input or not. */
   reports: KeyboardReport[];
-  /** Handles of the input reports subscribed: those that carry keys, or a pointer's buttons and movement. */
+  /** Handles of the input reports subscribed: those that carry keys, a pointer's buttons and movement, or a touch. */
   watched: number[];
   /** Whether any of them is a pointer's (a touchpad, mouse buttons, a wheel). */
   pointer: boolean;
@@ -134,9 +139,10 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
 };
 type Waiter = { test: () => boolean; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
-type Input = { report: HidReport; id: number; service: number; keys: boolean; pointer: boolean };
+type Input = { report: HidReport; id: number; service: number; keys: boolean; pointer: boolean; touch: boolean };
 
 const COMMAND_TIMEOUT_MS = 32_000;
+const NO_TOUCH: HidTouchSample = { touching: false, x: 0, y: 0 };
 const MAX_PENDING = 8;
 const MAX_ATTRIBUTES = 512;
 const MAX_VALUE = 512;
@@ -186,6 +192,8 @@ export class KeyboardClient {
   private readonly keys = new HidKeys();
   /** Pointer buttons held, by the report that says so (as HidKeys does for keys). */
   private readonly pointerButtons = new Map<number, number>();
+  /** The last touch sample, by the report that said it: a lifted finger's report may leave its position out. */
+  private readonly touches = new Map<number, HidTouchSample>();
   private inputs = new Map<number, Input>();
   private readonly records = new KeyboardRecords(() => this.gap());
   private readonly randomPasskey: () => number;
@@ -294,6 +302,11 @@ export class KeyboardClient {
       this.pointerButtons.set(r.handle, sample.buttons);
       this.events.pointer?.({ ...sample, buttons: this.heldButtons() });
     }
+    if (input.touch) {
+      const sample = reportTouch(input.report, r.data, this.touches.get(r.handle) ?? NO_TOUCH);
+      this.touches.set(r.handle, sample);
+      this.events.touch?.(sample);
+    }
   }
 
   private heldButtons(): number {
@@ -308,6 +321,8 @@ export class KeyboardClient {
     if (events.length) this.events.keys?.(events);
     const buttons = this.heldButtons();
     this.pointerButtons.clear();
+    // A finger that was down is forgotten, not lifted: a lift would be read as a tap or swipe.
+    this.touches.clear();
     if (buttons) this.events.pointer?.({ buttons: 0, dx: 0, dy: 0, wheel: 0, pan: 0 });
   }
 
@@ -656,8 +671,10 @@ export class KeyboardClient {
         if (ccc === undefined || (properties !== undefined && !(properties & 0x10))) return skip(a, "input report can't notify");
         const keys = reportHasKeys(layout);
         const pointer = reportHasPointer(layout);
-        if (keys || pointer) watched.push(report);
-        else log(`report ${a.handle} (id ${id}) carries no keys or pointer; not subscribed`);
+        const touch = reportHasTouch(layout);
+        if (keys || pointer || touch) watched.push(report);
+        else log(`report ${a.handle} (id ${id}) carries no keys, pointer or touch; not subscribed`);
+        if (touch) log(`report ${a.handle} (id ${id}) is a touch surface's`);
         if (pointer) {
           pointerFound = true;
           log(`report ${a.handle} (id ${id}) is a pointer's${keys ? ", with keys" : ""}`);
@@ -709,7 +726,7 @@ export class KeyboardClient {
     if (this.closed || this.epoch !== epoch) throw new KeyboardClientError("The keyboard link changed during setup");
     if (!watched.length) {
       throw new KeyboardClientError(reports.length || skipped.length
-        ? `No usable keyboard input report (${skipped.join("; ") || "none carries keys or a pointer"})`
+        ? `No usable keyboard input report (${skipped.join("; ") || "none carries keys, a pointer or a touch"})`
         : "This device has no HID service");
     }
     if (watched.length > MAX_WATCHES) throw new KeyboardClientError("Keyboard has more than 16 input reports");
@@ -757,7 +774,7 @@ export class KeyboardClient {
       if (!r.map.length || r.map.length > MAX_VALUE) throw new KeyboardClientError("Invalid restored Report Map");
       const report = parseReportMap(r.map).get(r.id);
       if (!report) throw new KeyboardClientError("Restored Report ID missing");
-      inputs.set(r.handle, { report, id: r.id, service: r.service, keys: reportHasKeys(report), pointer: reportHasPointer(report) });
+      inputs.set(r.handle, { report, id: r.id, service: r.service, keys: reportHasKeys(report), pointer: reportHasPointer(report), touch: reportHasTouch(report) });
     }
     if (!inputs.size || inputs.size > MAX_WATCHES) throw new KeyboardClientError("Invalid restored input count");
     this.release();

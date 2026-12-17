@@ -1,6 +1,6 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { micSession, type MicSessionState } from "./mic-session";
 
@@ -72,7 +72,7 @@ export class LevelsLayer implements Layer {
     const ancText = state.ancOn && state.ancEngine ? `on — ${state.ancEngine}` : "off";
     image.drawText(font, left, y, `Noise cancellation: ${ancText}`, 130);
 
-    image.drawText(font, left, height - padding.bottom - font.lineHeight, `${GESTURE_DOUBLE_CLICK} back`, 110);
+    image.drawText(font, left, height - padding.bottom - font.lineHeight, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
     return image;
   }
 

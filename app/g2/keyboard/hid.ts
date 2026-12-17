@@ -8,7 +8,8 @@
  * Report Reference descriptor), so byte zero of a report value is data: it is
  * never stripped as USB HID would. The keyboard/keypad page (7) and the
  * consumer page (12) produce keys. A mouse's or touchpad's report (buttons,
- * relative X/Y, wheel) is read by reportPointer.
+ * relative X/Y, wheel) is read by reportPointer, and a touchscreen's (tip
+ * switch, absolute X/Y) by reportTouch.
  * No platform imports: this runs under node in the tests.
  */
 
@@ -212,6 +213,65 @@ export function reportPointer(report: HidReport, data: Uint8Array): HidPointerSa
         sample[role] += value;
       }
     }
+  }
+  return sample;
+}
+
+/** What one report from a single-finger touch surface says (a remote ring that presents itself as a touchscreen). */
+export type HidTouchSample = {
+  /** A finger is on the surface. */
+  touching: boolean;
+  /** Where, as a fraction of the surface: 0 at the left and top, 1 at the right and bottom. */
+  x: number;
+  y: number;
+};
+
+const HID_PAGE_DIGITIZER = 0x0d;
+const USAGE_TIP_SWITCH = 0x42;
+
+/** Which part of a touch sample a field's usage feeds, if any: a tip switch, and absolute X and Y. */
+function touchRole(f: Field, u: HidUsage | undefined): "touching" | "x" | "y" | null {
+  if (!u || !f.variable || f.relative) return null;
+  if (u.page === HID_PAGE_DIGITIZER && u.usage === USAGE_TIP_SWITCH) return "touching";
+  if (u.page === HID_PAGE_GENERIC_DESKTOP && u.usage === USAGE_X) return "x";
+  if (u.page === HID_PAGE_GENERIC_DESKTOP && u.usage === USAGE_Y) return "y";
+  return null;
+}
+
+/** Whether an input report says where a finger is: a tip switch with absolute X and Y. */
+export function reportHasTouch(report: HidReport): boolean {
+  const roles = new Set<string>();
+  for (const f of report.fields) {
+    for (let i = 0; i < f.count; i++) {
+      const role = touchRole(f, usageAt(f, i));
+      if (role) roles.add(role);
+    }
+  }
+  return roles.size === 3;
+}
+
+/**
+ * Read a touch report. Only the first finger counts. A position out of its
+ * logical range keeps the last one, as does the report that lifts the finger
+ * on devices that send zeros with it.
+ */
+export function reportTouch(report: HidReport, data: Uint8Array, last: HidTouchSample): HidTouchSample {
+  const sample: HidTouchSample = { ...last, touching: false };
+  const seen = new Set<string>();
+  for (const f of report.fields) {
+    for (let i = 0; i < f.count; i++) {
+      const role = touchRole(f, usageAt(f, i));
+      if (!role || seen.has(role)) continue;
+      seen.add(role);
+      const value = fieldValue(f, i, data);
+      if (value < f.min || value > f.max) continue;
+      if (role === "touching") sample.touching = value !== 0;
+      else if (f.max > f.min) sample[role] = (value - f.min) / (f.max - f.min);
+    }
+  }
+  if (!sample.touching) {
+    sample.x = last.x;
+    sample.y = last.y;
   }
   return sample;
 }

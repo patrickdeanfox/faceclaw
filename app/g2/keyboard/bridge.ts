@@ -12,7 +12,7 @@
  * No platform imports: this runs under node in the tests.
  */
 import { KeyboardClient, KeyboardClientError, type KeyboardStatus } from "./client";
-import type { HidKeyEvent, HidPointerSample } from "./hid";
+import type { HidKeyEvent, HidPointerSample, HidTouchSample } from "./hid";
 import {
   KeyboardDm,
   KeyboardError,
@@ -79,6 +79,8 @@ export type KeyboardBridgeHost = {
   onKeys(events: HidKeyEvent[]): void;
   /** A report from the keyboard's touchpad or mouse (including a forced release of its buttons). */
   onPointer(sample: HidPointerSample): void;
+  /** A report from a touch surface (a remote ring that presents itself as a touchscreen). */
+  onTouch(sample: HidTouchSample): void;
   /** The keyboard stopped being usable; drop held-key state without releases. */
   onKeyboardGone(): void;
   /** Something in snapshot() changed. */
@@ -399,6 +401,7 @@ export class KeyboardBridge {
       {
         keys: (events) => { if (live() && this.ready) this.host.onKeys(events); },
         pointer: (sample) => { if (live() && this.ready) this.host.onPointer(sample); },
+        touch: (sample) => { if (live() && this.ready) this.host.onTouch(sample); },
         advert: (advert) => { if (live()) this.addAdvert(advert); },
         status: (status) => { if (live()) this.onStatus(status); },
         dm: (event, status) => { if (live()) this.onDm(event, status); },

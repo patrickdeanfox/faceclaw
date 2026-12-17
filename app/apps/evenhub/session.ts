@@ -20,9 +20,11 @@
 import { GrayImage } from "../../graphics/image";
 import { EvenHubFont } from "../../graphics/evenhub-font";
 import { type InputEvent, type InputSource } from "../../ui/gestures";
+import type { KeyEvent } from "../../g2/keyboard/keys";
 import { type Layer } from "../../ui/layers";
 import {
   anthropicApiKeySetting,
+  developerFakeLocationSetting,
   elevenLabsApiKeySetting,
   mapboxApiKeySetting,
   openAiApiKeySetting,
@@ -34,6 +36,7 @@ import {
   CFW_SEQ_MAX,
   type Step,
 } from "../../ui/sound-effects";
+import { soundDesk } from "../../ui/sound-desk";
 import { EvenHubApiKeyDialogLayer } from "./api-key-dialog";
 import {
   asRecord,
@@ -63,7 +66,7 @@ import { decodeImageRgba } from "../../native/image-rgba";
 import { stepListSelection } from "./list-menu";
 import { type EvenHubManifest } from "./ehpk";
 import { getEvenHubStorage, setEvenHubStorage } from "./local-storage";
-import { permissionsIncludeMicrophone, permissionsInclude } from "./permissions";
+import { permissionsIncludeMicrophone, permissionsInclude, networkPermissionAllows } from "./permissions";
 import { evenHubMicRouter, type EvenHubMicClient } from "./mic-router";
 import { evenHubImuRouter, type EvenHubImuClient } from "./imu-router";
 import { evenHubCompassRouter, type EvenHubCompassClient, type EvenHubCompassReading } from "./compass-router";
@@ -72,6 +75,8 @@ import { toolRegistry, type ToolResult, type ToolSpec } from "../../assistant/to
 import { getCurrentLocation } from "../../native/location";
 import { LocationTracker, type TrackedLocation } from "../../native/location-tracker";
 import { ensureFineLocationPermission } from "../../native/location-permissions";
+import { FakeLocationSource } from "./fake-location";
+import { CaptionTracker, type CaptionLine, type CaptionTranscript } from "./captions";
 import {
   buildEvenHubDeviceStatus,
   OFFLINE_DEVICE_STATUS_SOURCE,
@@ -82,6 +87,15 @@ import {
 import { parseWindowIcon, WindowIconRenderer } from "./window-icon";
 import { availableFontFamilies, containerFace, measureContainerText } from "./fonts";
 import { parseFontSpec } from "./font-spec";
+import { SDK_FONT_SIZES } from "./sdk/canvas";
+import { SDK_BRIDGE_HANDLER, SdkHost } from "./sdk/host";
+import { askAssistantModel } from "./sdk/ai";
+import { sdkPhoneData } from "./sdk/phone-data";
+import { sdkPhoneActions } from "./sdk/phone-actions";
+import { appendSdkLog } from "./sdk/log-store";
+import { singleFilePackageId } from "./sdk/package-id";
+import { registerRunningSdkApp, unregisterRunningSdkApp } from "./sdk/running";
+import { EvenHubPermissionDialogLayer } from "./permission-dialog";
 
 
 /**
@@ -398,6 +412,10 @@ export function buildFaceclawExtensionsScript(versionString: string): string {
 `;
 }
 
+/** What the wearer is asked before an SDK app first uses their language model (sdk/host.ts aiAsk). */
+const SDK_MODEL_PERMISSION_LABEL = "Language model";
+const SDK_MODEL_PERMISSION_DETAIL = "Send text to the model set in Settings > Assistant, on your account";
+
 /** Stock blocks a repeated createStartUpPageContainer ~2s before failing it. */
 const DUPLICATE_CREATE_DELAY_MS = 2000;
 
@@ -421,12 +439,26 @@ export type EvenHubWindowHooks = {
   setAttention: (attention: boolean) => void;
   /** Offer (or stop offering) the window as the shell's "Type Into App" destination. */
   setAcceptsTextInput: (accept: boolean) => void;
+  /** Give (or stop giving) the window hardware-keyboard keys, for an SDK app that listens for them. */
+  setAcceptsKeys?: (accept: boolean) => void;
+  /** Bring the app's own page up on the phone (an SDK app asking the wearer for a photo). */
+  showOnPhone?: () => void;
+  /**
+   * Listen continuously through Faceclaw's speech engine for this window
+   * (app SDK captions), passing on each transcript event and microphone level.
+   * Returns the function that stops it. Absent where the window has no shell.
+   */
+  startCaptions?: (onTranscript: (event: CaptionTranscript) => void, onLevel: (level: number) => void) => () => void;
   /** Open the shell's voice dialog aimed at the window; false if it can't open now. */
   startVoiceInput: () => boolean;
   /** The app changed its window icon: repaint the switcher. */
   iconChanged: () => void;
   /** The shell window id (unique per running instance; used for tool registration). */
   windowId: string;
+  /** Show a short notice popup (app SDK notify). Absent where the window has no shell. */
+  showAlert?: (text: string) => void;
+  /** Launch the installed package with this ID (app SDK openApp). Returns whether it is installed. */
+  launchInstalledPackage?: (packageId: string) => boolean;
 };
 
 export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenHubCompassClient {
@@ -441,6 +473,10 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
 
   private page: EvenHubPage | null = null;
   private pageCreated = false;
+  /** The app SDK's free-drawing canvas, once the app has called it (sdk/host.ts). */
+  private sdk: SdkHost | null = null;
+  /** Stops the app SDK's live captions while they run. */
+  private captionsStop: (() => void) | null = null;
   /** The page came from Faceclaw's extended layout API, which isn't held to stock limits. */
   private extendedLayout = false;
   private webViewHandle: EvenHubWebViewHandle | null = null;
@@ -462,7 +498,9 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
   /** The app has activated the compass (extension addCompassListener). */
   private compassRequested = false;
   /** Non-null while the app has an active location subscription. */
-  private locationTracker: LocationTracker | null = null;
+  private locationTracker: { stop(): void } | null = null;
+  /** The developer's made-up place or route, used instead of the GPS while it is set. */
+  private readonly fakeLocation = new FakeLocationSource();
   /** The shell window id, for tool registration (falls back to packageId). */
   private shellWindowId = "";
   /** Whether this app has contributed assistant tools (for cleanup). */
@@ -558,6 +596,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     // Focus changes always trigger a repaint of the foreground window, so paint
     // is a reliable place to sample shell input-focus for lifecycle events.
     this.updateShellFocus(focused);
+    if (!this.loadError && this.sdk?.active) return this.sdk.paint(size);
     if (this.loadError || !this.pageCreated || !this.page) {
       const image = new GrayImage(size.width, size.height, 0);
       const font = EvenHubFont.get();
@@ -567,6 +606,16 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
       return image;
     }
     return compositePage(this.page, size, focused);
+  }
+
+  /** An SDK app asked for watch swipes as four directions (sdk/host.ts). */
+  sdkWantsDirectional(): boolean {
+    return this.sdk?.wantsDirectional ?? false;
+  }
+
+  /** A hardware-keyboard key for an SDK app that listens for keys. */
+  deliverKey(event: KeyEvent): void {
+    this.sdk?.handleKey(event);
   }
 
   /**
@@ -584,6 +633,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
       }
       return;
     }
+    if (this.sdk?.handleGesture(event)) return;
     if (!this.page) return;
     const capture = eventCaptureContainer(this.page);
     // The stock eventSource can't tell the watch from the ring, and scrolls
@@ -802,9 +852,24 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     return false;
   }
 
+  /** The fix from Developer > Fake location, or null when that is off. */
+  private fakeFix(): TrackedLocation | null {
+    return this.fakeLocation.fix(developerFakeLocationSetting.get(), Date.now());
+  }
+
   /** getAppLocation(): one-shot fix, or null on denial/error (SDK contract). */
   private async getAppLocation(): Promise<AppLocation | null> {
     if (!this.declaresLocation()) return null;
+    const fake = this.fakeFix();
+    if (fake) {
+      this.log("evenhub: getAppLocation answered from Developer > Fake location");
+      return {
+        latitude: fake.latitude,
+        longitude: fake.longitude,
+        ...(fake.accuracyMeters != null ? { accuracy: fake.accuracyMeters } : {}),
+        timestamp: fake.timestampMs,
+      };
+    }
     if (!(await ensureFineLocationPermission())) return null;
     try {
       const location = await getCurrentLocation();
@@ -828,10 +893,22 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
    */
   private async startLocationUpdates(data: Record<string, unknown>): Promise<boolean> {
     if (!this.declaresLocation()) return false;
+    const intervalMs = readOptionalNumber(data, "intervalMs") ?? 1000;
+    // A made-up location needs no GPS, so it does not ask for the phone's permission.
+    if (this.fakeFix()) {
+      if (this.closed) return false;
+      if (this.locationTracker) return true;
+      this.log("evenhub: location updates come from Developer > Fake location");
+      const timer = setInterval(() => {
+        const fix = this.fakeFix();
+        if (fix && !this.closed) this.pushMessage("appLocationChanged", toAppLocation(fix));
+      }, Math.max(MIN_LOCATION_INTERVAL_MS, Math.round(intervalMs)));
+      this.locationTracker = { stop: () => clearInterval(timer) };
+      return true;
+    }
     if (!(await ensureFineLocationPermission())) return false;
     if (this.closed) return false;
     if (this.locationTracker) return true;
-    const intervalMs = readOptionalNumber(data, "intervalMs") ?? 1000;
     const tracker = new LocationTracker({
       onLocation: (location) => {
         if (this.closed) return;
@@ -840,7 +917,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
       onError: (message) => this.log(`evenhub: location update error: ${message}`),
     });
     this.locationTracker = tracker;
-    tracker.start(Math.max(200, Math.round(intervalMs)));
+    tracker.start(Math.max(MIN_LOCATION_INTERVAL_MS, Math.round(intervalMs)));
     return true;
   }
 
@@ -897,6 +974,10 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     }
     if (handlerName === "faceclawExtToolResult") {
       this.handleToolResult(argsJson);
+      return;
+    }
+    if (handlerName === SDK_BRIDGE_HANDLER) {
+      this.handleSdkCall(argsJson, callId);
       return;
     }
     void (async () => {
@@ -1217,6 +1298,109 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     });
   }
 
+  // ----- app SDK (faceclawSdk channel; see sdk/host.ts) -----
+
+  private handleSdkCall(argsJson: string, callId: number): void {
+    void (async () => {
+    let ok = true;
+    let result: unknown = null;
+    try {
+      const args = JSON.parse(argsJson) as unknown[];
+      if (!this.sdk) {
+        this.sdk = new SdkHost({
+        requestRender: () => this.windowHooks?.requestRender(),
+        setTallCanvas: (tall) => this.windowHooks?.setTallCanvas(tall),
+        pushEvent: (name, data) => this.webViewHandle?.evaluateJs(
+          `window.__fcSdkEvent && window.__fcSdkEvent(${JSON.stringify(name)}, ${JSON.stringify(data)})`,
+        ),
+        record: (level, text) => this.recordSdkLog(level, text),
+        closeApp: () => this.windowHooks?.closeWindow(),
+        appName: this.manifest.name,
+        showNotice: (text) => this.windowHooks?.showAlert?.(text),
+        openApp: (title) => this.openSdkApp(title),
+        setAcceptsKeys: (accept) => this.windowHooks?.setAcceptsKeys?.(accept),
+        declares: (permission) => permissionsInclude(this.manifest.permissions, permission),
+        showOnPhone: () => this.windowHooks?.showOnPhone?.(),
+        startCaptions: (onLine) => this.startCaptions(onLine),
+        stopCaptions: () => this.stopCaptions(),
+        fonts: (index) => containerFace({ size: SDK_FONT_SIZES[index] }),
+        askModel: askAssistantModel,
+        confirmModelUse: () => this.confirmModelUse(),
+        // An app that is out of sight keeps quiet.
+        playSound: (kind, payload) => {
+          if (!this.foreground || !this.screenOn) return;
+          void Promise.resolve(soundDesk.play(kind, payload)).catch((error) => this.log(`evenhub: sound not played: ${error}`));
+        },
+        phoneData: sdkPhoneData,
+        phoneActions: sdkPhoneActions,
+        mayReach: (host) => networkPermissionAllows(this.manifest.permissions, host),
+        now: Date.now,
+        });
+        registerRunningSdkApp(this.manifest.packageId, this.sdk);
+      }
+      result = await this.sdk.call(String(args[0]), args.slice(1));
+    } catch (error) {
+      ok = false;
+      result = error instanceof Error ? error.message : String(error);
+      // In the app's own log too, where the assistant tools can read why a call was refused.
+      this.recordSdkLog("warn", `SDK call refused: ${result}`);
+    }
+    // id 0 is a fire-and-forget send; nothing is awaiting it.
+    if (callId !== 0) {
+      this.webViewHandle?.evaluateJs(
+        `window.__fcSdkResolve && window.__fcSdkResolve(${callId}, ${ok ? "true" : "false"}, ${JSON.stringify(result ?? null)})`,
+      );
+    }
+    })();
+  }
+
+  /** App SDK captions: null once listening is asked for, or why it cannot be. A second start replaces the first. */
+  private startCaptions(onLine: (line: CaptionLine) => void): string | null {
+    const start = this.windowHooks?.startCaptions;
+    if (!start) return "captions are not available here";
+    this.stopCaptions();
+    const tracker = new CaptionTracker();
+    this.captionsStop = start(
+      (event) => {
+        const line = tracker.transcript(event);
+        if (line) onLine(line);
+      },
+      (level) => tracker.level(level),
+    );
+    return null;
+  }
+
+  private stopCaptions(): void {
+    this.captionsStop?.();
+    this.captionsStop = null;
+  }
+
+  /** Open another installed one-file app; only those, so an app cannot drive the rest of the launcher. */
+  private openSdkApp(title: string): boolean {
+    const packageId = singleFilePackageId(title);
+    return !!packageId && (this.windowHooks?.launchInstalledPackage?.(packageId) ?? false);
+  }
+
+  private recordSdkLog(level: "error" | "warn" | "info", text: string): void {
+    appendSdkLog(this.manifest.packageId, level, text, Date.now());
+    this.log(`sdk[${this.manifest.name}] ${level}: ${text}`);
+  }
+
+  /** Ask on the glasses whether this app may send text to the wearer's language model. */
+  private confirmModelUse(): Promise<boolean> {
+    if (!this.windowHooks) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      this.windowHooks?.pushOverlay(new EvenHubPermissionDialogLayer(
+        this.manifest.name,
+        [{ name: SDK_MODEL_PERMISSION_LABEL, description: SDK_MODEL_PERMISSION_DETAIL }],
+        "",
+        () => resolve(true),
+        () => resolve(false),
+      ));
+      this.windowHooks?.requestRender();
+    });
+  }
+
   // ----- Faceclaw extensions (faceclawExt channel) -----
 
   private handleExtensionCall(argsJson: string, callId: number): void {
@@ -1516,6 +1700,10 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.sdk) {
+      this.sdk.dispose();
+      unregisterRunningSdkApp(this.manifest.packageId, this.sdk);
+    }
     if (this.micRequested) {
       this.micRequested = false;
       evenHubMicRouter.releaseMic(this);
@@ -1534,6 +1722,7 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
     }
     for (const resolve of this.pendingToolCalls.values()) resolve({ ok: false, error: "app closed" });
     this.pendingToolCalls.clear();
+    this.stopCaptions();
     this.locationTracker?.stop();
     this.locationTracker = null;
     for (const off of this.deviceStatusOffs.splice(0)) off();
@@ -1561,6 +1750,9 @@ export class EvenHubSession implements EvenHubMicClient, EvenHubImuClient, EvenH
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** The fastest a location subscription reports, real or made up. */
+const MIN_LOCATION_INTERVAL_MS = 200;
 
 /** The SDK's AppLocation shape (even_hub_sdk 0.0.12+), all fields camelCase. */
 type AppLocation = {

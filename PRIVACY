@@ -209,6 +209,27 @@ subject to Spotify's privacy policy.
   Spotify: https://www.spotify.com/legal/privacy-policy/
 
 
+## Navidrome
+
+If the user enters the address, user name and password of their own Navidrome
+server in the Music app's menu, the Music app asks that server for its library
+(artists, albums and songs) when browsing it, directly from the phone. Requests
+carry the user name and a salted hash of the password, not the password. The
+settings stay on the phone. Playing a song hands the server's stream address,
+which includes that login, to the phone's default player. Faceclaw never
+contacts any other server for this.
+
+
+## Home Assistant
+
+The Home app and Glanceboard contact the Home Assistant server you configure
+directly from your phone. The access token is stored on the phone and sent to
+that server. When you use Faceclaw's assistant, the selected model provider
+may also receive your commands, room and device names, device states, and
+replies from Home Assistant. This can include a cloud provider. How Home
+Assistant processes requests depends on your installation.
+
+
 ## EvenHub
 
 The EvenHub app store is subject to Even Realities' privacy policy:

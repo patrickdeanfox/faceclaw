@@ -44,7 +44,10 @@ import {
   assistantOpenAiCompatibleKeySetting,
   assistantOpenAiCompatibleModelSetting,
   assistantOpenAiCompatibleUrlSetting,
+  assistantListenForAnswersSetting,
   assistantSkipConfirmationSetting,
+  assistantSoundsSetting,
+  assistantCompanionSetting,
   veniceWebSearchSetting,
   batteryDisplayModeSetting,
   brightnessSetting,
@@ -80,6 +83,7 @@ import {
   lockScreenEnabledSetting,
   menuAnimationSetting,
   newNotificationDisplaySetting,
+  notificationSoundsSetting,
   showBleBandwidthSetting,
   suspendEvenHubWhenScreenOffSetting,
   temperatureUnitSetting,
@@ -108,6 +112,7 @@ import {
   wakeListenUntilSetting,
 } from "../wake-gesture-settings";
 import { longPressActionSetting, longPressListenUntilSetting } from "../long-press-settings";
+import { headGesturesSetting } from "../head-gesture-settings";
 import { openSettingsSubMenu, SettingsPanelLayer, type SettingsSection } from "./settings-panel";
 import { watchAppInstallMenuItems } from "./watch-app-install-menu";
 import { uiFontPickerMenuItem } from "../font-picker";
@@ -173,6 +178,7 @@ function settingsSections(): SettingsSection[] {
       label: NOTIFICATIONS_SETTINGS_SECTION,
       items: [
         enumSettingMenuItem(newNotificationDisplaySetting),
+        toggleSettingMenuItem(notificationSoundsSetting),
         notificationFilterMenuItem(),
       ],
     },
@@ -213,6 +219,9 @@ function settingsSections(): SettingsSection[] {
           // iOS's on-phone model is Apple Intelligence; Android downloads one.
           global.isIOS ? systemModelMenuItem() : localModelMenuItem(),
           toggleSettingMenuItem(assistantSkipConfirmationSetting),
+          toggleSettingMenuItem(assistantListenForAnswersSetting),
+          enumSettingMenuItem(assistantSoundsSetting),
+          toggleSettingMenuItem(assistantCompanionSetting),
           textSettingMenuItem(assistantBridgeHostSetting),
           textSettingMenuItem(assistantBridgePortSetting),
           textSettingMenuItem(assistantBridgeTokenSetting),
@@ -275,11 +284,18 @@ function settingsSections(): SettingsSection[] {
       hidden: () => glassesTypeSetting.get() !== "g2",
     },
     {
-      label: "Developer",
+      label: "Ring",
       items: [
         // Whether and how the phone opens its own BLE link to the R1 ring.
         // Applied at connect time.
         ringConnectionMenuItem(),
+        // Also under Customization > Battery indicators with the other devices'.
+        enumSettingMenuItem(ringBatteryVisibilitySetting),
+      ],
+    },
+    {
+      label: "Developer",
+      items: [
         toggleSettingMenuItem(firmwareDebugFlagsSetting),
         toggleSettingMenuItem(suspendEvenHubWhenScreenOffSetting),
         toggleSettingMenuItem(useMicControlSetting),
@@ -322,7 +338,9 @@ function settingsSections(): SettingsSection[] {
   ];
   if (!global.isIOS) return sections;
   return sections.map(section => {
-    if (section.label === "Developer") return { ...section, items: [enumSettingMenuItem(ringConnectionModeSetting),
+    if (section.label === "Ring") return { ...section, items: [enumSettingMenuItem(ringConnectionModeSetting),
+      enumSettingMenuItem(ringBatteryVisibilitySetting)] };
+    if (section.label === "Developer") return { ...section, items: [toggleSettingMenuItem(firmwareDebugFlagsSetting),
       toggleSettingMenuItem(showBleBandwidthSetting)] };
     if (section.label === "Display") return { ...section, items: section.items.filter(item =>
       item.label !== screenTimeoutSetting.label) };
@@ -361,6 +379,7 @@ function voiceRows(): () => MenuItem[] {
 function gestureRows(): () => MenuItem[] {
   const longPress = enumSettingMenuItem(longPressActionSetting);
   const longPressListenUntil = enumSettingMenuItem(longPressListenUntilSetting);
+  const headGestures = toggleSettingMenuItem(headGesturesSetting);
   const wake = [menuHeadingItem(WAKE_GESTURES_GROUP), ...WAKE_GESTURES.map((gesture) => enumSettingMenuItem(wakeGestureSettings[gesture]))];
   const wakeListenUntil = enumSettingMenuItem(wakeListenUntilSetting);
   const variants = new Map<string, MenuItem[]>();
@@ -370,7 +389,7 @@ function gestureRows(): () => MenuItem[] {
     const key = `${longPressVoice}|${wakeVoice}`;
     let rows = variants.get(key);
     if (!rows) {
-      rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
+      rows = [longPress, ...(longPressVoice ? [longPressListenUntil] : []), headGestures, ...wake, ...(wakeVoice ? [wakeListenUntil] : [])];
       variants.set(key, rows);
     }
     return rows;
@@ -689,7 +708,7 @@ function readBundledDoc(fileName: string): string {
 }
 
 /**
- * Developer > Ring connection: the setting, except with a RayNeo iO, which
+ * Ring > Ring connection: the setting, except with a RayNeo iO, which
  * always takes the ring directly (effectiveRingConnectionMode): then a fixed,
  * disabled "Direct" row, the stored choice kept for G2 glasses.
  */

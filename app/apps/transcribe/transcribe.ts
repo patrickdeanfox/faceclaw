@@ -1,6 +1,7 @@
 import { GrayImage } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { lineStep } from "../../ui/metrics";
+import { Companion } from "../../ui/companion/companion";
 import { MicLevelMeter, paintListeningHeader, RECORDING_FAILED_NOTICE } from "../../ui/listening-header";
 import { writeTextToDownloads } from "../../native/file-access";
 import { voiceControlBridge, type VoiceEventSource, type VoiceReplay } from "../../native/voice-control";
@@ -8,6 +9,10 @@ import { Layer, type LayerContext } from "../../ui/layers";
 import { type InputEvent } from "../../ui/gestures";
 import { formatReplayTime } from "./replay-time";
 import { TranscriptModel, TranscriptScroll, transcriptLayout, wrapTranscribeText } from "./transcript-model";
+
+/** The companion waits for the first words under the text, this far below it. */
+const COMPANION_SIZE = 72;
+const COMPANION_GAP = 8;
 
 /**
  * Live transcription view. Continuous mic capture is owned by the app wrapper
@@ -25,6 +30,7 @@ export class TranscribeLayer implements Layer {
   private readonly transcript = new TranscriptModel();
   private readonly scroll = new TranscriptScroll();
   private readonly meter = new MicLevelMeter();
+  private companion: Companion | null = null;
   private saveNotice = "";
   private unsubscribeTranscript: (() => void) | null = null;
   private unsubscribePause: (() => void) | null = null;
@@ -48,6 +54,7 @@ export class TranscribeLayer implements Layer {
 
   /** `isVisible` says whether the window is on screen (the level meter and replay clock repaint only then). */
   start(requestRender: () => void, isVisible: () => boolean): void {
+    this.companion = new Companion(() => { if (isVisible()) requestRender(); });
     this.meter.start(requestRender, isVisible, this.source);
     this.unsubscribeTranscript = this.source.onTranscript((event) => {
       this.transcript.accept(event);
@@ -112,6 +119,10 @@ export class TranscribeLayer implements Layer {
     const text = this.transcript.text || (this.listening ? placeholder : this.detail);
     const wrapped = wrapTranscribeText((line) => font.measureText(line), text, layout.textWidth);
 
+    if (!replay && this.listening && !this.transcript.text) this.companion?.feel("listening");
+    else this.companion?.stop();
+    this.companion?.paint(image, layout.textX, bodyTop + wrapped.length * step + COMPANION_GAP, COMPANION_SIZE);
+
     const firstLine = this.scroll.layout(wrapped.length, layout.pageLines);
     for (let index = firstLine; index < Math.min(wrapped.length, firstLine + layout.drawnLines); index++) {
       const y = bodyTop + (index - firstLine) * step;
@@ -146,6 +157,7 @@ export class TranscribeLayer implements Layer {
 
   onRemoved(): void {
     this.meter.stop();
+    this.companion?.stop();
     this.unsubscribeReplay?.();
     this.unsubscribeReplay = null;
     this.unsubscribePause?.();

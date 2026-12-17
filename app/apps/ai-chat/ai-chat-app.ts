@@ -5,6 +5,8 @@ import { ASSISTANT_MODEL_CHOICES, assistantModelLabel, resolveAssistantModel } f
 import type { AssistantTranscriptEntry } from "../../assistant/session";
 import type { AssistantConversations, ReasoningLevel } from "../../assistant/conversations";
 import { anthropicApiKeySetting, assistantBackendSetting, assistantOpenAiCompatibleKeySetting, assistantOpenAiCompatibleModelSetting, assistantOpenAiCompatibleUrlSetting, openAiApiKeySetting } from "../../ui/dashboard-settings";
+import { Companion } from "../../ui/companion/companion";
+import type { CompanionMood } from "../../ui/companion/poses";
 import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_LONG_PRESS, gestureHints, type InputEvent } from "../../ui/gestures";
 import type { Layer, LayerContext } from "../../ui/layers";
 import type { MenuItem } from "../../ui/menu";
@@ -16,6 +18,9 @@ import { VoiceDraft } from "./voice-draft";
 /** The transcript's scrollbar, hugging the window's right padding, and the gap the text keeps from it. */
 const SCROLLBAR_WIDTH = 2;
 const SCROLLBAR_GAP = 11;
+/** The companion, at the right of what is being said. */
+const COMPANION_SIZE = 60;
+const COMPANION_GAP = 10;
 
 class AiChatLayer implements Layer {
   readonly acceptsDirectional = true;
@@ -27,6 +32,7 @@ class AiChatLayer implements Layer {
     font: UiFont; width: number; text: string; lines: string[];
   }>();
   readonly draft: VoiceDraft;
+  private readonly companion = new Companion(() => { if (shell.isWindowVisible("ai-chat")) this.requestRender(); });
 
   constructor(private readonly conversations: AssistantConversations, options: InProcessAppOptions) {
     this.draft = new VoiceDraft(options.actions, () => shell.prepareChatVoiceCapture(),
@@ -35,6 +41,18 @@ class AiChatLayer implements Layer {
   start(render: () => void): () => void {
     this.requestRender = render;
     return this.conversations.onChanged(() => render());
+  }
+  stop(): void {
+    this.companion.stop();
+  }
+  private companionMood(): CompanionMood {
+    const record = this.conversations.current();
+    if (this.draft.phase === "finishing") return "thinking";
+    if (this.draft.active) return "listening";
+    const status = record.session?.status ?? "";
+    if (record.session?.isTurnActive()) return status.startsWith("→") ? "working" : "thinking";
+    if (status && status !== "Cancelled") return "error";
+    return record.session?.transcript.length && !status ? "done" : "resting";
   }
   send(text: string): void {
     this.firstLine = null;
@@ -95,9 +113,12 @@ class AiChatLayer implements Layer {
       image.fillRect(scrollbarX, historyTop + Math.floor((track - thumb) * first / this.maxFirstLine), SCROLLBAR_WIDTH, thumb, 110);
     }
     image.fillRect(left, footerTop, width, 1, 65);
+    this.companion.feel(this.companionMood());
+    const footerWidth = this.companion.shown ? width - COMPANION_SIZE - COMPANION_GAP : width;
+    this.companion.paint(image, left + width - COMPANION_SIZE, footerTop + 4, COMPANION_SIZE);
     const state = this.draft.active ? this.draft.status : record.session?.status || this.draft.status;
-    if (state) image.drawText(font, left, footerTop + 5, truncateText(font, state, width), 160);
-    const pending = wrapText(font, this.draft.text || (this.draft.active ? "Listening..." : "Hold to speak; release to send"), width);
+    if (state) image.drawText(font, left, footerTop + 5, truncateText(font, state, footerWidth), 160);
+    const pending = wrapText(font, this.draft.text || (this.draft.active ? "Listening..." : "Hold to speak; release to send"), footerWidth);
     pending.slice(-2).forEach((text, i) => image.drawText(font, left, footerTop + step * (i + 1) + 5, text, 220));
     footer.forEach((text, i) => image.drawText(font, left + width - font.measureText(text), footerY + i * step, text, 120));
     return image;
@@ -174,7 +195,7 @@ export function createAiChatWindow(options: InProcessAppOptions): InProcessWindo
     setSurfaceVisible: (visible) => { if (!visible) layer.draft.cancel(); options.setSurfaceVisible(visible); },
     menuItems: () => layer.menuItems(),
     receiveTextInput: (text) => { if (!layer.draft.active) layer.send(text); },
-    onClosed: () => { unsubscribe(); layer.draft.cancel(); options.onClosed(); },
+    onClosed: () => { unsubscribe(); layer.stop(); layer.draft.cancel(); options.onClosed(); },
   });
   unsubscribe = layer.start(app.requestRender);
   return app;

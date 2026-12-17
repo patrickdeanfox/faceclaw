@@ -24,12 +24,18 @@ import {
   type BatteryIndicatorVisibility,
 } from "../dashboard-settings";
 import { formatClockDate, formatClockTime } from "../clock-format";
+import {
+  drawHaloHint, drawHaloRestingWheel, drawHaloWheel, haloFont, HALO_BRIGHT, HALO_DIM, HALO_MARGIN, HALO_TOP_ROW_GAP,
+  HALO_TOP_ROW_HEIGHT, HALO_TOP_ROW_Y, HALO_SEPARATOR, HALO_WHEEL_OVERHANG, tintIcon, type HaloStop,
+} from "../halo/halo";
+import { haloHint } from "../halo/intents";
 import { getFont } from "../../graphics/bdffont";
 import { Layer, LayerStack } from "../layers";
-import { scrollToKeepSelectionVisible } from "../menu";
-import { lineStep } from "../metrics";
+import { maxCachedImageHeight, scrollToKeepSelectionVisible } from "../menu";
+import { centeredTextY, lineStep } from "../metrics";
 import {
   appViewportRect,
+  haloChrome,
   isImmersive,
   minWindowHeight,
   screenHeight,
@@ -575,6 +581,29 @@ export type ShellChromeState = {
   };
   /** App-provided tray images, drawn between notification icons and batteries. */
   trayIcons: ShellChromeTrayIcon[];
+  /** Halo: the foreground window is the launcher, so the screen is at rest. */
+  atRest?: boolean;
+  /** Halo: the voice dialog is up; the wheel's pointer becomes a microphone. */
+  listening?: boolean;
+  /** Halo: the foreground window's title, for the top row. */
+  foregroundTitle?: string;
+  /** Halo: a wheel the focused foreground window shows in the switcher's place (the launcher's picker). */
+  foregroundWheel?: HaloWheelState | null;
+};
+
+/**
+ * A wheel a window asks the shell to show in the switcher's strip while it
+ * has focus (ShellWindow.haloWheel): the launcher's app picker. Its names
+ * sit to the left of the stops, over the window, which stays empty.
+ */
+export type HaloWheelState = {
+  stops: HaloStop[];
+  pointer: number;
+  /** Whether turning past an end wraps round. */
+  wraps?: boolean;
+  /** The top row's left text: where you are. */
+  where: string;
+  hint: string;
 };
 
 /** Placeholder window icon: rounded outline with a single letter. */
@@ -680,6 +709,19 @@ export function makeImageWindowIcon(
   };
 }
 
+/** Halo's top row while the voice dialog is up. */
+const VOICE_WHERE = "Voice input";
+/** How much Halo's switcher dims the window beneath its names. */
+const HALO_SWITCHER_DIM = 0.3;
+/** Gap between a battery's name and its level in Halo's top row. */
+const HALO_BATTERY_LABEL_GAP = 5;
+
+/** What Halo's wheel shows (ShellChromeLayer.haloWheel). */
+type HaloWheelView =
+  | { kind: "rest" }
+  | { kind: "app"; stops: HaloStop[]; pointer: number; where?: string }
+  | ({ kind: "names" } & HaloWheelState);
+
 /**
  * Base layer of the shell surface: the window sidebar (or bottom row) and
  * the status top bar. Everything not explicitly painted stays 0 (transparent
@@ -698,6 +740,8 @@ export class ShellChromeLayer implements Layer {
   // The status bar icons (notifications' and app widgets') the last paint
   // drew: what the switcher's selection can move onto, and mirror touches hit.
   private statusEntries: StatusEntry[] = [];
+  // Halo's overlay slices' shell keys, allocated on first use.
+  private readonly haloOverlayKeys: number[] = [];
 
   /**
    * `onBottomBarHeightChanged` is called, during a paint, when the bottom
@@ -710,6 +754,11 @@ export class ShellChromeLayer implements Layer {
   ) {}
 
   paint(): GrayImage {
+    if (haloChrome()) {
+      const image = new GrayImage(screenWidth(), screenHeight(), 0);
+      for (const part of this.paintHaloParts()) image.bitBlt(part.image, part.x, part.y, { transparentZero: true });
+      return image;
+    }
     const image = new GrayImage(screenWidth(), screenHeight(), 0);
     const state = this.getState();
     this.statusEntries = [];
@@ -733,6 +782,7 @@ export class ShellChromeLayer implements Layer {
   }
 
   paintParts(): Plane[] {
+    if (haloChrome()) return this.paintHaloParts();
     const state = this.getState(), parts: Plane[] = [];
     this.statusEntries = [];
     this.bottomBar = this.layoutBottomBar(state);
@@ -803,6 +853,143 @@ export class ShellChromeLayer implements Layer {
     this.popupKey ??= LayerStack.allocateShellKey();
     parts.push({ ...shellCrop(popupCanvas, box.x, box.y, box.width, box.height, this.popupKey), depth: POPUP_DEPTH });
     parts[0] = { ...parts[0]!, dimUnderneath: POPUP_DIM };
+  }
+
+  // ---- Halo (geometry.ts haloChrome; ui/halo/halo.ts) ----
+
+  /**
+   * Halo's chrome: the thin top row; the wheel in the right strip, at rest
+   * a hairline and a dot, in an app three stops; and, while the switcher
+   * (or a window's own wheel, the launcher's picker) has focus, the wheel
+   * with names over an empty band and a hint line, the window dimmed below.
+   */
+  private paintHaloParts(): Plane[] {
+    const state = this.getState(), parts: Plane[] = [];
+    this.statusEntries = [];
+    this.bottomBar = null;
+    const appId = state.foregroundAppId;
+    const strip = switcherRect(state.foregroundHeightMode, appId);
+    const wheel = this.haloWheel(state);
+    const bar = statusBarPlacement(state);
+    if (bar) {
+      const canvas = new GrayImage(screenWidth(), screenHeight(), 0);
+      this.drawHaloTopRow(canvas, state, bar, wheel);
+      parts.push({ ...shellCrop(canvas, bar.left, bar.top, bar.right - bar.left, TOP_BAR_HEIGHT, 2), depth: -2 });
+    }
+    if (!sidebarStripVisible(state.focus, appId)) return parts;
+    const canvas = new GrayImage(screenWidth(), screenHeight(), 0);
+    // The wheel centres on the band below the top row, so its end stops clear it.
+    const middle = strip.y + TOP_BAR_HEIGHT + ((strip.height - TOP_BAR_HEIGHT) >> 1);
+    const right = strip.x + strip.width;
+    canvas.fillRect(strip.x, strip.y, strip.width, strip.height, SHELL_OPAQUE_BLACK);
+    if (wheel.kind === "rest") {
+      drawHaloRestingWheel(canvas, right, middle, strip.y, strip.y + strip.height);
+      parts.push(shellCrop(canvas, strip.x - HALO_WHEEL_OVERHANG, strip.y, strip.width + HALO_WHEEL_OVERHANG, strip.height, 1));
+      return parts;
+    }
+    if (wheel.kind === "app") {
+      drawHaloWheel(canvas, { stops: wheel.stops, pointer: wheel.pointer, right, middle, top: strip.y, bottom: strip.y + strip.height, reach: 1 });
+      parts.push(shellCrop(canvas, strip.x - HALO_WHEEL_OVERHANG, strip.y, strip.width + HALO_WHEEL_OVERHANG, strip.height, 1));
+      return parts;
+    }
+    // The wheel with names: the band left of the strip goes black, below the top row.
+    const left = appViewportRect(state.foregroundHeightMode, appId).x;
+    const top = strip.y + TOP_BAR_HEIGHT, bottom = strip.y + strip.height;
+    canvas.fillRect(left, top, strip.x - left, bottom - top, SHELL_OPAQUE_BLACK);
+    drawHaloWheel(canvas, { stops: wheel.stops, pointer: wheel.pointer, right, middle, top: strip.y, bottom,
+      labels: true, filled: state.focus === "sidebar", wraps: wheel.wraps });
+    drawHaloHint(canvas, left + HALO_MARGIN, top, bottom - top, strip.x - left - 2 * HALO_MARGIN, wheel.hint);
+    parts.push(shellCrop(canvas, strip.x - HALO_WHEEL_OVERHANG, strip.y, strip.width + HALO_WHEEL_OVERHANG, strip.height, 1));
+    // Each overlay part must fit one cached image, so the band goes in slices.
+    const sliceHeight = maxCachedImageHeight(strip.x - left);
+    for (let y = top, slice = 0; y < bottom; y += sliceHeight, slice++) {
+      const key = this.haloOverlayKeys[slice] ??= LayerStack.allocateShellKey();
+      parts.push(shellCrop(canvas, left, y, strip.x - left, Math.min(sliceHeight, bottom - y), key));
+    }
+    // The window beneath fades, so only the wheel's names stand out.
+    parts[0] = { ...parts[0]!, dimUnderneath: HALO_SWITCHER_DIM };
+    return parts;
+  }
+
+  /** What Halo's wheel shows now: rest, an app's three stops, or a wheel with names. */
+  private haloWheel(state: ShellChromeState): HaloWheelView {
+    const stops = state.windows.map((window, index): HaloStop => ({
+      icon: (size) => {
+        const icon = new GrayImage(size, size, 0);
+        window.drawIcon(icon, 0, 0, size, false);
+        return icon;
+      },
+      // The launcher (always first, the only window that can't close) is Apps, not an open app.
+      open: index > 0,
+      label: window.title,
+    }));
+    if (state.listening) {
+      return { kind: "app", stops: [{ icon: (size) => renderIcon("mic", size) }], pointer: 0, where: VOICE_WHERE };
+    }
+    if (state.focus === "sidebar") {
+      const count = Math.max(0, state.windows.length - 1);
+      return { kind: "names", stops, pointer: Math.max(0, state.selectedIndex), wraps: false,
+        where: `Open apps${HALO_SEPARATOR}${count}`,
+        hint: haloHint([["move", "turn"], ["accept", "enter"], ["sleep", "sleep"]]) };
+    }
+    if (state.foregroundWheel) return { kind: "names", ...state.foregroundWheel };
+    if (state.atRest) return { kind: "rest" };
+    return { kind: "app", stops, pointer: Math.max(0, state.selectedIndex) };
+  }
+
+  /**
+   * Halo's top row: where you are on the left (at rest, the date and time);
+   * on the right, at rest the notification icons, app widgets and
+   * batteries, elsewhere the widgets and the clock.
+   */
+  private drawHaloTopRow(image: GrayImage, state: ShellChromeState, bar: StatusBarPlacement, wheel: HaloWheelView): void {
+    const font = haloFont("caption");
+    const left = bar.left + HALO_MARGIN, right = bar.right - HALO_MARGIN;
+    image.fillRect(bar.left, bar.top, bar.right - bar.left, TOP_BAR_HEIGHT, SHELL_OPAQUE_BLACK);
+    const rowTop = bar.contentTop + HALO_TOP_ROW_Y - ((TOP_BAR_HEIGHT - HALO_TOP_ROW_HEIGHT) >> 1);
+    const textY = centeredTextY(font, rowTop, HALO_TOP_ROW_HEIGHT);
+    const now = new Date();
+    let x = right;
+    const drawRight = (text: string, value = HALO_DIM) => {
+      x -= Math.ceil(font.measureText(text));
+      image.drawText(font, x, textY, text, value);
+      x -= HALO_TOP_ROW_GAP;
+    };
+    const drawIcon = (icon: GrayImage) => {
+      x -= icon.width;
+      image.drawImage(tintIcon(icon, HALO_DIM), x, rowTop + ((HALO_TOP_ROW_HEIGHT - icon.height) >> 1));
+      x -= HALO_TOP_ROW_GAP;
+    };
+    if (wheel.kind === "rest") {
+      const batteries = batteryItems(state);
+      for (let index = batteries.length - 1; index >= 0; index--) {
+        const item = batteries[index]!;
+        drawRight(`${item.percent}%`, item.charging ? HALO_BRIGHT : HALO_DIM);
+        x += HALO_TOP_ROW_GAP - HALO_BATTERY_LABEL_GAP;
+        drawRight(item.label);
+      }
+    } else if (wheel.kind === "app") {
+      drawRight(formatClockTime(now));
+    }
+    for (let index = state.trayIcons.length - 1; index >= 0; index--) drawIcon(state.trayIcons[index]!.icon);
+    if (wheel.kind === "rest") {
+      const room = Math.max(0, x - left - HALO_TOP_ROW_GAP * 6);
+      const { icons, stale } = readActiveNotificationIcons(Math.floor(room / (notificationIconStep() + HALO_TOP_ROW_GAP)), renderPassAllowsStaleData());
+      if (stale) noteStaleDataUsed();
+      for (let index = icons.length - 1; index >= 0; index--) drawIcon(icons[index]!);
+      const date = formatClockDate(now);
+      image.drawText(font, left, textY, date, HALO_DIM);
+      image.drawText(font, left + Math.ceil(font.measureText(date)) + HALO_TOP_ROW_GAP, textY, formatClockTime(now), HALO_BRIGHT);
+      return;
+    }
+    if (wheel.kind === "names") {
+      // The wheel's names reach the right end: the clock follows where you are instead.
+      image.drawText(font, left, textY, wheel.where, HALO_DIM);
+      image.drawText(font, left + Math.ceil(font.measureText(wheel.where)) + HALO_TOP_ROW_GAP, textY, formatClockTime(now), HALO_BRIGHT);
+      return;
+    }
+    const where = (wheel.kind === "app" ? wheel.where : undefined) ?? state.foregroundTitle ?? "";
+    image.drawText(font, left, textY, truncateText(font, where, Math.max(0, x - left)), HALO_DIM);
   }
 
   handleInput(): void {
@@ -908,7 +1095,7 @@ export class ShellChromeLayer implements Layer {
       // Paint unselected icons into their own resource so only the replayed copy moves.
       const icon = selected ? image : new GrayImage(iconSize, iconSize + 1);
       const iconX = selected ? x : 0, iconY = selected ? y : 1;
-      window.drawIcon(icon, iconX, iconY, iconSize, focused);
+      window.drawIcon(icon, iconX, iconY, iconSize, focused && !!cell.atSeparator);
       if (window.attention) {
         // Black dot on the white focused tab, white dot otherwise. A deferred
         // image (not a raster fill) so it renders above the icon, which is
@@ -1036,12 +1223,13 @@ export class ShellChromeLayer implements Layer {
       const x = cell.x + ((cell.width - iconSize) >> 1);
       const y = cell.y + ((cell.height - iconSize) >> 1);
       const selected = index === state.selectedIndex;
-      if (selected) image.fillRoundedRect(cell.x, cell.y, cell.width, cell.height, 255, TAB_RADIUS);
+      // What is chosen has a bright outline and a bright icon, never a lit fill (dark on lit cannot be read on the glasses).
+      if (selected) drawBrightOutline(image, cell.x, cell.y, cell.width, cell.height, TAB_RADIUS);
       // As in the sidebar: unselected icons are resources of their own, so
       // moving the selection resends only the box.
       const icon = selected ? image : new GrayImage(iconSize, iconSize + 1);
       const iconX = selected ? x : 0, iconY = selected ? y : 1;
-      window.drawIcon(icon, iconX, iconY, iconSize, selected);
+      window.drawIcon(icon, iconX, iconY, iconSize, false);
       if (window.attention) {
         icon.drawImage(attentionDot(selected ? SHELL_OPAQUE_BLACK : 255), iconX + iconSize - 7, iconY - 1);
       }
@@ -1146,7 +1334,7 @@ export class ShellChromeLayer implements Layer {
     const selected = sameStatusItem(item, state.selectedStatusItem);
     const focused = selected && state.focus === "sidebar";
     if (selected) drawSelectionBox(image, box.x, box.y, box.width, box.height, focused);
-    image.drawImage(focused ? invertedIcon(icon) : icon, x, iconY);
+    image.drawImage(icon, x, iconY);
   }
 }
 
@@ -1215,9 +1403,9 @@ function drawBatteryBlock(image: GrayImage, items: BatteryItem[], barTop: number
     const valueX = x + labelWidth + labelGap;
     if (percentageMode) {
       if (item.charging) {
-        // Inverted text marks charging, matching the dashboard card.
-        image.fillRect(valueX - 2, textY - 1, valueWidth + 4, font.lineHeight + 2, 255);
-        image.drawText(font, valueX, textY, percentText, 1);
+        // A bright outline and bright text mark charging, matching the dashboard card.
+        drawBrightOutline(image, valueX - 3, textY - 2, valueWidth + 6, font.lineHeight + 4, 2);
+        image.drawText(font, valueX, textY, percentText, 255);
       } else {
         image.drawText(font, valueX, textY, percentText, 200);
       }
@@ -1296,11 +1484,11 @@ function drawStackedBatteries(image: GrayImage, items: BatteryItem[], barTop: nu
       const icon = drawBattery(item.percent, item.charging);
       image.bitBlt(icon, valueX, barTop + STACKED_ICON_TOP, { transparentZero: true });
     } else if (item.charging) {
-      // Inverted text marks charging, as in the side-by-side percentage style;
+      // A bright outline and bright text mark charging, as in the side-by-side percentage style;
       // the box hugs the digits' 8px ink rather than the full 12px line.
       const inkTop = barTop + STACKED_PERCENT_BASELINE - 8;
-      image.fillRect(valueX - 2, inkTop - 1, valueWidth + 4, 10, 255);
-      image.drawText(font, valueX, percentTop, percentText, 1);
+      drawBrightOutline(image, valueX - 3, inkTop - 2, valueWidth + 6, 12, 2);
+      image.drawText(font, valueX, percentTop, percentText, 255);
     } else {
       image.drawText(font, valueX, percentTop, percentText, 200);
     }
@@ -1544,9 +1732,15 @@ function drawSelectionTab(image: GrayImage, cell: SwitcherCell, position: AppSwi
  * divert: a self-contained rounded box, filled white when the sidebar has
  * focus and outlined otherwise (matching the tab's two states).
  */
+/** A chosen thing: a bright two-pixel outline. Never a lit fill: dark text or icons on a lit background cannot be read on the glasses. */
+function drawBrightOutline(image: GrayImage, x: number, y: number, width: number, height: number, radius: number): void {
+  image.drawRoundedRect(x, y, width, height, 255, radius);
+  if (width > 4 && height > 4) image.drawRoundedRect(x + 1, y + 1, width - 2, height - 2, 255, Math.max(0, radius - 1));
+}
+
 function drawSelectionBox(image: GrayImage, x: number, y: number, width: number, height: number, focused: boolean): void {
   if (focused) {
-    image.fillRoundedRect(x, y, width, height, 255, TAB_RADIUS);
+    drawBrightOutline(image, x, y, width, height, TAB_RADIUS);
   } else {
     image.drawRoundedRect(x, y, width, height, TAB_STROKE, TAB_RADIUS);
   }

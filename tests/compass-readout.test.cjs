@@ -43,6 +43,8 @@ function wearerCalibration(glasses, store = new Map()) {
 
 function compass(width = 576, height = 260, glasses = 'g2', viewport = bordered(width, height)) {
   let listener, window, resets = 0;
+  let guiding = null;
+  const guide = { current: () => guiding, onChange: () => () => {}, start: (target) => { guiding = { name: String(target) }; }, stop: () => { guiding = null; } };
   class RecordingImage extends graphics.GrayImage {
     texts = [];
     drawText(font, x, y, text, value) {
@@ -77,6 +79,7 @@ function compass(width = 576, height = 260, glasses = 'g2', viewport = bordered(
     '../../ui/dashboard-settings': { glassesHaveCompass: () => glasses !== 'g1' },
     './calibration': calibration,
     './calibration-layer': {}, './declination': { onDeclinationChanged: () => () => {} },
+    '../../ui/guides/heading-guide': { headingGuide: guide, describeHeadingGuide: (state) => `Guide: ${state.name}` },
     './heading': { getNorthReference: () => 'magnetic', resolveHeading: (v) => ({ displayDegrees: v }) },
   }, { setInterval: () => 1, clearInterval() {} });
   const ctx = { stack: { getBaseSize: () => viewport, pop() {} } };
@@ -178,13 +181,13 @@ test('a RayNeo iO asks for a turn until its magnetometer has swept, and a G2 nev
 test('a RayNeo iO, which keeps its sensor calibration, can be told to forget it', () => {
   const hint = 'Turn around once to calibrate';
   const labels = (app) => Array.from(app.menu(), (item) => item.label);
-  assert.deepEqual(labels(compass()), ['Calibrate', 'North: Magnetic']);
+  assert.deepEqual(labels(compass()), ['Stay north by ear', 'Calibrate', 'North: Magnetic']);
   const io = compass(476, 192, 'rayneo-io');
-  assert.deepEqual(labels(io), ['Calibrate', 'North: Magnetic', 'Reset sensor']);
+  assert.deepEqual(labels(io), ['Stay north by ear', 'Calibrate', 'North: Magnetic', 'Reset sensor']);
   io.heading(ioDiagnostics);
   assert.ok(!io.status().includes(hint));
 
-  io.menu()[2].onSelect(io.ctx);
+  io.menu().find((item) => item.label === 'Reset sensor').onSelect(io.ctx);
   assert.equal(io.resets(), 1);
   // Said at once, before the glasses' next heading reports the emptied range.
   assert.ok(io.status().includes(hint) && io.status().includes('Calibration: ○○○'));
@@ -210,4 +213,17 @@ test('the wearer calibration of a RayNeo iO is kept apart from a G2\'s', () => {
   glasses = 'g2';
   assert.equal(calibration.getCompassOffset(), 12);
   assert.equal(calibration.calibrateHeading(3), 15);
+});
+
+test('the menu starts the guide to north or to where the wearer faces, then offers to stop it', () => {
+  const app = compass();
+  const labels = () => Array.from(app.menu(), (item) => item.label);
+  const choose = (label) => app.menu().find((item) => item.label === label).onSelect(app.ctx);
+  assert.deepEqual(labels().slice(0, 2), ['Stay north by ear', 'Calibrate'], 'no heading to keep yet');
+  app.heading(diagnostics);
+  choose('Keep 359° by ear');
+  assert.ok(app.status().includes('Guide: 359'));
+  choose('Stop the guide');
+  choose('Stay north by ear');
+  assert.ok(app.status().includes('Guide: 0'));
 });

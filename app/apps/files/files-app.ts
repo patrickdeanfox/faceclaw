@@ -6,6 +6,7 @@ import { isMicRecordingFile } from "../../native/mic-recording";
 import { isPlayableVideoFile } from "../../native/video-player";
 import { readEvenHubPackageManifest } from "../evenhub/installed-apps";
 import { EvenHubPermissionDialogLayer } from "../evenhub/permission-dialog";
+import { looksLikeSingleFileApp, parseSingleFileApp } from "../evenhub/sdk/single-file";
 import { FileBrowserLayer } from "./file-browser";
 import { FileInfoDialogLayer, type FileInfoAction } from "./file-info-dialog";
 import { type LayerContext } from "../../ui/layers";
@@ -25,6 +26,8 @@ export const FILES_SURFACE_ID = "window:files";
 
 const TEXT_FILE = /\.(txt|md|log)$/i;
 const EHPK_FILE = /\.ehpk$/i;
+/** A page that may be a one-file SDK app (evenhub/sdk/single-file.ts). */
+const HTML_FILE = /\.html?$/i;
 
 export type FilesAppOptions = InProcessAppOptions & {
   /** Open a text document as its own shell window (also used by the share intent). */
@@ -35,6 +38,8 @@ export type FilesAppOptions = InProcessAppOptions & {
   openEhpkApp: (path: string) => void;
   /** Copy an EHPK into the installed-app store, register it, and launch it. */
   installEhpkApp: (path: string) => Promise<void> | void;
+  /** Install the one-file SDK app whose page text is `html`, then open it. */
+  installSdkApp: (html: string) => Promise<void> | void;
   /** Open a font file's previewer as its own shell window. */
   openFontWindow: (title: string, path: string) => void;
   /** Open a video file's player (settings panel first) as its own shell window. */
@@ -52,7 +57,7 @@ export function createFilesAppWindow(options: FilesAppOptions): InProcessWindow 
   let created: InProcessWindow | null = null;
   const browser = new FileBrowserLayer({
     isSupportedFile: (name) =>
-      TEXT_FILE.test(name) || isFontFile(name) || EHPK_FILE.test(name) ||
+      TEXT_FILE.test(name) || isFontFile(name) || EHPK_FILE.test(name) || HTML_FILE.test(name) ||
       (!global.isIOS && (isDecodableImageFile(name) || isPlayableVideoFile(name) || isMicRecordingFile(name))),
     // The browser handles double-click itself (up a level), so it is not
     // wrapped in YieldAtRootLayer; it yields explicitly from the top level.
@@ -174,10 +179,40 @@ function confirmEhpkPermissions(ctx: LayerContext, entry: DirectoryEntry, procee
 }
 
 /**
+ * "Install app" for a one-file SDK app: the same permission prompt as an
+ * .ehpk when it declares any, then install and open. A file that fails its
+ * checks is reported by the install itself.
+ */
+function sdkAppInstallAction(html: string, options: FilesAppOptions): FileInfoAction {
+  return {
+    label: "Install app",
+    onSelect: (ctx) => {
+      ctx.stack.pop();
+      const proceed = () => { void options.installSdkApp(html); };
+      let app: ReturnType<typeof parseSingleFileApp> | null = null;
+      try {
+        app = parseSingleFileApp(html);
+      } catch {
+        // installSdkApp parses again and shows the reason.
+      }
+      if (!app || app.permissions.length === 0) {
+        proceed();
+        return;
+      }
+      ctx.stack.push(new EvenHubPermissionDialogLayer(app.title, app.permissions, "", proceed, () => {}));
+    },
+  };
+}
+
+/**
  * The open actions for the picked-file dialog: View here / Open in new
  * window for viewable types, empty for everything else (metadata only).
  */
 function fileOpenActions(entry: DirectoryEntry, options: FilesAppOptions): FileInfoAction[] {
+  if (HTML_FILE.test(entry.name)) {
+    const html = readTextFile(entry.path);
+    return html !== null && looksLikeSingleFileApp(html) ? [sdkAppInstallAction(html, options)] : [];
+  }
   if (global.isIOS && !TEXT_FILE.test(entry.name) && !isFontFile(entry.name) && !EHPK_FILE.test(entry.name)) return [];
   if (TEXT_FILE.test(entry.name)) {
     return [

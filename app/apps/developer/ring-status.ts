@@ -130,8 +130,8 @@ export class RingStatusLayer implements Layer {
     BUTTONS.forEach((button, index) => {
       const x = left + index * (buttonWidth + BUTTON_GAP);
       const selected = index === this.selected;
-      if (selected) image.fillRoundedRect(x, buttonTop, buttonWidth, buttonHeight, 40, 4);
-      image.drawRoundedRect(x, buttonTop, buttonWidth, buttonHeight, selected ? 200 : 70, 4);
+      image.drawRoundedRect(x, buttonTop, buttonWidth, buttonHeight, selected ? 255 : 70, 4);
+      if (selected) image.drawRoundedRect(x + 1, buttonTop + 1, buttonWidth - 2, buttonHeight - 2, 255, 3);   // chosen: a bright outline, not a fill
       const text = buttonLabel(button);
       image.drawText(font, x + Math.max(0, Math.floor((buttonWidth - font.measureText(text)) / 2)),
         buttonTop + 4, text, selected ? 255 : 170);

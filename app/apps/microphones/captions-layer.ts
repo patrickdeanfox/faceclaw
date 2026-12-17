@@ -1,7 +1,7 @@
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { lineStep } from "../../ui/metrics";
-import { GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, GESTURE_SCROLL, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { micSession, type CaptionLine, type MicSessionState } from "./mic-session";
 
@@ -75,7 +75,7 @@ export class CaptionsLayer implements Layer {
       font,
       left,
       footerY,
-      `${GESTURE_SCROLL} history   ${GESTURE_DOUBLE_CLICK} back` +
+      gestureHints([[GESTURE_SCROLL, "history"], [GESTURE_DOUBLE_CLICK, "back"]]) +
         (this.scrollback > 0 ? `   (${this.scrollback} back)` : ""),
       110,
     );

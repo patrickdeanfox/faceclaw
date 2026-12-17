@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Ask", "sdk": 1 }</script>
+  <title>Ask</title>
+</head>
+<body>
+  <main>
+    <h1>Ask</h1>
+    <p id="status">Tap the glasses and ask a question.</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 20;
+    var HEADER_HEIGHT = 44;
+    var LINE_HEIGHT = 30;
+    var SYSTEM = "Answer for a small heads-up display: plain text, no lists or markup, at most 80 words.";
+    var MAX_TOKENS = 300;
+    var STORE_KEY = "ask.last";
+    var HINT = "tap to ask";
+    var COMPANION_SIZE = 88;
+    var COMPANION_STEP_MS = 200;
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var question = "";
+    var lines = [HINT];
+    var firstLine = 0;
+    var busy = false;
+    var mood = "resting";
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function pageSize() { return Math.max(1, Math.floor((sdk.canvas.height - HEADER_HEIGHT - 2 * MARGIN) / LINE_HEIGHT)); }
+    function setStatus(text) { document.getElementById("status").textContent = text; }
+
+    // ---- drawing ----
+    function draw() {
+      var width = sdk.canvas.width - 2 * MARGIN;
+      var page = lines.slice(firstLine, firstLine + pageSize());
+      sdk.begin();
+      sdk.text(MARGIN, MARGIN, width, HEADER_HEIGHT, 8, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, question || "Ask");
+      sdk.line(MARGIN, MARGIN + HEADER_HEIGHT - 8, sdk.canvas.width - MARGIN, MARGIN + HEADER_HEIGHT - 8, 1, 5);
+      sdk.text(MARGIN, MARGIN + HEADER_HEIGHT, width, pageSize() * LINE_HEIGHT, 15, sdk.FONTS.BODY, sdk.ALIGN.LEFT, LINE_HEIGHT, page.join("\n"));
+      if (firstLine + pageSize() < lines.length) {
+        var x = sdk.canvas.width / 2, y = sdk.canvas.height - 12;
+        sdk.fillTriangle(x - 10, y - 8, x + 10, y - 8, x, y, 8);
+      }
+      sdk.companion(sdk.canvas.width - MARGIN - COMPANION_SIZE, sdk.canvas.height - COMPANION_SIZE, COMPANION_SIZE, mood);
+      sdk.present();
+    }
+    function show(text) {
+      return sdk.wrapText(text, sdk.FONTS.BODY, sdk.canvas.width - 2 * MARGIN).then(function (wrapped) {
+        lines = wrapped.length ? wrapped : [""];
+        firstLine = 0;
+        draw();
+      });
+    }
+
+    // ---- actions ----
+    function ask() {
+      if (busy) return;
+      busy = true;
+      mood = "listening";
+      sdk.voice.dictate().then(function (spoken) {
+        question = spoken.trim();
+        if (!question) throw new Error("I did not catch that.");
+        setStatus("Asked: " + question);
+        mood = "thinking";
+        return show("Thinking...");
+      }).then(function () {
+        return sdk.ai.ask(question, { system: SYSTEM, maxTokens: MAX_TOKENS });
+      }).then(function (answer) {
+        sdk.store.set(STORE_KEY, JSON.stringify({ question: question, answer: answer }));
+        mood = "done";
+        return show(answer);
+      }).catch(function (error) {
+        log(error);
+        mood = "error";
+        return show(String((error && error.message) || error));
+      }).then(function () { busy = false; });
+    }
+    function scroll(step) {
+      var last = Math.max(0, lines.length - pageSize());
+      var next = Math.max(0, Math.min(last, firstLine + step));
+      if (next === firstLine) return;
+      firstLine = next;
+      draw();
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) { setStatus("This page needs the Faceclaw app SDK."); return; }
+      sdk.run({
+        init: function () {
+          sdk.setInterval(COMPANION_STEP_MS);
+          sdk.onResize(function () { show(lines.join(" ")); });
+          sdk.tools([{
+            name: "ask",
+            description: "Start listening for a question in the Ask app.",
+            parameters: { type: "object", properties: {} },
+            handler: function () { ask(); return "Listening."; }
+          }]);
+          draw();
+          sdk.store.get(STORE_KEY).then(function (saved) {
+            if (!saved || busy) return;
+            var last = JSON.parse(saved);
+            question = last.question;
+            show(last.answer);
+          }).catch(log);
+        },
+        render: draw,
+        event: function (event) {
+          if (event === sdk.EVENT.TAP) ask();
+          else if (event === sdk.EVENT.NEXT) scroll(pageSize() - 1 || 1);
+          else if (event === sdk.EVENT.PREVIOUS) scroll(-(pageSize() - 1 || 1));
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

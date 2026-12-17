@@ -1,3 +1,4 @@
+import { haloStyle } from "../../ui/halo/halo";
 import { evaluateNightscoutAlerts } from "./nightscout-alerts";
 import { getDefaultLargeFont, getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { GrayImage, type UiFont } from "../../graphics/image";
@@ -324,7 +325,8 @@ export class NightscoutLayer implements Layer {
     const top = padding.top;
     const right = width - padding.right;
     const bottom = height - padding.bottom;
-    image.drawText(font, left, top, "Nightscout", 220);
+    // Halo's top row already says Nightscout.
+    if (!haloStyle()) image.drawText(font, left, top, "Nightscout", 220);
 
     const messageY = top + PAGE_MESSAGE_OFFSET_Y;
     if (!isNightscoutSettingsConfigured() || nightscout.configurationMissing) {

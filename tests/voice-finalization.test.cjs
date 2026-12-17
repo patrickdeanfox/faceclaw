@@ -1,3 +1,4 @@
+const { companionStub } = require('./helpers/companion-stub.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,9 +19,12 @@ function load(file, deps, globals = {}) {
 }
 
 function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = false, handsFree = false,
-  releaseEndsCapture, apiKey = 'key' } = {}) {
-  const listeners = new Set(), timers = new Map(), sent = [], refinements = [];
-  let complete, timerId = 0, starts = 0, frame, speechEnd, endpointing;
+  releaseEndsCapture, apiKey = 'key', quickCommand, soundMs, quietUntil } = {}) {
+  const below = []; let unheard = 0;
+  const listeners = new Set(), timers = new Map(), sent = [], refinements = [], ran = [];
+  let closed = false;
+  const companion = companionStub();
+  let complete, timerId = 0, starts = 0, stops = 0, frame, speechEnd, endpointing;
   let completion = new Promise(resolve => { complete = resolve; });
   const { VoiceInputLayer } = load('app/ui/shell/voice-input.ts', {
     '../../native/voice-control': { voiceControlBridge: {
@@ -31,7 +35,8 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     } },
     '../../native/anthropic': { refineDictation(options) { refinements.push(options); return { cancel() {} }; } },
     '../dashboard-settings': { anthropicApiKeySetting: { get: () => apiKey } },
-    '../gestures': { GESTURE_DOUBLE_CLICK: '●●', gestureHints: () => '' },
+    '../companion/companion': companion,
+    '../gestures': { GESTURE_DOUBLE_CLICK: '●●', gestureHints: (pairs) => pairs.map(([glyph, action]) => `${glyph} ${action}`).join('   ') },
     './input-dialog': {
       paintInputDialog(_image, options) { frame = options; },
       createInputDialogMenu: (items, selectedIndex) => new Menu({ items, selectedIndex, wrap: true, getHeight: () => 1, draw() {} }),
@@ -42,17 +47,23 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     clearTimeout(id) { timers.delete(id); },
   });
   const transcript = (text, isFinal = false) => { for (const cb of [...listeners]) cb({ text, isFinal }); };
-  const layer = new VoiceInputLayer({ autoSend, handsFree, releaseEndsCapture, onClosed() {}, dismiss: () => layer.onRemoved(),
+  const layer = new VoiceInputLayer({ autoSend, handsFree, releaseEndsCapture,
+    ...quietUntil && { quietUntil, onQuietInput: ({ type }) => below.push(type), onUnheard: () => unheard++ },
+    onClosed() { closed = true; }, dismiss: () => layer.onRemoved(),
+    // A fake matcher: the one phrase given is a quick command.
+    quickCommand: quickCommand && (text => (text === quickCommand ? () => ran.push(text) : null)),
     actions: { requestRender() {}, startVoiceCapture(value) { starts++; endpointing = value; }, stopVoiceCapture() {
+      stops++;
       if (synchronousFinal) transcript(synchronousFinal, true);
       return deferred ? completion : undefined;
     } },
     sendTargets: [{ id: 'send', label: 'Send', onSend: text => sent.push(text) }],
   });
-  layer.startCapture();
-  return { layer, sent, refinements, transcript, starts: () => starts,
+  layer.startCapture(soundMs);
+  return { below, unheard: () => unheard, stops: () => stops, moods: companion.moods, layer, sent, refinements, ran, closed: () => closed, transcript, starts: () => starts,
     endpoint: () => speechEnd?.(), endpointing: () => endpointing,
     input: type => layer.handleInput({ type }, {}),
+    covers() { frame = null; layer.paint({}, () => ({})); return frame !== null; },
     frame() { layer.paint({}, () => ({})); return frame; },
     timeout() { for (const [id, cb] of [...timers]) { timers.delete(id); cb(); } },
     async complete() { complete(); await completion; await Promise.resolve(); },
@@ -60,6 +71,45 @@ function dialog({ autoSend = false, deferred = true, synchronousFinal, isIOS = f
     timers: () => timers.size,
   };
 }
+
+test('the companion listens, thinks while the words settle, is puzzled by silence, and leaves with the dialog', async () => {
+  const env = dialog();
+  env.frame();
+  env.layer.pressReleased(); env.frame();
+  await env.complete(); env.frame();
+  env.input('double-click');
+  assert.deepEqual(env.moods, ['listening', 'thinking', 'unsure', null]);
+});
+
+const quietly = () => dialog({ autoSend: true, handsFree: true, quietUntil: Date.now() + 5000 });
+test('listening for an answer leaves the question in view until words come, and then sends them', async () => {
+  const env = quietly();
+  assert.equal(env.covers(), false);
+  env.input('long-press');
+  assert.equal(env.closed(), false, 'a hold is for speaking');
+  env.transcript('The second');
+  assert.equal(env.covers(), true);
+  env.timeout();
+  assert.equal(env.closed(), false, 'the wearer is speaking');
+  env.endpoint(); env.transcript('The second one.', true);
+  assert.deepEqual([env.sent, env.closed(), env.unheard()], [['The second one.'], true, 0]);
+});
+test('listening for an answer ends with the first press, which goes to the question below', () => {
+  for (const type of ['click', 'double-click', 'scroll-up', 'scroll-down']) {
+    const env = quietly();
+    env.input(type);
+    assert.deepEqual([env.below, env.closed(), env.stops(), env.timers()], [[type], true, 1, 0], type);
+  }
+});
+test('an answer that nobody gives ends by itself, and a noise without words can be listened past', async () => {
+  const silent = quietly();
+  silent.timeout();
+  assert.deepEqual([silent.closed(), silent.unheard(), silent.sent], [true, 0, []]);
+  const noise = quietly();
+  noise.endpoint(); noise.transcript('', true);
+  assert.equal(noise.covers(), false);
+  assert.deepEqual([noise.closed(), noise.unheard(), noise.sent], [true, 1, []]);
+});
 
 for (const autoSend of [true, false]) {
   test(`iOS wakeword silence completion ${autoSend ? 'auto-sends' : 'asks for confirmation'} only after final recognition`, async () => {
@@ -212,6 +262,47 @@ test('cloud fallback and a synchronous final still send exactly once', () => {
   }
 });
 
+for (const autoSend of [true, false]) {
+  test(`a quick command runs once final, instead of ${autoSend ? 'the auto-send' : 'the menu'}, and sends nothing`, async () => {
+    const env = dialog({ autoSend, quickCommand: 'Open weather' });
+    env.transcript('Open weather'); env.layer.endCapture(); env.timeout();
+    assert.deepEqual(env.ran, []); // a partial is not checked
+    env.transcript('Open weather', true);
+    assert.deepEqual(env.ran, ['Open weather']);
+    assert.equal(env.closed(), true);
+    await env.complete(); env.timeout(); env.input('click');
+    assert.deepEqual([env.ran.length, env.sent, env.timers()], [1, [], 0]);
+  });
+
+  test(`an utterance that is no quick command still ${autoSend ? 'auto-sends' : 'waits in the menu'}`, async () => {
+    const env = dialog({ autoSend, quickCommand: 'Open weather' });
+    env.transcript('Open weather and tell me the forecast'); env.layer.endCapture();
+    env.transcript('Open weather and tell me the forecast', true); await env.complete();
+    if (!autoSend) {
+      assert.deepEqual([env.sent, env.closed()], [[], false]);
+      env.input('click');
+    }
+    assert.deepEqual([env.ran, env.sent], [[], ['Open weather and tell me the forecast']]);
+  });
+}
+
+test('a quick command finalized before the capture ended runs when the wait for a trailing final runs out', async () => {
+  const env = dialog({ quickCommand: 'next' });
+  env.transcript('next', true); env.layer.endCapture(); await env.complete();
+  assert.deepEqual(env.ran, []);
+  env.timeout();
+  assert.deepEqual([env.ran, env.closed()], [['next'], true]);
+});
+
+test('Continue drops a pending quick-command check', async () => {
+  const env = dialog({ quickCommand: 'next' });
+  env.transcript('next'); env.layer.endCapture(); await env.complete();
+  env.nextCapture();
+  env.input('long-press');
+  env.transcript('next', true); env.timeout();
+  assert.deepEqual([env.ran, env.closed(), env.starts()], [[], false, 2]);
+});
+
 /** The Android voice bridge over a fake native controller (on-device recognition only). */
 function androidBridge(modules = {}) {
   const controller = {
@@ -330,4 +421,22 @@ test('Android continuous captures record to the requested file, and report one t
   bridge.recordTo('transcribe-2');
   controller.listener.onPcm([10]);
   assert.deepEqual([bridge.recording, bridge.recordingFailed, recordings.at(-1).path], [true, false, '/Download/transcribe-2.mka']);
+});
+
+test('the microphone waits for the listening sound, and stays shut when the hold ends first', () => {
+  const env = dialog({ soundMs: 200 });
+  assert.equal(env.starts(), 0);
+  env.timeout();
+  assert.equal(env.starts(), 1);
+
+  const quick = dialog({ soundMs: 200 });
+  quick.layer.pressReleased();
+  quick.timeout();
+  assert.equal(quick.starts(), 0);
+  assert.equal(quick.stops(), 0);
+
+  const closed = dialog({ soundMs: 200 });
+  closed.input('double-click');
+  assert.equal(closed.timers(), 0);
+  assert.equal(closed.stops(), 0);
 });

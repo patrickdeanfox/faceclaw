@@ -1,4 +1,5 @@
 import { isRayNeoIoConfigured } from "../../graphics/screen-size";
+import { companionKept } from "../../ui/companion/companion";
 import { ConfigSettingBoolean, ConfigSettingEnum, glassesHaveCompass } from "../../ui/dashboard-settings";
 import { installedEvenCards, type EvenCardId } from "../evenhub/widget/cards";
 import { GLANCEBOARD_ENABLED_KEY } from "./configuration";
@@ -19,7 +20,7 @@ type GlanceWidgetChoice = GlanceWidgetId | "none";
 /** What any slot holds: a card slot holds an installed EvenHub app's card (or nothing). */
 export type GlanceSlotChoice = GlanceWidgetChoice | EvenCardId;
 
-const SLOT_CHOICES: readonly GlanceWidgetChoice[] = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health"];
+const SLOT_CHOICES: readonly GlanceWidgetChoice[] = ["none", "system-card", "calendar", "terminal", "t3code", "nightscout", "compass", "music", "health", "home-assistant", "companion"];
 
 const SLOT_CHOICE_LABELS: Record<GlanceWidgetChoice, string> = {
   none: "Empty",
@@ -31,6 +32,8 @@ const SLOT_CHOICE_LABELS: Record<GlanceWidgetChoice, string> = {
   compass: "Compass",
   music: "Music",
   health: "Health",
+  "home-assistant": "Home",
+  companion: "Companion",
 };
 
 /** A choice's name: a widget's, or the app's whose card it is. */
@@ -40,8 +43,9 @@ export function glanceSlotChoiceLabel(choice: GlanceSlotChoice): string {
     ?? choice;
 }
 
-/** Whether the paired glasses can drive this widget; if not, it is left out of the slot picker. */
+/** Whether the paired glasses can drive this widget, and the wearer keeps a companion for its own; if not, it is left out of the slot picker. */
 function slotChoiceAvailable(choice: GlanceWidgetChoice): boolean {
+  if (choice === "companion") return companionKept();
   return choice !== "compass" || glassesHaveCompass();
 }
 

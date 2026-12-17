@@ -33,6 +33,7 @@ import {
   GESTURE_DOUBLE_CLICK,
   GESTURE_LONG_PRESS,
   GESTURE_SCROLL,
+  gestureHints,
   type InputEvent,
 } from "../../ui/gestures";
 
@@ -639,8 +640,8 @@ function paintContent(window: BlocksWindow): GrayImage {
     // Hide the board so pausing can't be used to study the stack.
     const middle = boardY + boardHeight / 2;
     drawCenteredIn(image, headingFont("PAUSED", boardWidth), BOARD_X, boardWidth, middle - 30, "PAUSED", 230);
-    drawCenteredIn(image, smallFont, BOARD_X, boardWidth, middle + 10, `${GESTURE_CLICK} resume`, 150);
-    drawCenteredIn(image, smallFont, BOARD_X, boardWidth, middle + 30, `${GESTURE_DOUBLE_CLICK} leave`, 150);
+    drawCenteredIn(image, smallFont, BOARD_X, boardWidth, middle + 10, gestureHints([[GESTURE_CLICK, "resume"]]), 150);
+    drawCenteredIn(image, smallFont, BOARD_X, boardWidth, middle + 30, gestureHints([[GESTURE_DOUBLE_CLICK, "leave"]]), 150);
   } else {
     paintBoard(image, window, layout);
     if (window.phase === "game-over") paintGameOver(image, layout);
@@ -731,7 +732,7 @@ function paintGameOver(image: GrayImage, layout: BoardLayout): void {
   image.drawRect(BOARD_X + 4, boxY + 4, boardWidth - 8, 92, 150);
   drawCenteredIn(image, mediumFont, BOARD_X, boardWidth, boxY + 16, "GAME", 245);
   drawCenteredIn(image, mediumFont, BOARD_X, boardWidth, boxY + 40, "OVER", 245);
-  drawCenteredIn(image, smallFont, BOARD_X, boardWidth, boxY + 70, `${GESTURE_CLICK} new game`, 150);
+  drawCenteredIn(image, smallFont, BOARD_X, boardWidth, boxY + 70, gestureHints([[GESTURE_CLICK, "new game"]]), 150);
 }
 
 function paintPanel(image: GrayImage, window: BlocksWindow, layout: BoardLayout): void {
@@ -763,13 +764,13 @@ function paintPanel(image: GrayImage, window: BlocksWindow, layout: BoardLayout)
 
   const boardBottom = boardY + boardHeight;
   if (layout.full) {
-    image.drawText(smallFont, PANEL_X, boardBottom - HINT_OFFSETS[0]!, `${GESTURE_SCROLL} move   ${GESTURE_CLICK} rotate`, 115);
-    image.drawText(smallFont, PANEL_X, boardBottom - HINT_OFFSETS[1]!, `${GESTURE_LONG_PRESS} drop   ${GESTURE_DOUBLE_CLICK} pause`, 115);
+    image.drawText(smallFont, PANEL_X, boardBottom - HINT_OFFSETS[0]!, gestureHints([[GESTURE_SCROLL, "move"], [GESTURE_CLICK, "rotate"]]), 115);
+    image.drawText(smallFont, PANEL_X, boardBottom - HINT_OFFSETS[1]!, gestureHints([[GESTURE_LONG_PRESS, "drop"], [GESTURE_DOUBLE_CLICK, "pause"]]), 115);
     return;
   }
   // No row is clear of the stats in a short window: the hints go a line
   // each in the column under the preview box, as many as fit there.
-  const hints = [`${GESTURE_SCROLL} move`, `${GESTURE_CLICK} rotate`, `${GESTURE_LONG_PRESS} drop`, `${GESTURE_DOUBLE_CLICK} pause`];
+  const hints = [gestureHints([[GESTURE_SCROLL, "move"]]), gestureHints([[GESTURE_CLICK, "rotate"]]), gestureHints([[GESTURE_LONG_PRESS, "drop"]]), gestureHints([[GESTURE_DOUBLE_CLICK, "pause"]])];
   const step = smallFont.lineHeight + 2;
   let y = previewY + previewBoxSize + COMPACT_HINT_GAP;
   for (const hint of hints) {

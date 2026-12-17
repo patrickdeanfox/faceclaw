@@ -3,7 +3,7 @@ import { getDefaultSmallFont } from "../../graphics/ui-fonts";
 import { wrapText } from "../../graphics/textwrap";
 import { type AppContext } from "../app-definition";
 import { isLoadableAppUrl, openEvenHubUrl } from "../evenhub";
-import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_CLICK, GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { lineStep } from "../../ui/metrics";
 import { developerAppUrlSetting } from "../../ui/dashboard-settings";
@@ -72,7 +72,7 @@ export class LoadAppFromUrlLayer implements Layer {
 
     const footer = this.launching
       ? "Loading..."
-      : `${GESTURE_CLICK} load   ${GESTURE_DOUBLE_CLICK} cancel`;
+      : gestureHints([[GESTURE_CLICK, "load"], [GESTURE_DOUBLE_CLICK, "cancel"]]);
     image.drawText(font, left, height - padding.bottom - font.lineHeight, footer, 110);
     return image;
   }
@@ -160,7 +160,7 @@ export class LoadAppFromQrLayer implements Layer {
       y += step;
     }
 
-    const footer = this.busy ? `${GESTURE_DOUBLE_CLICK} back` : `${GESTURE_CLICK} scan again   ${GESTURE_DOUBLE_CLICK} back`;
+    const footer = this.busy ? gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]) : gestureHints([[GESTURE_CLICK, "scan again"], [GESTURE_DOUBLE_CLICK, "back"]]);
     image.drawText(font, left, height - padding.bottom - font.lineHeight, footer, 110);
     return image;
   }

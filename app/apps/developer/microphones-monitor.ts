@@ -17,7 +17,7 @@ import {
   type MicStatus,
   type MicStreamFrame,
 } from "../microphones/mic-protocol";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import { type MenuItem } from "../../ui/menu";
 import { Layer, type LayerContext } from "../../ui/layers";
 import { shell } from "../../ui/shell/shell";
@@ -247,7 +247,7 @@ export class MicrophonesMonitorLayer implements Layer {
 
     if (!this.communicator) {
       image.drawText(font, left, titleY + line * 2, "Glasses not connected.", 190);
-      image.drawText(font, left, footerY, `${GESTURE_DOUBLE_CLICK} back`, 110);
+      image.drawText(font, left, footerY, gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]), 110);
       return image;
     }
 
@@ -268,7 +268,7 @@ export class MicrophonesMonitorLayer implements Layer {
       ? `last ${HISTORY_MS / 1000} s   unattributed packets ${this.unknownArmPackets}`
       : `packets per ${BUCKET_MS} ms, last ${HISTORY_MS / 1000} s`;
     image.drawText(font, left, footerY, footer, 110);
-    const back = `${GESTURE_DOUBLE_CLICK} back   tap reset`;
+    const back = gestureHints([[GESTURE_DOUBLE_CLICK, "back   tap reset"]]);
     image.drawText(font, right - font.measureText(back), footerY, back, 110);
     return image;
   }

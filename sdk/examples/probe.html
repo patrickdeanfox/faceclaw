@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Probe</title>
+<script type="application/faceclaw-manifest+json">
+{ "title": "Probe", "sdk": 1, "version": "1.0.0" }
+</script>
+</head>
+<body>
+<h1>Probe</h1>
+<p>Shows on the glasses everything the SDK tells an app. For testing the SDK, on the simulator or a phone.</p>
+<script>
+// ---- config ----
+var DEBUG = false;
+var sdk = window.faceclawSdk;
+var MAX_LINES = 12;
+var MARGIN = 10;
+var LINE_HEIGHT = 30;
+var INK = 15;
+var BUZZ = [{ freq: 440, ms: 50 }];
+var TOOL = { name: "add_one", description: "Adds one to a number", parameters: { type: "object", properties: { n: { type: "number" } } } };
+var HINTS = ["tap: glasses   next: store   previous: model", "hold: notice   release: keys and motion   double tap: throw"];
+var TILT_STEP_DEGREES = 10;
+
+// ---- state ----
+var lines = [];
+var lastTilt = "";
+
+// ---- helpers ----
+function debug() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+function draw() {
+  sdk.begin();
+  sdk.strokeRect(0, 0, sdk.canvas.width, sdk.canvas.height, 1, INK);
+  for (var i = 0; i < lines.length; i++) {
+    sdk.text(MARGIN, MARGIN + i * LINE_HEIGHT, sdk.canvas.width - 2 * MARGIN, LINE_HEIGHT, INK, sdk.FONTS.BODY, sdk.ALIGN.LEFT, 0, lines[i]);
+  }
+  sdk.present();
+}
+// On the glasses and in the app's log, where the assistant and the simulator can read it.
+function say(text) {
+  lines.push(text);
+  if (lines.length > MAX_LINES) lines.shift();
+  console.log(text);
+  draw();
+}
+function failed(what) { return function (error) { say(what + " refused: " + error.message); }; }
+
+// ---- what each gesture tries ----
+function readGlasses() {
+  sdk.device().then(function (d) { say("glasses battery " + d.battery + " worn " + d.worn + " connected " + d.connected); }, failed("device"));
+}
+function countInStore() {
+  sdk.store.get("count").then(function (value) {
+    var count = Number(value || 0) + 1;
+    return sdk.store.set("count", String(count)).then(function () { say("stored " + count); });
+  }).catch(failed("store"));
+}
+function askModel() { sdk.ai.ask("Say hello in five words.").then(function (answer) { say("model: " + answer); }, failed("model")); }
+function showNotice() { sdk.notify("Notice from Probe").then(function () { say("notice shown"); }, failed("notice")); }
+function takeKeys() {
+  sdk.input.directional(true);
+  sdk.input.onKey(function (key) { if (key.down) say("key " + key.key + " text '" + key.text + "'"); });
+  sdk.buzz(BUZZ);
+  sdk.attention(true);
+  say("keys and four-way on");
+  sdk.motion.start().then(function () { say("motion on"); }, failed("motion"));
+}
+function onEvent(event, source) {
+  say("event " + event + " from " + source);
+  if (event === sdk.EVENT.TAP) readGlasses();
+  else if (event === sdk.EVENT.NEXT) countInStore();
+  else if (event === sdk.EVENT.PREVIOUS) askModel();
+  else if (event === sdk.EVENT.LONG_PRESS) showNotice();
+  else if (event === sdk.EVENT.HOLD_END) takeKeys();
+  else if (event === sdk.EVENT.DOUBLE_TAP) throw new Error("Probe threw on purpose");
+}
+
+// ---- init ----
+function init() {
+  say("Probe ready");
+  HINTS.forEach(say);
+  sdk.onResize(function (canvas) { say("resize " + canvas.width + "x" + canvas.height); });
+  sdk.onLifecycle(function (type) { say("lifecycle " + type); });
+  sdk.onDevice(function (d) { say("glasses changed: battery " + d.battery + " worn " + d.worn + " connected " + d.connected + " charging " + d.charging); });
+  sdk.compass(function (reading) { say("compass " + Math.round(reading.headingDegrees)); });
+  sdk.motion.onGesture(function (gesture) { say("gesture " + gesture); });
+  // Tilt is said only when it crosses a step, so a steady head does not fill the screen.
+  sdk.motion.onSample(function (sample) {
+    var step = Math.round(sample.pitch / TILT_STEP_DEGREES) + "/" + Math.round(sample.roll / TILT_STEP_DEGREES);
+    if (step !== lastTilt) { lastTilt = step; say("tilt pitch " + Math.round(sample.pitch) + " roll " + Math.round(sample.roll)); }
+  });
+  sdk.input.onText(function (text, submit) { say("text '" + text + "' submit " + submit); });
+  sdk.tools([{ name: TOOL.name, description: TOOL.description, parameters: TOOL.parameters,
+    handler: function (args) { say("tool " + TOOL.name + " " + args.n); return String(Number(args.n) + 1); } }]);
+  debug("probe started");
+}
+sdk.run({ init: init, event: onEvent });
+</script>
+</body>
+</html>

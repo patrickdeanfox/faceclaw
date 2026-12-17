@@ -1,3 +1,5 @@
+const { haloOff, isHaloModule } = require('./helpers/halo-off.cjs');
+const { companionStub } = require('./helpers/companion-stub.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +14,7 @@ function load(file, deps, globals = {}) {
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText, { exports, console, setTimeout, clearTimeout, ...globals, require(name) {
-    assert.ok(name in deps, `Unexpected import ${name} in ${file}`);
+    if (isHaloModule(name) && !(name in deps)) return haloOff; assert.ok(name in deps, `Unexpected import ${name} in ${file}`);
     return deps[name];
   } });
   return exports;
@@ -256,7 +258,7 @@ const DEFAULT_WAKE = { 'double-tap': 'switcher', hold: 'glanceboard', 'short-the
 // Settings > Gestures, above the Wake group: what a long press does with the display on.
 const DEFAULT_LONG_PRESS = { action: 'voice-input', listenUntil: 'release' };
 
-function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake = DEFAULT_WAKE, longPress = DEFAULT_LONG_PRESS } = {}) {
+function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, listenForAnswers = true, wake = DEFAULT_WAKE, longPress = DEFAULT_LONG_PRESS } = {}) {
   const gestures = load('app/ui/gestures.ts', {});
   const wakeGestureRules = require('../.test-build/app/g2/wake-gestures.js');
   class Image { constructor(width = 576, height = 260) { this.width = width; this.height = height; } }
@@ -299,12 +301,13 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake =
   const systemMenu = load('app/ui/system-menu.ts', { '../native/settings-store': { getStringSetting: (_key, fallback) => fallback } });
   const voiceDialogs = [];
   const settings = { wakeWordActionSetting: { get: () => wakeAction }, brightnessSetting: { get: () => 'auto' },
-    assistantSkipConfirmationSetting: { get: () => skipConfirmation } };
+    assistantSkipConfirmationSetting: { get: () => skipConfirmation },
+    assistantListenForAnswersSetting: { get: () => listenForAnswers } };
   const { shell, rawInputEventToInputEvent } = load('app/ui/shell/shell.ts', {
     '../../graphics/shell-scene': { encodeShellScene: () => new Uint8Array([0, 0]) },
     '../../native/frame-timings': { runWithFrame: (frameId, fn) => fn(), spanCurrent: (name, fn) => fn() },
     '../../graphics/image': images, '../../graphics/plane': {}, '../../graphics/ui-fonts': {}, '../../g2/events': load('app/g2/events.ts', {}),
-    '../gestures': gestures, '../layers': layers, '../menu': { MenuLayer: Menu },
+    '../gestures': gestures, '../layers': layers, '../menu': { MenuLayer: Menu }, '../hidden-apps': { getHiddenApps: () => new Set() },
     '../input-monitor': load('app/ui/input-monitor.ts', {}),
     './voice-input': { VoiceInputLayer: class {
       constructor(options) { this.options = options; voiceDialogs.push(options); }
@@ -313,7 +316,7 @@ function shellEnv({ wakeAction = 'voice-input', skipConfirmation = false, wake =
       pressReleased() { this.options.releases = (this.options.releases ?? 0) + 1; }
       onRemoved() { this.options.onClosed(); }
     } }, './keyboard-input': {}, './voice-activity': { voiceActivity: { setActive() {} } }, './assistant': {},
-    '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
+    '../sound-desk': { soundDesk: { voiceEndsInMs: () => 0 } }, '../../assistant/conversations': {}, '../../assistant/models': {}, '../../native/settings-store': {},
     '../notifications': {}, '../dashboard-settings': settings, './ambient-cards': {},
     '../../g2/wake-gestures': require('../.test-build/app/g2/wake-gestures.js'),
     '../wake-gesture-settings': { wakeGestures: () => wake, wakeGestureDestination: (gesture) => wake[gesture],
@@ -388,6 +391,43 @@ test('wakeword wakes the shared shell, respects its action, and opens only one h
       assert.equal(env.voiceDialogs.length, 1);
     }
     env.shell.stack.clearToBase();
+  }
+});
+
+test('the assistant listens for the answer to what it asks, and only then', async () => {
+  const ask = async (how, asks, below) => {
+    const env = shellEnv({ skipConfirmation: true, ...how }), { shell } = env, told = [];
+    env.shell.config = { ...shell.config, actions: {}, requestShellRender() {} };
+    const layer = { asks, listening: [], get expectsAnswer() { return this.asks; }, startTurn() {}, onTextDelta() {}, onTurnDone() {}, setListening(on) { this.listening.push(on); }, handleInput(event) { this.input = event.type; }, paint: (_ctx, under) => under() };
+    let turn;
+    const session = { isTurnActive: () => false, sendUtterance: (_text, _ctx, callbacks) => { turn = callbacks; } };
+    Object.defineProperty(shell, 'assistantSession', { get: () => session });
+    shell.buildAssistantContext = () => ({});
+    shell.assistantLayer = layer;
+    shell.stack.push(layer);
+    if (below) shell.stack.push({ paint: (_ctx, under) => under(), handleInput() {} });
+    shell.onAssistantActivity((event) => told.push([event.phase, event.listens]));
+    shell.runAssistantTurn(session, layer, 'what is the weather');
+    turn.onTextDelta('', 'In which town?');
+    turn.onTurnDone({});
+    return { env, layer, shell, told };
+  };
+  const { env, layer, shell, told } = await ask({}, true);
+  assert.deepEqual(told.at(-1), ['done', true], 'and no listening sound over the question');
+  const [options] = env.voiceDialogs;
+  assert.equal(options.handsFree && options.autoSend, true);
+  assert.ok(options.quietUntil > Date.now() + 5000);
+  assert.deepEqual(layer.listening, [true]);
+  options.onQuietInput({ type: 'scroll-down' }, {});
+  assert.equal(layer.input, 'scroll-down');
+  options.dismiss();
+  assert.equal(layer.listening.at(-1), false);
+  options.onUnheard();
+  assert.equal(env.voiceDialogs.length, 2);
+  assert.equal(env.voiceDialogs[1].quietUntil, options.quietUntil, 'a noise does not make it listen any longer');
+  shell.stack.clearToBase();
+  for (const [how, asks, below] of [[{}, false], [{ listenForAnswers: false }, true], [{ skipConfirmation: false }, true], [{}, true, true]]) {
+    assert.equal((await ask(how, asks, below)).env.voiceDialogs.length, 0);
   }
 });
 
@@ -707,10 +747,12 @@ function chatLayerEnv() {
   const graphics = require('../.test-build/app/graphics/image.js');
   const font = BdfFont.parse(fs.readFileSync(path.join(__dirname, '../app/fonts/terminus/ter-u12n.bdf'), 'utf8'));
   let windowOptions;
+  const companion = companionStub();
   const { createAiChatWindow } = load('app/apps/ai-chat/ai-chat-app.ts', {
     '../../graphics/image': graphics, '../../graphics/ui-fonts': { getDefaultSmallFont: () => font },
     '../../graphics/textwrap': textwrap, '../../assistant/models': { assistantModelLabel: (s) => s },
     '../../ui/dashboard-settings': { assistantBackendSetting: { get: () => 'direct' } },
+    '../../ui/companion/companion': companion,
     '../../ui/gestures': load('app/ui/gestures.ts', {}), '../../ui/window-menu': {},
     '../../ui/shell/in-process-window': { createInProcessWindow(options) {
       windowOptions = options; return { requestRender() {} };
@@ -721,7 +763,7 @@ function chatLayerEnv() {
   createAiChatWindow({ actions: {}, setSurfaceVisible() {}, onClosed() {} });
   const layer = windowOptions.baseLayer;
   // A framed window (8px of padding all round) unless a viewport says otherwise.
-  return { ...env, layer, paint: (width = 576, height = 260, viewport = bordered(width, height)) =>
+  return { ...env, layer, moods: companion.moods, paint: (width = 576, height = 260, viewport = bordered(width, height)) =>
     layer.paint({ stack: { getBaseSize: () => viewport } }) };
 }
 
@@ -741,6 +783,21 @@ test('scrollback stays anchored during streaming, follows at the bottom and rese
   env.layer.handleInput({ type: 'scroll-up' });
   env.store.create(); env.paint();
   assert.equal(env.layer.firstLine, null);
+});
+
+test('the companion in chat listens, thinks, works and is done along with the conversation', () => {
+  const env = chatLayerEnv();
+  env.paint();
+  Object.assign(env.layer.draft, { active: true, phase: 'listening' }); env.paint();
+  env.layer.draft.phase = 'finishing'; env.paint();
+  Object.assign(env.layer.draft, { active: false, phase: 'idle' });
+  const session = env.store.ensureSession();
+  session.sendUtterance('Set a timer', {}, callbacks()); env.paint();
+  env.turns.at(-1).callbacks.onToolActivity('timer.set'); env.paint();
+  env.done('Done.'); env.paint();
+  session.sendUtterance('And another', {}, callbacks()); env.paint();
+  env.turns.at(-1).callbacks.onError('No network'); env.paint();
+  assert.deepEqual(env.moods, ['resting', 'listening', 'thinking', 'working', 'done', 'thinking', 'error']);
 });
 
 test('chat paints at both window heights with pending speech pinned beneath history', () => {

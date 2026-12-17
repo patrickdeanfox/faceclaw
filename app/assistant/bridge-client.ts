@@ -10,7 +10,10 @@ import type { AssistantContext, AssistantTurnCallbacks, AssistantTurnHandle } fr
  * frame, three multiplexed channels:
  *
  *   ctl:  hello/hello-ack auth handshake, ping/pong, error
- *   chat: utterance in, streamed reply out (per-turn)
+ *   chat: utterance in, streamed reply out (per-turn). turn-done may carry
+ *         choices (answers to pick) and a title (who answers). An utterance
+ *         that was picked from them says so, and "closed" says that the wearer
+ *         closed the conversation
  *   mcp:  raw MCP JSON-RPC; the phone is the MCP *server* (ToolRegistry)
  *
  * Unlike G2MirrorClient (per-terminal-window, no reconnect), this connection
@@ -147,6 +150,7 @@ export class AssistantBridgeClient {
     text: string,
     ctx: AssistantContext,
     callbacks: AssistantTurnCallbacks,
+    picked = false,
   ): AssistantTurnHandle {
     if (this.phase !== "connected") {
       callbacks.onError(`Agent bridge is not connected (${this.status})`);
@@ -163,7 +167,7 @@ export class AssistantBridgeClient {
         this.failActiveTurn("The agent took too long to reply");
       }, TURN_TIMEOUT_MS),
     };
-    this.send({ chan: "chat", type: "utterance", turnId, text, ctx });
+    this.send({ chan: "chat", type: "utterance", turnId, text, picked, ctx });
     return {
       cancel: () => {
         if (this.activeTurn?.turnId !== turnId) return;
@@ -171,6 +175,11 @@ export class AssistantBridgeClient {
         this.clearActiveTurn();
       },
     };
+  }
+
+  /** The wearer closed the conversation: what they say next starts a new one. */
+  conversationClosed(): void {
+    if (this.phase === "connected") this.send({ chan: "chat", type: "closed" });
   }
 
   private connect(): void {
@@ -191,7 +200,7 @@ export class AssistantBridgeClient {
             version: PROTOCOL_VERSION,
             token: this.options!.token,
             deviceName: this.options!.deviceName,
-            capabilities: ["chat", "mcp"],
+            capabilities: ["chat", "mcp", "choices"],
           });
           this.startKeepalive();
         },
@@ -277,6 +286,8 @@ export class AssistantBridgeClient {
         this.clearActiveTurn();
         turn.callbacks.onTurnDone({
           stopReason: typeof frame.stopReason === "string" ? frame.stopReason : null,
+          choices: Array.isArray(frame.choices) ? frame.choices.filter((one: unknown) => typeof one === "string" && one !== "") : [],
+          title: typeof frame.title === "string" ? frame.title : "",
         });
         return;
       }

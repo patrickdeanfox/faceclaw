@@ -27,6 +27,7 @@ import type { HidPointerSample } from "./hid";
 import { KeyRouter } from "./key-router";
 import { KeyTranslator, type KeyEvent } from "./keys";
 import { PointerInput } from "./pointer";
+import { TouchInput } from "./touch";
 
 declare const java: any;
 declare const arc4random_uniform: ((bound: number) => number) | undefined;
@@ -99,6 +100,8 @@ class KeyboardService {
     buttons: (events) => this.translator.handle(events),
     wheel: (key) => this.translator.pulse(key),
   });
+  /** A remote ring's swipes and taps go in as keys; see touch.ts. */
+  private readonly touch = new TouchInput({ pulse: (key) => this.translator.pulse(key) });
 
   readonly bridge = new KeyboardBridge({
     send: (record) => {
@@ -114,9 +117,11 @@ class KeyboardService {
     storeSaved: (saved) => setStringSetting(SAVED_KEYBOARD_KEY, saved ? JSON.stringify(saved) : ""),
     onKeys: (events) => this.translator.handle(events),
     onPointer: (sample) => this.pointer.handle(sample),
+    onTouch: (sample) => this.touch.handle(sample),
     onKeyboardGone: () => {
       this.translator.reset();
       this.pointer.reset();
+      this.touch.reset();
       this.router.reset();
     },
     onChanged: () => {

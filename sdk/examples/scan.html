@@ -1,0 +1,106 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script type="application/faceclaw-manifest+json">{ "title": "Scan", "sdk": 1, "permissions": [{ "name": "camera" }, { "name": "network" }, { "name": "files" }] }</script>
+  <title>Scan</title>
+</head>
+<body>
+  <main>
+    <h1>Scan</h1>
+    <p id="status">Waiting for the glasses...</p>
+  </main>
+  <script>
+    // ---- config ----
+    var DEBUG = false;
+    var MARGIN = 20;
+    var BODY = { top: 40, lineHeight: 34, maxLines: 7 };
+    var GRAY = { title: 9, value: 15, label: 9, hint: 9 };
+    var FILE_NAME = "code.txt";
+    var WEB_ADDRESS = /^https?:\/\//i;
+    var TEXT = { start: "Tap to scan a QR code with the phone.", scanning: "Look at the phone and point it at the code.", translating: "Translating...",
+      saved: "Saved to ", opened: "Opened on the phone.", notLink: "That code is not a web address.", nothing: "Scan a code first.",
+      hint: "Tap to scan · Swipe down for English · Swipe up to save · Hold to open the link" };
+
+    // ---- state ----
+    var sdk = window.faceclawSdk;
+    var code = "";
+    var lines = [TEXT.start];
+    var note = "";
+
+    // ---- helpers ----
+    function log() { if (DEBUG && window.console) console.log.apply(console, arguments); }
+    function reason(error) { return String(error && error.message || error).replace("faceclawSdk: ", ""); }
+
+    // ---- drawing ----
+    function draw() {
+      var canvas = sdk.canvas;
+      var width = canvas.width - 2 * MARGIN;
+      sdk.begin();
+      sdk.text(MARGIN, 12, width, 22, GRAY.title, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, "What the code says");
+      sdk.text(MARGIN, BODY.top, width, BODY.lineHeight * BODY.maxLines, GRAY.value, sdk.FONTS.LARGE, sdk.ALIGN.LEFT, BODY.lineHeight, lines.slice(0, BODY.maxLines).join("\n"));
+      if (note) sdk.text(MARGIN, canvas.height - 56, width, 30, GRAY.label, sdk.FONTS.SMALL, sdk.ALIGN.LEFT, 0, note);
+      sdk.text(MARGIN, canvas.height - 24, width, 24, GRAY.hint, sdk.FONTS.CAPTION, sdk.ALIGN.LEFT, 0, TEXT.hint);
+      sdk.present();
+    }
+    // Text does not wrap by itself: the phone says where the lines break.
+    function say(text, below) {
+      note = below || "";
+      return sdk.wrapText(text, sdk.FONTS.LARGE, sdk.canvas.width - 2 * MARGIN).then(function (wrapped) {
+        lines = wrapped.length ? wrapped : [""];
+        draw();
+      });
+    }
+    function fail(error) {
+      log("failed", error);
+      say(code || TEXT.start, reason(error));
+    }
+
+    // ---- actions ----
+    function scan() {
+      say(TEXT.scanning);
+      sdk.scan().then(function (text) { code = text; say(code); }, fail);
+    }
+    function translate() {
+      if (!code) { say(TEXT.start, TEXT.nothing); return; }
+      say(code, TEXT.translating);
+      sdk.translate(code).then(function (english) { say(english); }, fail);
+    }
+    function save() {
+      if (!code) { say(TEXT.start, TEXT.nothing); return; }
+      sdk.files.save(FILE_NAME, code).then(function (where) { say(code, TEXT.saved + where); }, fail);
+    }
+    function open() {
+      if (!WEB_ADDRESS.test(code)) { say(code || TEXT.start, code ? TEXT.notLink : TEXT.nothing); return; }
+      sdk.openUrl(code).then(function () { say(code, TEXT.opened); }, fail);
+    }
+
+    // ---- app ----
+    function init() {
+      if (!sdk) {
+        document.getElementById("status").textContent = "This page needs the Faceclaw app SDK.";
+        return;
+      }
+      if (!sdk.supports("scan")) {
+        document.getElementById("status").textContent = "This Faceclaw is too old for this app.";
+        return;
+      }
+      sdk.run({
+        init: function () {
+          document.getElementById("status").textContent = "Running.";
+          sdk.onResize(draw);
+          draw();
+        },
+        event: function (event) {
+          if (event === sdk.EVENT.TAP) scan();
+          else if (event === sdk.EVENT.NEXT) translate();
+          else if (event === sdk.EVENT.PREVIOUS) save();
+          else if (event === sdk.EVENT.LONG_PRESS) open();
+        }
+      });
+    }
+    init();
+  </script>
+</body>
+</html>

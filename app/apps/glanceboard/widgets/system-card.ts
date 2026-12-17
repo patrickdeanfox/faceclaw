@@ -425,9 +425,11 @@ function drawBatteryValue(
   if (percentage) {
     const percentText = `${item.percent}%`;
     if (item.charging) {
-      // Inverted text marks charging, as in the top bar.
-      image.fillRect(x - 2, lineTop - 1, font.measureText(percentText) + 4, font.lineHeight + 2, 255);
-      image.drawText(font, x, lineTop, percentText, 1);
+      // A bright outline and bright text mark charging, as in the top bar.
+      const boxWidth = font.measureText(percentText) + 6;
+      image.drawRoundedRect(x - 3, lineTop - 2, boxWidth, font.lineHeight + 4, 255, 2);
+      image.drawRoundedRect(x - 2, lineTop - 1, boxWidth - 2, font.lineHeight + 2, 255, 1);
+      image.drawText(font, x, lineTop, percentText, 255);
     } else {
       image.drawText(font, x, lineTop, percentText, 200);
     }
@@ -464,8 +466,10 @@ function drawTimers(
     const name = truncateText(font, fullName, Math.max(0, right - left - nameOffset));
     const x = band.alignRight ? right - nameOffset - font.measureText(name) : left;
     if (phase === "rung") {
-      image.fillRect(x - 2, y - 1, nameOffset - TIMER_NAME_GAP + 4, font.lineHeight + 2, 230);
-      image.drawText(font, x, y, clock, 1);
+      // A bright outline and bright text, never dark text on a lit fill.
+      const doneWidth = nameOffset - TIMER_NAME_GAP + 4;
+      image.drawRoundedRect(x - 2, y - 1, doneWidth, font.lineHeight + 2, 255, 2);
+      image.drawText(font, x, y, clock, 255);
     } else {
       image.drawText(font, x, y, clock, phase === "paused" ? 120 : 200);
     }

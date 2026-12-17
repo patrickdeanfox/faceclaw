@@ -2,7 +2,7 @@ import { getDefaultMediumFont, getDefaultSmallFont } from "../../graphics/ui-fon
 import { GrayImage, type UiFont } from "../../graphics/image";
 import { wrapText, truncateText } from "../../graphics/textwrap";
 import { clamp } from "../../util/numeric-util";
-import { directionalFallback, GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL_DOWN, GESTURE_SCROLL_UP, type InputEvent, isDirectionalInput } from "../../ui/gestures";
+import { directionalFallback, GESTURE_CLICK, GESTURE_DOUBLE_CLICK, GESTURE_SCROLL_DOWN, GESTURE_SCROLL_UP, type InputEvent, isDirectionalInput, gestureHints } from "../../ui/gestures";
 import { MenuLayer, drawSubmenuIndicator } from "../../ui/menu";
 import { Menu, type MenuDrawArgs } from "../../ui/menu-core";
 import { centeredTextY, lineStep, tightRowHeight } from "../../ui/metrics";
@@ -13,6 +13,7 @@ import { MediaBrowseLayer } from "./media-browse";
 import { MusicSettingsLayer } from "./music-settings";
 import { metadataLineBudget, metadataLines, nowPlayingHeader, TITLE_GAP } from "./now-playing-layout";
 import { spotifyMenuItem } from "./spotify-menu";
+import { navidromeMenuItem } from "./navidrome-menu";
 import { Layer, type LayerContext, type PaintBelow } from "../../ui/layers";
 import { createInProcessWindow, YieldAtRootLayer, type InProcessAppOptions, type InProcessWindow } from "../../ui/shell/in-process-window";
 import type { Viewport } from "../../ui/viewport";
@@ -131,7 +132,7 @@ class MusicAppLayer implements Layer {
       for (let index = 0; index < lines.length; index++) {
         image.drawText(font, padding.left + PROMPT_INDENT, padding.top + index * lineStep(font), lines[index]!, 180);
       }
-      image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, `${GESTURE_CLICK} ${mediaControllerBridge.accessAction}`, 110);
+      image.drawText(font, padding.left, height - padding.bottom - font.lineHeight, gestureHints([[GESTURE_CLICK, mediaControllerBridge.accessAction]]), 110);
       return image;
     }
 
@@ -487,7 +488,7 @@ class VolumeModalLayer implements Layer {
     image.drawRect(barX, barY, barWidth, 9, 65);
     image.fillRect(barX + 1, barY + 1, Math.round((barWidth - 2) * this.volume / 100), 7, 175);
 
-    const hint = `${GESTURE_SCROLL_UP} +2   ${GESTURE_SCROLL_DOWN} -2   ${GESTURE_DOUBLE_CLICK} done`;
+    const hint = gestureHints([[GESTURE_SCROLL_UP, "+2"], [GESTURE_SCROLL_DOWN, "-2"], [GESTURE_DOUBLE_CLICK, "done"]]);
     const hintX = x + (((boxWidth - small.measureText(hint)) / 2) | 0);
     image.drawText(small, hintX, y + 116, hint, 120);
     return image;
@@ -566,6 +567,7 @@ export function createMusicAppWindow(options: InProcessAppOptions): InProcessWin
           },
         }]),
         ...(spotify ? [spotifyMenuItem(spotify)] : []),
+        navidromeMenuItem(),
       ];
     },
     actions: options.actions,

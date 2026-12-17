@@ -638,11 +638,13 @@ export class GrayImage {
    * `rect`; the rest stay deferred. For covering part of the image with later
    * raster (the EvenHub compositor painting an image container over text)
    * without giving up the deferred wire path for everything else.
+   * `unbounded` says whether draws that can't be bounded (presentations)
+   * count as inside; false leaves them deferred.
    */
-  bakeDeferredDrawsWithin(rect: { x: number; y: number; width: number; height: number }): void {
+  bakeDeferredDrawsWithin(rect: { x: number; y: number; width: number; height: number }, unbounded = true): void {
     if (!this.drawList.length) return;
     const covered = (b: { x: number; y: number; width: number; height: number } | null) =>
-      !b || (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
+      !b ? unbounded : (b.x < rect.x + rect.width && rect.x < b.x + b.width && b.y < rect.y + rect.height && rect.y < b.y + b.height);
     const bake: DeferredDraw[] = [];
     const keep: DeferredDraw[] = [];
     for (const placed of this.drawList) (covered(placedDrawBounds(placed)) ? bake : keep).push(placed);

@@ -60,7 +60,7 @@ import {
 } from "./session-list";
 import * as frameTimings from "../../native/frame-timings";
 import { getActiveDisplay } from "../../native/active-display";
-import { GESTURE_DOUBLE_CLICK, type InputEvent } from "../../ui/gestures";
+import { GESTURE_DOUBLE_CLICK, type InputEvent, gestureHints } from "../../ui/gestures";
 import type { KeyEvent } from "../../g2/keyboard/keys";
 import { encodeTerminalKey, terminalScrollbackKey } from "./terminal-keys";
 import { G2MirrorClient, type G2MirrorSession, type G2MirrorState } from "../../native/g2mirror-client";
@@ -1662,7 +1662,7 @@ function openHostKeyChangedPage(window: HubWindow, control: ControlConnection, h
       `${hostKeyTypeName(hostKey.type)} ${hostKey.fingerprint}\n\n` +
       "Someone may be intercepting the connection, so Faceclaw won't connect. If the host was reinstalled or its keys " +
       'were regenerated, use "Forget host key" on this connection in Manage Connections, then verify the new fingerprint.',
-    hint: `${GESTURE_DOUBLE_CLICK} back`,
+    hint: gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]),
     onBack: () => closeHubPage(window, returnMode),
   });
 }
@@ -1719,7 +1719,7 @@ function openClientKeyPage(window: HubWindow, intro = ""): void {
           `${key.authorizedKey}\n${key.fingerprint}` +
           (copied ? "\n\nCopied to the phone's clipboard." : "")
         : `Couldn't create this device's key: ${error}`,
-    hint: key ? `click copy to phone clipboard  ${GESTURE_DOUBLE_CLICK} back` : `${GESTURE_DOUBLE_CLICK} back`,
+    hint: key ? `click copy to phone clipboard  ${GESTURE_DOUBLE_CLICK} back` : gestureHints([[GESTURE_DOUBLE_CLICK, "back"]]),
     onClick: key
       ? () => {
           copyToPhoneClipboard("SSH public key", key!.authorizedKey);

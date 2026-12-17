@@ -7,6 +7,7 @@ import {
   renderInstalledEvenHubIcon,
 } from "../evenhub/installed-apps";
 import { evenCardId } from "../evenhub/widget/cards";
+import { type VoiceCommandApp } from "../../ui/voice-commands";
 
 /** Shared built-in and installed-app listing for both phone hosts. */
 export function launcherEntries(apps: readonly AppDefinition[]) {
@@ -28,6 +29,18 @@ export function launcherEntries(apps: readonly AppDefinition[]) {
       uninstallable: true,
       cardAppId: app.widget ? evenCardId(app.packageId) : undefined,
     })),
+  ];
+}
+
+/**
+ * The apps a quick voice command can open (app/ui/voice-commands.ts), the
+ * same on both phones: the grid's, hidden ones included (hiding only removes
+ * icons), plus the launcher itself by its name ("Apps").
+ */
+export function voiceCommandApps(apps: readonly AppDefinition[]): VoiceCommandApp[] {
+  return [
+    { appId: launcherApp.appId, name: launcherApp.title },
+    ...launcherEntries(apps).map((entry) => ({ appId: entry.appId, name: entry.label })),
   ];
 }
 

@@ -45,6 +45,8 @@ function settingsEnv(initialUrl = '', initialModel = 'openai-compatible', glasse
     whisperServerLanguageSetting: { ...dummySetting, id: 'whisper-server-language', label: 'Whisper language' },
     whisperServerApiKeySetting: { ...dummySetting, id: 'whisper-server-api-key', label: 'Whisper server key' },
     glassesTypeSetting: { ...dummySetting, id: 'glasses-type', get: () => (typeof glassesType === 'function' ? glassesType() : glassesType) },
+    ringConnectionModeSetting: { ...dummySetting, id: 'ring-connection-mode', label: 'Ring connection' },
+    ringBatteryVisibilitySetting: { ...dummySetting, id: 'ringBatteryVisibility', label: 'Ring battery' },
     enumSettingMenuItem: row,
     textSettingMenuItem: row,
     toggleSettingMenuItem: row,
@@ -96,6 +98,7 @@ function settingsEnv(initialUrl = '', initialModel = 'openai-compatible', glasse
       longPressActionSetting: { ...dummySetting, id: 'long-press-action', label: 'Long press', get: () => longPress },
       longPressListenUntilSetting: { ...dummySetting, id: 'long-press-listen-until', label: 'Listen until' },
     },
+    '../head-gesture-settings': { headGesturesSetting: { ...dummySetting, id: 'head-gestures', label: 'Head gestures' } },
     '../../native/wear-bridge': { wearBridge: {} },
     './settings-panel': {
       SettingsPanelLayer: class { constructor(sections) { this.sections = sections; } },
@@ -233,7 +236,7 @@ test('Whisper server rows appear only while Whisper server is the selected trans
   }
 });
 
-test('Gestures has the long press, then a Wake group with a row per gesture; each Listen until shows only while its gesture starts voice input', () => {
+test('Gestures has the long press, the Head gestures switch, then a Wake group with a row per gesture; each Listen until shows only while its gesture starts voice input', () => {
   for (const ios of [false, true]) {
     const env = settingsEnv('', 'auto', 'g2', { ios });
     const labels = env.sections.map(item => item.label);
@@ -243,16 +246,16 @@ test('Gestures has the long press, then a Wake group with a row per gesture; eac
     const rows = () => Array.from(section.items, item => item.label);
     const wake = ['Wake', 'Double-tap', 'Press and hold', 'Short-then-long'];
     // A long press starts voice input by default, so its Listen until shows.
-    assert.deepEqual(rows(), ['Long press', 'Listen until', ...wake]);
+    assert.deepEqual(rows(), ['Long press', 'Listen until', 'Head gestures', ...wake]);
     assert.deepEqual(Array.from(section.items).filter(item => item.heading).map(item => item.label), ['Wake']);
     const initial = section.items;
     assert.equal(section.items, initial, 'the same list between paints while nothing changes');
     env.setWakeVoice(true);
-    assert.deepEqual(rows(), ['Long press', 'Listen until', ...wake, 'Listen until']);
+    assert.deepEqual(rows(), ['Long press', 'Listen until', 'Head gestures', ...wake, 'Listen until']);
     env.setLongPress('context-menu');
-    assert.deepEqual(rows(), ['Long press', ...wake, 'Listen until']);
+    assert.deepEqual(rows(), ['Long press', 'Head gestures', ...wake, 'Listen until']);
     env.setWakeVoice(false);
-    assert.deepEqual(rows(), ['Long press', ...wake]);
+    assert.deepEqual(rows(), ['Long press', 'Head gestures', ...wake]);
     env.setLongPress('voice-input');
     assert.equal(section.items, initial);
     // The setting the wake gestures took over from is gone from Display.
@@ -267,5 +270,14 @@ test('the agent bridge is offered on both platforms', () => {
     const labels = settingsEnv('', 'auto', 'g2', { ios }).labels();
     assert.equal(labels[0], 'Assistant backend');
     assert.equal(JSON.stringify(labels.filter(label => bridgeRows.includes(label))), JSON.stringify(bridgeRows), ios ? 'iOS' : 'Android');
+  }
+});
+
+test('the ring rows sit in a Ring section, not under Developer', () => {
+  for (const ios of [false, true]) {
+    const { sections } = settingsEnv('', 'auto', 'g2', { ios });
+    const rows = label => sections.find(item => item.label === label).items.map(item => item.label);
+    assert.equal(JSON.stringify(rows('Ring')), JSON.stringify(['Ring connection', 'Ring battery']), ios ? 'iOS' : 'Android');
+    assert.equal(rows('Developer').includes('Ring connection'), false, ios ? 'iOS' : 'Android');
   }
 });

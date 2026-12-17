@@ -2,13 +2,22 @@ import { startRemoteInput } from "../remote/service"
 import type { KeyboardInputSession } from '../ui/shell/keyboard-input'
 import { acceptInput, resetRingInputFilter } from "../ui/input-monitor";
 import { bindIosNotifications, iosNotificationsChanged, onIosNotificationPopup, readActiveNotifications } from '../native/notification-icons.ios'
-import { launcherEntries } from '../apps/launcher'
+import { launcherEntries, voiceCommandApps } from '../apps/launcher'
+import { matchVoiceCommand, type VoiceCommand } from '../ui/voice-commands'
+import { evenHubImuRouter } from '../apps/evenhub/imu-router'
+import { headGesturesSetting } from '../ui/head-gesture-settings'
+import { HeadGestureInput, type HeadGestureInputKind } from './head-gesture-input'
 import { discardZeroedEvenHubPackage, getInstalledEvenHubAppById, installedEvenHubPackageId, uninstallEvenHubPackage } from '../apps/evenhub/installed-apps'
 import { isInstalledPackagePresent } from '../apps/evenhub/updates'
 import { launchEvenHubCard, openEvenHubStoreForPackage } from '../apps/evenhub'
 import { launchInstalledPackage, closeRunningPackage, onPhoneShownChanged, phoneUiButton, showOnPhone, type PhoneUiButton } from '../apps/evenhub/manager'
 import { registerSystemTools } from '../assistant/system-tools'
+import { registerFindTools } from '../assistant/find-tools'
+import { registerGuideTools } from '../assistant/guide-tools'
+import { registerHomeTools } from '../assistant/home-tools'
 import { registerWindowTools } from '../assistant/window-tools'
+import { registerSdkTools } from '../assistant/sdk-tools'
+import { confirmSdkAppPermissions } from '../apps/evenhub/sdk/install-prompt'
 import { registerNavigateTools } from '../assistant/navigate-tools'
 import { registerRoamTools } from '../assistant/roam-tools'
 import { stopAssistantBridge, syncAssistantBridge } from '../assistant/bridge-sync'
@@ -18,6 +27,9 @@ import { bindBandwidthBenchmarkSession } from '../native/bandwidth-benchmark.ios
 import { Dialogs, File, knownFolders, path, Utils, type ImageSource } from '@nativescript/core'
 import { iosVoiceInput } from '../native/ios-voice-input'
 import { CaptureRestartBackoff } from '../native/capture-restart'
+import { startAssistantVoice } from '../ui/assistant-voice'
+import { startNotificationSounds } from '../ui/notification-sounds'
+import { soundDesk } from '../ui/sound-desk'
 import { voiceActivity } from '../ui/shell/voice-activity'
 import { nightscoutBridge } from '../native/nightscout-bridge'
 import { weatherBridge } from '../native/weather'
@@ -182,6 +194,15 @@ export class IosPreviewController {
   private readonly continuousRetryBackoff = new CaptureRestartBackoff()
   /** The Apple Watch remote; constructed last so it sees a fully wired shell. */
   private wearRemote: WearRemote | null = null
+  /** The head as ring input while Settings > Gestures > Head gestures is on. */
+  private readonly headGestures = new HeadGestureInput({
+    wanted: () =>
+      !!this.communicator && this.state.phase === 'connected' && !this.glassesLocked && shell.isScreenOn() &&
+      !shell.isVoiceDialogOpen() && !shell.foregroundWindow()?.isVoiceCapturing?.() && !evenHubImuRouter.hasActiveClient(),
+    usedByOthers: () => evenHubImuRouter.hasActiveClient(),
+    inject: kind => this.injectHeadGesture(kind),
+    log: line => this.logBluetooth(line),
+  })
   private readonly actions: LayerActions = {
     ...noopLayerActions,
     playBuzzerSequence: payload => this.communicator?.playBuzzerSequence(payload),
@@ -223,6 +244,7 @@ export class IosPreviewController {
         get history() { return session.history },
       } : null),
       prepareVoiceCapture: () => this.prepareVoiceCapture(),
+      quickVoiceCommand: (text, dictating) => this.quickVoiceCommand(text, dictating),
       getScreenTimeoutMs: () => null,
       requestShellRender: () => this.requestShellRender(),
       onWindowsChanged: () => { this.requestShellRender(); this.syncEvenHubPhoneUi(); this.wearRemote?.schedulePublish() },
@@ -308,12 +330,19 @@ export class IosPreviewController {
     // The header's EvenHub phone-UI button hides while that UI is showing.
     onPhoneShownChanged(() => this.syncEvenHubPhoneUi())
     registerSystemTools()
+    registerHomeTools()
+    registerGuideTools()
+    registerFindTools()
     registerWindowTools({ apps: () => ALL_APPS.filter(app => app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       launchApp: id => this.launchApp(id), requestShellRender: () => this.requestShellRender() })
     registerNavigateTools(id => this.launchApp(id))
     registerRoamTools(id => this.launchApp(id))
+    registerSdkTools({ launchApp: id => this.launchApp(id), confirmPermissions: confirmSdkAppPermissions })
     iosVoiceInput.onSpeechEnd(() => this.handleVoiceCaptureEnded())
     for (const app of ALL_APPS) if (app.appId !== 'launcher' && !iosAppUnavailableReason(app.appId)) app.boot?.(this.buildAppContext(app))
+    soundDesk.setOutput(payload => this.actions.playBuzzerSequence(payload))
+    startAssistantVoice(shell)
+    startNotificationSounds(shell)
     this.wearRemote = new WearRemote({
       apps: () => ALL_APPS.filter(app => app.showInLauncher !== false && app.isSupported?.() !== false && !iosAppUnavailableReason(app.appId)),
       injectInput: kind => this.injectWatchInput(kind),
@@ -425,6 +454,7 @@ export class IosPreviewController {
       this.glance.dismiss()
       void this.display?.setScreenBlanked(!shell.isScreenOn()).catch(error => this.fail(error))
       this.offSettings?.(); this.offSettings = null
+      this.headGestures.setEnabled(false)
       for (const observer of this.batteryObservers.splice(0)) NSNotificationCenter.defaultCenter.removeObserver(observer)
       for (const observer of this.lockObservers.splice(0)) NSNotificationCenter.defaultCenter.removeObserver(observer)
       UIDevice.currentDevice.batteryMonitoringEnabled = false
@@ -455,7 +485,9 @@ export class IosPreviewController {
     }
     const phone = readPhoneBatteryState()
     this.logBluetooth(`Phone battery ${phone.battery ?? "unknown"}% charging=${phone.charging}`)
+    this.headGestures.setEnabled(headGesturesSetting.get())
     this.offSettings = onAnySettingChanged(() => {
+      this.headGestures.setEnabled(headGesturesSetting.get())
       syncAssistantBridge()
       this.syncLockSetting()
       this.syncContinuousRecording()
@@ -693,6 +725,39 @@ export class IosPreviewController {
     })
     this.inputQueue = task.catch(error => this.fail(error))
     return task
+  }
+  /**
+   * The voice dialog's quick commands (app/ui/voice-commands.ts), as on
+   * Android (dashboard-controller.ts quickVoiceCommand): how to run the
+   * utterance when it is one, else null to leave it to the dialog and the assistant.
+   */
+  private quickVoiceCommand(text: string, dictating: boolean): (() => void) | null {
+    const command = matchVoiceCommand(text, voiceCommandApps(ALL_APPS), dictating)
+    return command ? () => this.runVoiceCommand(command) : null
+  }
+  /** On the controller queue with physical input; a nod or tilt stands in for its ring gesture. */
+  private injectHeadGesture(kind: HeadGestureInputKind): void {
+    this.inputQueue = this.inputQueue.then(() => this.receiveInput(makeInputEvent({ type: kind, source: 'ring' }))).catch(error => this.fail(error))
+  }
+  /** On the controller queue with physical input; a word stands in for its ring gesture. */
+  private runVoiceCommand(command: VoiceCommand): void {
+    this.inputQueue = this.inputQueue.then(async () => {
+      switch (command.kind) {
+        case 'open':
+          console.log(`[ios-preview] voice command: open ${command.appId}`)
+          await this.launchApp(command.appId)
+          return
+        case 'sleep':
+          console.log('[ios-preview] voice command: sleep')
+          shell.sleep()
+          this.requestShellRender()
+          return
+        case 'gesture':
+          console.log(`[ios-preview] voice command: ${command.gesture}`)
+          await this.receiveInput(makeInputEvent({ type: command.gesture, source: 'ring' }))
+          return
+      }
+    }).catch(error => this.fail(error))
   }
   private async receiveInput(event: InputEvent, headTilt = false): Promise<void> {
     // Input can change the foreground app or the display state, and the shell doesn't announce those.

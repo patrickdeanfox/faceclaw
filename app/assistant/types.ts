@@ -17,12 +17,21 @@ export type AssistantContext = {
   headsetBattery: number | null;
 };
 
+/** How a turn ended. An external agent may add what makes it a dialogue. */
+export type AssistantTurnResult = {
+  stopReason: string | null;
+  /** Answers the wearer can pick, the best one first. */
+  choices?: readonly string[];
+  /** Who the wearer talks with when it is not the assistant itself, such as a coding session. */
+  title?: string;
+};
+
 export type AssistantTurnCallbacks = {
   /** Streamed reply text (delta plus the full text so far). */
   onTextDelta: (delta: string, textSoFar: string) => void;
   /** A tool is being invoked; label is display-ready, e.g. "calendar.list_events". */
   onToolActivity: (label: string) => void;
-  onTurnDone: (result: { stopReason: string | null }) => void;
+  onTurnDone: (result: AssistantTurnResult) => void;
   onError: (message: string) => void;
 };
 

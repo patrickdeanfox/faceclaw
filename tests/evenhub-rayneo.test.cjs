@@ -264,6 +264,7 @@ const loadWindow = (needsWarning) => {
       }),
     },
     '../../ui/shell/shell': { shell: { closeWindow: (id) => closed.push(id), foregroundWindow: () => null } },
+    '../../native/voice-control': { voiceControlBridge: { onTranscript: () => () => {}, onMicLevel: () => () => {} } },
     '../../ui/shell/chrome-layer': { makeImageWindowIcon: () => () => {}, windowIcon: () => () => {} },
     './session': { EvenHubSession: class {} },
     './installed-apps': { renderInstalledEvenHubIcon: () => null },
