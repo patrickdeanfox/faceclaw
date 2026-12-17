@@ -1039,9 +1039,9 @@ test('a popup app switcher shows a box of window icons over the dimmed window wh
   let popup = parts[2];
   assert.deepEqual([popup.x, popup.y, popup.image.width, popup.image.height], [184, 210, 272, 86]);
   assert.equal(at(popup, 184, 210), 72, 'border');
-  // The selected (first) cell is filled white around its icon; the others'
+  // The selected (first) cell has a bright outline and no fill (dark on lit cannot be read on the glasses); the others'
   // icons are depth images of their own over the black box.
-  assert.deepEqual([at(popup, 252, 240), at(popup, 260, 240), at(popup, 310, 240)], [255, 120, 1]);
+  assert.deepEqual([at(popup, 252, 240), at(popup, 260, 240), at(popup, 310, 240)], [1, 120, 1]);
   assert.deepEqual(popup.image.draws.filter((d) => d.presentation).map((d) => [popup.x + d.x, popup.y + d.y]), [[304, 227], [352, 227]]);
   // The selected window's title, centred under the icons.
   assert.equal(at(popup, 184 + (272 - 32) / 2, 222 + 44 + 6 + 2), 210);
@@ -1188,11 +1188,11 @@ test('a notification the switcher selects sits in a box, filled with its icon in
   // centred in the top bar's 28 rows (its layout 5 rows down the row).
   const step = ICON + 4, iconsLeft = 608 - 56 - 8 - 8 - 3 * step + 4, iconY = 366 + 5 + ((28 - ICON) >> 1), n1 = iconsLeft + step;
   const at = (p, x, y) => p.image.withDrawsBaked().pixels[(y - p.y) * p.image.width + x - p.x];
-  // The box: 2px either side of the icon, 1px above and below, white; the
-  // icon inside it inverted (bright, so to black); its neighbours as ever.
+  // The box: 2px either side of the icon, 1px above and below, a bright outline; the
+  // icon inside it as it is (never dark on a lit fill); its neighbours as ever.
   assert.deepEqual([at(status, n1 - 2, iconY + 12), at(status, n1 + ICON + 1, iconY + 12), at(status, n1 + 12, iconY - 1)], [255, 255, 255]);
   assert.equal(at(status, n1 + 12, iconY - 2), 1);
-  assert.deepEqual([at(status, n1 + 5, iconY + 5), at(status, iconsLeft + 5, iconY + 5)], [1, 200]);
+  assert.deepEqual([at(status, n1 + 5, iconY + 5), at(status, iconsLeft + 5, iconY + 5)], [200, 200]);
   // No window is selected: the separator runs unbroken over the windows.
   assert.equal(at(row, 50, 366), 40);
   // Mirror touches find the icons by their boxes, which tile the icons' run.
@@ -1243,7 +1243,7 @@ test('an app widget the switcher selects sits in a box as a notification does, a
   assert.deepEqual([at(status, wideLeft - 2, 366 + 5 + 14), at(status, wideLeft + 31, 366 + 5 + 14),
     at(status, wideLeft + 15, 366 + 5 + 1), at(status, wideLeft + 15, 366 + 5 + 26)], [255, 255, 255, 255]);
   assert.equal(at(status, wideLeft + 15, 366 + 5 + 27), 1);
-  assert.deepEqual([at(status, wideLeft + 2, wideTop + 2), at(status, wideLeft + 11, wideTop + 9)], [112, 1]);
+  assert.deepEqual([at(status, wideLeft + 2, wideTop + 2), at(status, wideLeft + 11, wideTop + 9)], [16, 220]);   // not inverted: a bright outline round it, no fill
   assert.equal(at(status, smallLeft + 2, 366 + 5 + 8), 160);
   // Mirror touches find widgets by their boxes too.
   assert.deepEqual({ ...chrome.statusItemAt(wideLeft - 1, 380) }, { kind: 'widget', key: 'nightscout' });

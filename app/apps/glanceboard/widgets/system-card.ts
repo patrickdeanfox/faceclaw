@@ -425,9 +425,11 @@ function drawBatteryValue(
   if (percentage) {
     const percentText = `${item.percent}%`;
     if (item.charging) {
-      // Inverted text marks charging, as in the top bar.
-      image.fillRect(x - 2, lineTop - 1, font.measureText(percentText) + 4, font.lineHeight + 2, 255);
-      image.drawText(font, x, lineTop, percentText, 1);
+      // A bright outline and bright text mark charging, as in the top bar.
+      const boxWidth = font.measureText(percentText) + 6;
+      image.drawRoundedRect(x - 3, lineTop - 2, boxWidth, font.lineHeight + 4, 255, 2);
+      image.drawRoundedRect(x - 2, lineTop - 1, boxWidth - 2, font.lineHeight + 2, 255, 1);
+      image.drawText(font, x, lineTop, percentText, 255);
     } else {
       image.drawText(font, x, lineTop, percentText, 200);
     }

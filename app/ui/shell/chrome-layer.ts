@@ -1095,7 +1095,7 @@ export class ShellChromeLayer implements Layer {
       // Paint unselected icons into their own resource so only the replayed copy moves.
       const icon = selected ? image : new GrayImage(iconSize, iconSize + 1);
       const iconX = selected ? x : 0, iconY = selected ? y : 1;
-      window.drawIcon(icon, iconX, iconY, iconSize, focused);
+      window.drawIcon(icon, iconX, iconY, iconSize, focused && !!cell.atSeparator);
       if (window.attention) {
         // Black dot on the white focused tab, white dot otherwise. A deferred
         // image (not a raster fill) so it renders above the icon, which is
@@ -1223,12 +1223,13 @@ export class ShellChromeLayer implements Layer {
       const x = cell.x + ((cell.width - iconSize) >> 1);
       const y = cell.y + ((cell.height - iconSize) >> 1);
       const selected = index === state.selectedIndex;
-      if (selected) image.fillRoundedRect(cell.x, cell.y, cell.width, cell.height, 255, TAB_RADIUS);
+      // What is chosen has a bright outline and a bright icon, never a lit fill (dark on lit cannot be read on the glasses).
+      if (selected) drawBrightOutline(image, cell.x, cell.y, cell.width, cell.height, TAB_RADIUS);
       // As in the sidebar: unselected icons are resources of their own, so
       // moving the selection resends only the box.
       const icon = selected ? image : new GrayImage(iconSize, iconSize + 1);
       const iconX = selected ? x : 0, iconY = selected ? y : 1;
-      window.drawIcon(icon, iconX, iconY, iconSize, selected);
+      window.drawIcon(icon, iconX, iconY, iconSize, false);
       if (window.attention) {
         icon.drawImage(attentionDot(selected ? SHELL_OPAQUE_BLACK : 255), iconX + iconSize - 7, iconY - 1);
       }
@@ -1333,7 +1334,7 @@ export class ShellChromeLayer implements Layer {
     const selected = sameStatusItem(item, state.selectedStatusItem);
     const focused = selected && state.focus === "sidebar";
     if (selected) drawSelectionBox(image, box.x, box.y, box.width, box.height, focused);
-    image.drawImage(focused ? invertedIcon(icon) : icon, x, iconY);
+    image.drawImage(icon, x, iconY);
   }
 }
 
@@ -1402,9 +1403,9 @@ function drawBatteryBlock(image: GrayImage, items: BatteryItem[], barTop: number
     const valueX = x + labelWidth + labelGap;
     if (percentageMode) {
       if (item.charging) {
-        // Inverted text marks charging, matching the dashboard card.
-        image.fillRect(valueX - 2, textY - 1, valueWidth + 4, font.lineHeight + 2, 255);
-        image.drawText(font, valueX, textY, percentText, 1);
+        // A bright outline and bright text mark charging, matching the dashboard card.
+        drawBrightOutline(image, valueX - 3, textY - 2, valueWidth + 6, font.lineHeight + 4, 2);
+        image.drawText(font, valueX, textY, percentText, 255);
       } else {
         image.drawText(font, valueX, textY, percentText, 200);
       }
@@ -1483,11 +1484,11 @@ function drawStackedBatteries(image: GrayImage, items: BatteryItem[], barTop: nu
       const icon = drawBattery(item.percent, item.charging);
       image.bitBlt(icon, valueX, barTop + STACKED_ICON_TOP, { transparentZero: true });
     } else if (item.charging) {
-      // Inverted text marks charging, as in the side-by-side percentage style;
+      // A bright outline and bright text mark charging, as in the side-by-side percentage style;
       // the box hugs the digits' 8px ink rather than the full 12px line.
       const inkTop = barTop + STACKED_PERCENT_BASELINE - 8;
-      image.fillRect(valueX - 2, inkTop - 1, valueWidth + 4, 10, 255);
-      image.drawText(font, valueX, percentTop, percentText, 1);
+      drawBrightOutline(image, valueX - 3, inkTop - 2, valueWidth + 6, 12, 2);
+      image.drawText(font, valueX, percentTop, percentText, 255);
     } else {
       image.drawText(font, valueX, percentTop, percentText, 200);
     }
@@ -1731,9 +1732,15 @@ function drawSelectionTab(image: GrayImage, cell: SwitcherCell, position: AppSwi
  * divert: a self-contained rounded box, filled white when the sidebar has
  * focus and outlined otherwise (matching the tab's two states).
  */
+/** A chosen thing: a bright two-pixel outline. Never a lit fill: dark text or icons on a lit background cannot be read on the glasses. */
+function drawBrightOutline(image: GrayImage, x: number, y: number, width: number, height: number, radius: number): void {
+  image.drawRoundedRect(x, y, width, height, 255, radius);
+  if (width > 4 && height > 4) image.drawRoundedRect(x + 1, y + 1, width - 2, height - 2, 255, Math.max(0, radius - 1));
+}
+
 function drawSelectionBox(image: GrayImage, x: number, y: number, width: number, height: number, focused: boolean): void {
   if (focused) {
-    image.fillRoundedRect(x, y, width, height, 255, TAB_RADIUS);
+    drawBrightOutline(image, x, y, width, height, TAB_RADIUS);
   } else {
     image.drawRoundedRect(x, y, width, height, TAB_STROKE, TAB_RADIUS);
   }
