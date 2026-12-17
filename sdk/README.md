@@ -281,6 +281,7 @@ All return promises unless noted.
 | `sdk.notify(text)` | A short notice over whatever is on the glasses, with the app's name. Up to 200 characters, one every 10 seconds |
 | `sdk.attention(on)` | Not a promise. A dot on the app's icon in the switcher |
 | `sdk.openApp(title)` | Opens another installed one-file app by its title; rejects when there is none. It cannot open built-in apps |
+| `sdk.even.moves()` / `sdk.even.do(name)` | Even is the creature on the main screen. `moves()` lists what it can do, and is empty when there is none (the phone has none). `do(name)` resolves `true` when the move was played to its end, `false` when Even is off, busy or not on screen, or when asked again within a second; it rejects for a name that is not in the list |
 | `sdk.device()` / `sdk.onDevice(fn)` | `{ connected, worn, battery, charging }` now, and on each change. `worn` and `battery` are `null` until known |
 | `sdk.onLifecycle(fn)` | Not a promise. `"visible"`, `"hidden"`, `"focused"`, `"blurred"`. Stop timers, the microphone and animation on `"hidden"` |
 

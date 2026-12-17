@@ -18,6 +18,7 @@ import { isSdkLogLevel, type SdkLogLevel } from "./log-store";
 import type { CaptionLine } from "../captions";
 import { isSignal, signalKind, SIGNALS, signalSteps } from "../../../ui/signals";
 import { GUIDE_KINDS, GuideVoice, type GuideKind } from "../../../ui/guides/guide-voice";
+import { companionMoves } from "../../../ui/companion/moves";
 import { buildSoundSequencePayload } from "../../../ui/sound-effects";
 import { MOODS, moodSteps, type Mood } from "../../../ui/voice-moods";
 
@@ -37,6 +38,8 @@ export const SDK_METHOD = {
   error: "error",
   notify: "notify",
   openApp: "openApp",
+  evenMoves: "evenMoves",
+  evenDo: "evenDo",
   setDirectional: "setDirectional",
   setKeys: "setKeys",
   photoRequest: "photoRequest",
@@ -167,6 +170,9 @@ export const SDK_INSTALL_PROMPT_TIMEOUT_MS = 90000;
 export const SDK_NOTIFY_MAX_LENGTH = 200;
 export const SDK_NOTIFY_MIN_INTERVAL_MS = 10000;
 
+/** An app may ask Even (the creature on the main screen) for one move this often. Keep in sync with sdk/guide.ts. */
+export const SDK_EVEN_MIN_INTERVAL_MS = 1000;
+
 /** The `source` an app sees for input sent by the assistant rather than a person. */
 export const SDK_ASSISTANT_INPUT_SOURCE = "assistant";
 
@@ -283,6 +289,7 @@ export class SdkHost {
   private frames = 0;
   private lastNoticeAt = -Infinity;
   private lastLinkAt = -Infinity;
+  private lastEvenAt = -Infinity;
   /** The app asked for left and right as their own events instead of back and select. */
   private directional = false;
   /** The app listens for hardware-keyboard keys. */
@@ -373,6 +380,17 @@ export class SdkHost {
         if (!title) throw new Error("openApp needs an app title");
         if (!this.deps.openApp(title)) throw new Error(`openApp: no installed app titled "${title}"`);
         return true;
+      }
+      case SDK_METHOD.evenMoves:
+        return [...(companionMoves()?.names() ?? [])];
+      case SDK_METHOD.evenDo: {
+        const mover = companionMoves();
+        const name = typeof params[0] === "string" ? params[0].trim() : "";
+        if (mover && !mover.names().includes(name)) throw new Error(`even.do: no move "${name}"; there are ${mover.names().join(", ")}`);
+        const now = this.deps.now();
+        if (now - this.lastEvenAt < SDK_EVEN_MIN_INTERVAL_MS) return false;
+        this.lastEvenAt = now;
+        return mover ? mover.perform(name) : false;
       }
       case SDK_METHOD.setDirectional:
         this.directional = params[0] === true;

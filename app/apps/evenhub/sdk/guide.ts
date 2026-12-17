@@ -99,6 +99,7 @@ Prefer these to drawing your own list or text page. A screen that is showing tak
 - sdk.notify(text): a short notice over whatever is on the glasses, shown with the app's name. Up to 200 characters, at most one every 10 seconds. Use it for something the wearer must see now, not for status.
 - sdk.attention(true or false): not a promise. A dot on the app's icon in the switcher: "something new here".
 - sdk.openApp(title): opens another installed app made this way, by its manifest title; rejects if there is none.
+- sdk.even.moves(): resolves with the names of the moves Even can do (Even is the creature on the glasses' main screen), or [] when it is not there, as on the phone. sdk.even.do(name): asks Even to do one; resolves true when the move was played to its end, false when Even is off, busy or not on screen. A name not in the list rejects. At most one a second. Do not wait on it for the app to work; it is a flourish.
 - sdk.device(): resolves with { connected, worn, battery, charging }; worn and battery are null until known. sdk.onDevice(fn) calls fn with the same shape when it changes.
 - sdk.onLifecycle(fn): not a promise. fn gets "visible", "hidden", "focused" or "blurred". Stop timers, the microphone and animation on "hidden" and start them again on "visible".
 - sdk.mic.start(), sdk.mic.stop(), sdk.mic.onFrames(fn): 16 kHz mono frames as { samples: Int16Array, sampleOffset }. Needs the g2-microphone permission.

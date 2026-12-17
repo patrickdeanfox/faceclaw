@@ -602,6 +602,12 @@ export const FACECLAW_SDK_SCRIPT = `
   sdk.notify = function (text) { return call("notify", [String(text)]); };
   sdk.attention = function (on) { extensions().setAttention(!!on); };
   sdk.openApp = function (title) { return call("openApp", [String(title)]); };
+  // Even is the creature on the main screen. moves() lists what it can do (nothing when there is none); do(name) resolves true when
+  // the move was played to its end, false when it was not done. Keep in sync with SDK_EVEN_MIN_INTERVAL_MS in sdk/host.ts.
+  sdk.even = {
+    moves: function () { return call("evenMoves", []); },
+    do: function (name) { return call("evenDo", [String(name)]); }
+  };
 
   // ---- lifecycle and device ----
   sdk.device = function () { return stock("getGlassesInfo").then(function (info) { return deviceStatus(info && info.status); }); };
@@ -896,7 +902,7 @@ export const FACECLAW_SDK_SCRIPT = `
   // ---- contract ----
   // Feature names an app can test for instead of assuming. A name is added
   // when a call is added and never removed within a major version.
-  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight", "sound", "companion"];
+  var FEATURES = ["canvas", "input", "wrapText", "store", "mic", "voice.dictate", "ai.ask", "tools", "compass", "buzz", "ui", "log", "device", "lifecycle", "notify", "attention", "openApp", "input.directional", "input.keys", "input.text", "motion", "location", "photo", "captions", "weather", "calendar", "notifications", "media", "translate", "openUrl", "scan", "files", "highlight", "sound", "companion", "even"];
   sdk.features = FEATURES.slice();
   sdk.supports = function (name) { return FEATURES.indexOf(String(name)) >= 0; };
 

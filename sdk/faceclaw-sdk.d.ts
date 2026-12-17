@@ -408,6 +408,16 @@ interface FaceclawSdk {
   attention(on: boolean): void;
   /** Open another installed one-file app by its manifest title. Rejects when there is none. */
   openApp(title: string): Promise<true>;
+  /** Even, the creature on the glasses' main screen. */
+  even: {
+    /** The moves Even can do. Empty when it is not there, as on the phone. */
+    moves(): Promise<string[]>;
+    /**
+     * Ask Even to do a move. Resolves true when it was played to its end, false when Even is off, busy or not on screen,
+     * or when asked again within a second. Rejects for a name that is not in `moves()`.
+     */
+    do(name: string): Promise<boolean>;
+  };
   /** The glasses' state now. `worn` and `battery` are null until the phone knows them. */
   device(): Promise<FaceclawDeviceStatus>;
   onDevice(listener: (status: FaceclawDeviceStatus) => void): () => void;
